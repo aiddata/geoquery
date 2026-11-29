@@ -14,7 +14,8 @@
 	import { currentStep } from '#lib/stores/ui.js';
 	import { selection, customizeHref, type FCRef } from '#lib/stores/selection.js';
 	import { cartCount } from '#lib/stores/cart.js';
-	import { searchBoundaries, intersectingBoundaryIds, fetchFeatureIds, fetchDatasetsForFeatures, fetchBoundaryPresets, type BoundaryResult, type BoundaryPreset } from '#lib/api.js';
+	import { searchBoundaries, intersectingBoundaryIds, fetchFeatureIds, fetchDatasetsForFeatures, fetchBoundaryPresets, fetchFeaturedExamples, type BoundaryResult, type BoundaryPreset, type FeaturedExample } from '#lib/api.js';
+	import ExamplePin from '#lib/components/map/ExamplePin.svelte';
 	import GeographySearch from '#lib/components/map/GeographySearch.svelte';
 	import AreaSelectPanel from '#lib/components/map/AreaSelectPanel.svelte';
 	import BoundaryBrowsePanel from '#lib/components/map/BoundaryBrowsePanel.svelte';
@@ -23,7 +24,7 @@
 	import LevelVisibilityLegend from '#lib/components/map/LevelVisibilityLegend.svelte';
 	import { levelLabel, type LevelKey } from '#lib/utils/boundaryLevels.js';
 	import MapToolButton from '#lib/components/map/MapToolButton.svelte';
-	import MapFrame, { type FcStyle } from '#lib/components/map/MapFrame.svelte';
+	import MapFrame, { type FcStyle, type MapPin } from '#lib/components/map/MapFrame.svelte';
 	import type { LegendItem } from '#lib/components/map/SelectionLegend.svelte';
 	import { assignColorSlots, colorForIndex, lineWidthForLevel } from '#lib/utils/boundaryStyle.js';
 	import { unionBbox, type Bbox } from '#lib/utils/bbox.js';
@@ -448,6 +449,25 @@
 	// Area of interest tool: drag a box on the map, then pick ADM levels to add
 	// every boundary set at those levels whose extent intersects it.
 	let aoiState = $state<'idle' | 'drawing' | 'choosing'>('idle');
+
+	// ── Featured examples (GEO-30) ──────────────────────────────────────────────
+	// Ready-made requests, as pins on the map and a line in the panel, while
+	// nothing is selected: a way to see what a request looks like and start from it.
+	let examples = $state.raw<FeaturedExample[]>([]);
+	onMount(() => {
+		fetchFeaturedExamples().then((list) => (examples = list));
+	});
+	let showExamples = $derived(
+		examples.length > 0 &&
+			browseBoundaries.length === 0 &&
+			activeTab !== 'custom' &&
+			!$customBoundary.active &&
+			aoiState === 'idle'
+	);
+	let examplePins = $derived<MapPin[]>(
+		showExamples ? examples.map((e) => ({ id: e.slug, lngLat: e.location })) : []
+	);
+	let examplesBySlug = $derived(new Map(examples.map((e) => [e.slug, e])));
 	// null while the lookup runs
 	let aoiMatches = $state<BoundaryResult[] | null>(null);
 	let aoiError = $state(false);
@@ -566,6 +586,29 @@
 {/snippet}
 
 <!-- Behind the info button beside "N boundary sets", once there's more than one -->
+{#snippet exampleStarts()}
+	{#if examples.length > 0}
+		<!-- The same examples as the map's pins, for keyboards and small screens -->
+		<p class="-mt-1 text-sm text-muted-foreground">
+			<strong>Example requests: </strong>
+			{#each examples as example, i (example.slug)}
+				<a
+					href="/examples/{example.slug}"
+					class="inline-block min-h-6 py-0.5 text-link hover:text-link-hover hover:underline"
+					title={example.summary}>{example.title}</a
+				>{i < examples.length - 1 ? ', ' : ''}
+			{/each}
+		</p>
+	{/if}
+{/snippet}
+
+{#snippet examplePin(pin: MapPin)}
+	{@const example = examplesBySlug.get(pin.id)}
+	{#if example}
+		<ExamplePin {example} />
+	{/if}
+{/snippet}
+
 {#snippet multiSetNote()}
 	<p>
 		<strong class="text-foreground">Each boundary set is kept separate.</strong> Every feature gets its own row in your
@@ -675,6 +718,7 @@
 					onClear={resetAll}
 					autofocus
 					belowSearch={exploreSearchNote}
+					startOptions={exampleStarts}
 					belowSelection={exploreSelectionNotes}
 					selectionInfo={browseBoundaries.length > 1 ? multiSetNote : undefined}
 					linkRowEnd={canCustom ? customToggle : undefined}
@@ -777,7 +821,10 @@
 		bbox={userBbox ?? currentBbox}
 		onFeatureClick={handleFeatureClick}
 		userGeoJSON={$customBoundary.active ? $customBoundary.finalFeatures : null}
+		pins={examplePins}
+		pin={examplePin}
 	/>
 	</div>
 	</div>
 </div>
+

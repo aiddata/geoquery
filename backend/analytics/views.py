@@ -16,6 +16,7 @@ from analytics.tasks.ingest import ingest_custom_boundary_task
 from analytics.tasks.email import GeoEmail
 from analytics.throttles import RequestSubmitThrottle, RequestTokenThrottle, ShareCreateThrottle
 from .models import LegacyRequest, Request, RequestToken, SharedRecipe
+from .examples import example_recipe, visible_examples
 from .recipe import InvalidRecipe, check_recipe, normalize_recipe, request_recipe, share_id
 from .services import (
     STATUS_LABELS as _STATUS_LABELS,
@@ -357,6 +358,37 @@ class SharedRecipeDetailView(APIView):
         if shared is None:
             return Response({"error": "This link doesn't exist."}, status=status.HTTP_404_NOT_FOUND)
         return Response({**check_recipe(request.user, shared.recipe), "created_at": shared.created_at})
+
+
+class FeaturedExamplesView(APIView):
+    """
+    GET /api/analytics/examples/ — the featured examples (GEO-30) the viewer
+    can open, from config/featured_examples.yaml, for the landing page.
+    """
+
+    authentication_classes = [SessionAuthentication]
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        return Response(visible_examples(request.user))
+
+
+class FeaturedExampleRecipeView(APIView):
+    """
+    GET /api/analytics/examples/{slug}/recipe/ — a featured example as a
+    request recipe, checked like a share link's (the same shape).
+    """
+
+    authentication_classes = [SessionAuthentication]
+    permission_classes = [AllowAny]
+
+    def get(self, request, slug):
+        result = example_recipe(request.user, slug)
+        if result is None:
+            return Response(
+                {"error": "This example isn't available."}, status=status.HTTP_404_NOT_FOUND
+            )
+        return Response(result)
 
 
 class RequestTokenView(APIView):

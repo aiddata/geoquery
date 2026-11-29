@@ -18,6 +18,12 @@ urlpatterns = [
         views.SharedRecipeDetailView.as_view(),
         name="share-detail",
     ),
+    path("examples/", views.FeaturedExamplesView.as_view(), name="featured-examples"),
+    path(
+        "examples/<slug:slug>/recipe/",
+        views.FeaturedExampleRecipeView.as_view(),
+        name="featured-example-recipe",
+    ),
     path("request-token/", views.RequestTokenView.as_view(), name="request-token"),
     path("my-requests/", views.MyRequestsView.as_view(), name="my-requests"),
     path(

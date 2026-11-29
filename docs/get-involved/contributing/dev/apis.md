@@ -27,6 +27,7 @@ Everything is Django REST Framework, wired in `backend/geoquery/urls.py`. Add an
 | `analytics/requests/` | Submit a request (`POST`; throttled `request_submit`) |
 | `analytics/requests/<uuid>/`, `…/recipe/` | A request's page data, and its recipe, which **Duplicate request** saves as a share link |
 | `analytics/shares/`, `shares/<id>/` | Create a share link, and open one ([below](#share-links-and-recipes)) |
+| `analytics/examples/`, `examples/<slug>/recipe/` | The landing page's featured examples, and one as a recipe ([below](#share-links-and-recipes)) |
 | `analytics/request-token/`, `history/<token>/`, `my-requests/` | Emailed request-history links, and a signed-in user's requests |
 | `analytics/legacy-requests/…`, `legacy-history/<token>/` | Requests from the previous GeoQuery |
 | `visualize/…` | The beta map and notebook export |
@@ -40,6 +41,7 @@ A **recipe** is a versioned description of a request's boundaries and datasets, 
 - `GET requests/<uuid>/recipe/` builds a past request's recipe and checks it against today's catalog, listing anything that no longer applies (`dropped`). Requests with an uploaded boundary return 409.
 - `POST shares/` normalizes a recipe and stores it in `shared_recipes`, keyed by a 10-character base62 hash of its canonical JSON, so the same request always gets the same link. A clash with a different recipe moves to 16 characters. Recipes are capped at 200 KB, and creation is throttled (`share_create`). Links never expire.
 - `GET shares/<id>/` returns the recipe, checked the same way as a past request's.
+- `GET examples/` lists the featured examples from `config/featured_examples.yaml` that the viewer can open (every boundary set visible). They name boundary sets and datasets by name, so one file serves every environment. `GET examples/<slug>/recipe/` turns one into a recipe and checks it the same way as a share link (`analytics/examples.py`). The file is reloaded when it changes; its header explains the fields.
 
 ## Authentication
 

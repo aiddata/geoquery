@@ -75,6 +75,11 @@ export function loadSharedRecipe(result: RequestRecipeResult): string {
 	return loadRecipeResult(result, 'Opened a shared request', "This link can't be opened.");
 }
 
+/** The same, for a featured example on the landing page (GEO-30). */
+export function loadExampleRecipe(result: RequestRecipeResult, title: string): string {
+	return loadRecipeResult(result, `Started from the example “${title}”`, "This example can't be opened.");
+}
+
 function loadRecipeResult(result: RequestRecipeResult, title: string, invalid: string): string {
 	const recipe = parseRecipe(result.recipe);
 	if (!recipe) throw new Error(invalid);

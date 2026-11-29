@@ -666,3 +666,42 @@ export async function fetchSharedRecipe(id: string): Promise<RequestRecipeResult
 	}
 	return response.json();
 }
+
+// ── Featured examples (GEO-30) ─────────────────────────────────
+
+/** A ready-made request offered on the landing page (backend/config/featured_examples.yaml). */
+export interface FeaturedExample {
+	slug: string;
+	title: string;
+	summary: string;
+	/** A path under the frontend's static files, or null */
+	image: string | null;
+	/** [longitude, latitude] for its map pin */
+	location: [number, number];
+	bbox: [number, number, number, number] | null;
+	/** Titles of its boundary sets */
+	boundaries: string[];
+	/** Titles of its datasets, as far as they're available */
+	datasets: string[];
+}
+
+/** The featured examples you can open; empty if they can't be loaded. */
+export async function fetchFeaturedExamples(): Promise<FeaturedExample[]> {
+	try {
+		const response = await fetch('/api/analytics/examples/');
+		if (!response.ok) return [];
+		return await response.json();
+	} catch {
+		return [];
+	}
+}
+
+/** A featured example as a recipe, checked like a share link's. */
+export async function fetchExampleRecipe(slug: string): Promise<RequestRecipeResult> {
+	const response = await fetch(`/api/analytics/examples/${encodeURIComponent(slug)}/recipe/`);
+	if (!response.ok) {
+		const body = await response.json().catch(() => null);
+		throw new Error(body?.error ?? `Failed to load the example: ${response.status}`);
+	}
+	return response.json();
+}
