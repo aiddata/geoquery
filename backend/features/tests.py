@@ -311,6 +311,44 @@ class MultiCollectionTileTests(ReplicaReadsTestMixin, TestCase):
             self.assertEqual(sorted(r[0] for r in cursor.fetchall()), sorted(tables))
 
 
+class MultiCollectionTileOrderTests(ReplicaReadsTestMixin, TestCase):
+    """Features come out in (fc_id, id) order, whatever order the rows are
+    stored in: where collections share an edge, the one drawn last colors
+    it, so the order must not change with the selection (GEO-118)."""
+
+    def setUp(self):
+        from features.matviews import update_simplified_geometries
+        from features.models import FeatMap
+
+        # One square shared by both collections, so every tile over it holds
+        # both. Rows are written for the later collection first, so storage
+        # order is the reverse of the order the tile should use.
+        square = MultiCollectionTileTests._square(1.0, 1.0)
+        self.first = make_feature_collection(name="fc-first", path="fc-first")
+        self.second = make_feature_collection(name="fc-second", path="fc-second")
+        for fc in (self.second, self.first):
+            FeatMap.objects.create(
+                fc=fc, geom=Feature.objects.create(shape=square), name=f"{fc.name} unit"
+            )
+            update_simplified_geometries(fc.id)
+
+    def _order(self, zxy):
+        ids = f"{self.first.id},{self.second.id}"
+        body = self.client.get(f"/api/features/multitiles/{zxy}.mvt?fc={ids}").content
+        # MVT stores string values in the order features first use them.
+        first, second = body.find(b"fc-first unit"), body.find(b"fc-second unit")
+        self.assertNotEqual(first, -1)
+        self.assertNotEqual(second, -1)
+        return first < second
+
+    def test_simplified_tiles_order_by_collection(self):
+        self.assertTrue(self._order("2/2/1"))
+
+    def test_raw_tiles_order_by_collection(self):
+        # z13 is past the simplified tables; this tile lies inside the square.
+        self.assertTrue(self._order("13/4130/4061"))
+
+
 class IntersectingCollectionsTests(ReplicaReadsTestMixin, TestCase):
     @staticmethod
     def _square(x, y):
