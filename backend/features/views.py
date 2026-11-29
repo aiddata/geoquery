@@ -407,10 +407,14 @@ def _mvt_sql_multi(view_name):
     (fc_id, shape) GiST index. Measured on a copy of production's z0_5 table,
     joining unnest(ids) instead was never meaningfully faster, and for large
     selections it planned a nested loop per collection, up to 250x slower.
+
+    Features are written in (fc_id, id) order. Where collections share an
+    edge, the one drawn last colors it, so the order has to stay the same as
+    the selection changes and from one request to the next (GEO-118).
     """
     assert view_name in _SIMPLIFIED_VIEWS, f"Unknown simplified view: {view_name!r}"
     return f"""
-        SELECT ST_AsMVT(mvtgeoms.*, %s) AS mvt FROM (
+        SELECT ST_AsMVT(mvtgeoms.*, %s ORDER BY mvtgeoms.fc_id, mvtgeoms.id) AS mvt FROM (
             SELECT
                 ST_AsMVTGeom(
                     sv.shape,
@@ -430,9 +434,10 @@ def _mvt_sql_multi(view_name):
 
 
 def _mvt_sql_multi_raw():
-    """Like _mvt_sql_raw, for a list of fc ids (see _mvt_sql_multi)."""
+    """Like _mvt_sql_raw, for a list of fc ids (see _mvt_sql_multi, including
+    why features are ordered)."""
     return """
-        SELECT ST_AsMVT(mvtgeoms.*, %s) AS mvt FROM (
+        SELECT ST_AsMVT(mvtgeoms.*, %s ORDER BY mvtgeoms.fc_id, mvtgeoms.id) AS mvt FROM (
             SELECT
                 ST_AsMVTGeom(
                     ST_Transform(f.shape, 3857),
