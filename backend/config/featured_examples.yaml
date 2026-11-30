@@ -1,0 +1,88 @@
+# Featured Examples Configuration (GEO-30)
+#
+# Ready-made requests offered on the landing page while nothing is selected,
+# so a new user can see what a request looks like and change it before
+# submitting. Each example is a share link: from Copy share link while
+# building a request, or Duplicate request on a request's page. Opening an example
+# opens its link, so anything a request can hold (feature datasets and their
+# filters too) an example can.
+#
+# Share links point at boundary sets by their database ids, so an example
+# only works in the environment its link was made in (production).
+#
+# The file has three sections. An example appears only where a later section
+# names it.
+#
+# examples:          the requests themselves
+#   slug:       a short id, unique, for the sections below
+#   title:      a few words; the card heading and the panel link text
+#   summary:    one or two sentences: what it shows and who it's for
+#   link:       the share link (https://.../s/<id>, /s/<id>, or the id)
+#
+# popouts:           pins on the map, each opening a card, in this order
+#   example:    the example's slug
+#   location:   [longitude, latitude] for the pin
+#   image:      path under frontend/static (e.g. /examples/ghana.webp), or omit
+#
+# example_requests:  slugs listed in the panel's "Example requests" line, in order
+#
+# Viewers can hide the popouts and the panel line separately, from the map's
+# options menu. An example is shown only when its link exists and the viewer
+# can see every one of its boundary sets. The card lists the link's boundary
+# sets and datasets. Datasets that are no longer available are left out when
+# the link opens, and the page says so.
+#
+# Keep the lists short: these are starting points, not a catalog.
+
+examples:
+  - slug: ghana-districts
+    title: "Ghana's districts"
+    summary: >-
+      Night lights, population and travel time to healthcare for each of
+      Ghana's districts: a starting point for comparing development across
+      a country.
+    link: https://geoquery.aiddata.wm.edu/s/jDPlCHIdH7
+
+  - slug: urban-expansion
+    title: "Growth of 200 cities"
+    summary: >-
+      Population and night lights for the study areas of the Atlas of Urban
+      Expansion's global sample of cities, to compare how cities have grown.
+    link: https://geoquery.aiddata.wm.edu/s/MarjSsZ1zk
+
+  - slug: kenya-malaria
+    title: "Malaria in Kenya's counties"
+    summary: >-
+      Malaria incidence alongside walking time to the nearest health facility
+      for Kenya's 47 counties.
+    link: https://geoquery.aiddata.wm.edu/s/EgpX7b9XNs
+
+  - slug: india-air-quality
+    title: "Air quality across India"
+    summary: >-
+      Annual fine particulate matter (PM2.5) for each Indian state and union
+      territory, over the last decade.
+    link: https://geoquery.aiddata.wm.edu/s/h7Qp0U0rKx
+
+popouts:
+  - example: ghana-districts
+    location: [-1.0, 7.9]
+    image: /examples/ghana-districts.webp
+
+  - example: urban-expansion
+    location: [31.2, 30.0]
+    image: /examples/urban-expansion.webp
+
+  - example: kenya-malaria
+    location: [37.9, 0.2]
+    image: /examples/kenya-malaria.webp
+
+  - example: india-air-quality
+    location: [79.0, 22.5]
+    image: /examples/india-air-quality.webp
+
+example_requests:
+  - ghana-districts
+  - urban-expansion
+  - kenya-malaria
+  - india-air-quality

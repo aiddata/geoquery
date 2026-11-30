@@ -10,7 +10,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 
-	// A share link (GEO-126): loads the shared request into this tab, replacing
+	// A share link (GEO-126): loads the linked request into this tab, replacing
 	// the one being built after a confirm, and goes on to Customize.
 	type Shared = Awaited<ReturnType<typeof fetchSharedRecipe>>;
 
@@ -52,7 +52,7 @@
 	});
 </script>
 
-<Seo title="Shared request" noindex />
+<Seo title="Linked request" noindex />
 
 <div class="container mx-auto max-w-2xl px-4 py-16">
 	{#if error}
@@ -60,10 +60,10 @@
 		<p class="text-muted-foreground" role="alert">{error}</p>
 		<Button class="mt-4" variant="outline" onclick={() => goto('/')}>Start a new request</Button>
 	{:else if confirmReplace}
-		<h1 class="mb-2 text-h3">Open a shared request</h1>
+		<h1 class="mb-2 text-h3">Open a linked request</h1>
 		<p class="text-muted-foreground">You have a request in progress.</p>
 	{:else}
-		<p class="text-muted-foreground" role="status">Opening the shared request…</p>
+		<p class="text-muted-foreground" role="status">Opening the linked request…</p>
 	{/if}
 </div>
 
@@ -77,12 +77,12 @@
 		<Dialog.Header>
 			<Dialog.Title>Replace your current request?</Dialog.Title>
 			<Dialog.Description>
-				Opening this link replaces the boundaries and datasets you've chosen so far with the shared request's.
+				Opening this link replaces the boundaries and datasets you've chosen so far with the linked request's.
 			</Dialog.Description>
 		</Dialog.Header>
 		<Dialog.Footer>
 			<Button variant="outline" onclick={keepCurrent}>Keep current request</Button>
-			<Button onclick={openShared}>Open shared request</Button>
+			<Button onclick={openShared}>Open linked request</Button>
 		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>

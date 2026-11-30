@@ -23,6 +23,8 @@
 		onClear?: () => void;
 		/** Rendered directly under the search box, e.g. a note about the selection. */
 		belowSearch?: Snippet;
+		/** Other ways to start, under Featured Boundaries, until something is selected. */
+		startOptions?: Snippet;
 		/** Rendered directly under the selection list, above the proceed button, e.g. coverage status. */
 		belowSelection?: Snippet;
 		/** At the right of the "What boundaries are available?" row, e.g. Custom upload */
@@ -55,6 +57,7 @@
 		onClear,
 		autofocus = false,
 		belowSearch,
+		startOptions,
 		belowSelection,
 		selectionInfo,
 		linkRowEnd,
@@ -278,6 +281,10 @@
 				{/each}
 			</p>
 		</div>
+	{/if}
+
+	{#if startOptions && !searchText.trim() && selectedBoundaries.length === 0}
+		{@render startOptions()}
 	{/if}
 
 	<!-- The selection as a key to the map, then whatever the page shows about it -->

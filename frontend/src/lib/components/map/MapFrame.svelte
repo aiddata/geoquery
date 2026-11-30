@@ -70,6 +70,7 @@
 	import { readTokens, resolveColor } from '#lib/theme/tokens.js';
 	import { escapeHtml } from '#lib/viz.js';
 	import type { FeatureCollection } from 'geojson';
+	import type { Snippet } from 'svelte';
 
 	export interface FcStyle {
 		id: number;
@@ -83,6 +84,13 @@
 		title?: string | null;
 	}
 
+	/** A place on the map that shows page content (GEO-30), e.g. a button. */
+	export interface MapPin {
+		id: string;
+		/** [longitude, latitude] */
+		lngLat: [number, number];
+	}
+
 	interface Props {
 		class?: string;
 		fcStyles?: FcStyle[];
@@ -94,6 +102,9 @@
 		onFeatureClick?: (featureId: number) => void;
 		onZoomChange?: (zoom: number) => void;
 		userGeoJSON?: FeatureCollection | null;
+		/** Places to draw `pin` at, kept in place as the map moves. */
+		pins?: MapPin[];
+		pin?: Snippet<[MapPin]>;
 	}
 
 	let {
@@ -106,6 +117,8 @@
 		onFeatureClick,
 		onZoomChange,
 		userGeoJSON = null,
+		pins = [],
+		pin,
 	}: Props = $props();
 
 	let fcNames = $derived(fcStyles.map((s) => s.name));
@@ -983,6 +996,33 @@
 		if (aoiDrawing && e.key === 'Escape') clearAreaSelect();
 	}
 
+	// Pins follow the map: their screen positions, recomputed as it moves
+	let pinPoints = $state<Record<string, { x: number; y: number }>>({});
+	$effect(() => {
+		if (!map || !mapReady) return;
+		const m = map;
+		const list = pins;
+		if (list.length === 0) {
+			pinPoints = {};
+			return;
+		}
+		const place = () => {
+			const next: Record<string, { x: number; y: number }> = {};
+			for (const p of list) {
+				const { x, y } = m.project(p.lngLat);
+				next[p.id] = { x, y };
+			}
+			pinPoints = next;
+		};
+		place();
+		m.on('move', place);
+		m.on('resize', place);
+		return () => {
+			m.off('move', place);
+			m.off('resize', place);
+		};
+	});
+
 	export function zoomIn() {
 		map?.zoomIn(motion());
 	}
@@ -1017,6 +1057,23 @@
 			onpointermove={aoiPointerMove}
 			onpointerup={aoiPointerUp}
 		></div>
+	{/if}
+	{#if pin && pins.length > 0}
+		<!-- Above the map, below its controls; only the pins take pointer events -->
+		<div class="pointer-events-none absolute inset-0 z-[4] overflow-hidden">
+			{#each pins as p (p.id)}
+				{@const pt = pinPoints[p.id]}
+				{#if pt}
+					<div
+						class="pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2"
+						style:left="{pt.x}px"
+						style:top="{pt.y}px"
+					>
+						{@render pin(p)}
+					</div>
+				{/if}
+			{/each}
+		</div>
 	{/if}
 	{#if aoiRect}
 		<div

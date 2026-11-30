@@ -12,6 +12,7 @@ GeoQuery takes you through three steps, shown in the panel on the left of the [G
     - **Narrow to a few features** by clicking them on the map. This works when one boundary set is selected.
     - **Pick many boundary sets at once** with **Bulk select**, under the search box. It groups every boundary set by level, from ADM0 (countries) down, so you can tick a whole level at once.
     - **Use a preset** by typing a region or group into the search, such as "Africa ADM1" or "LMIC". See [Boundary presets](../data_documentation/boundary-presets.md).
+    - **Start from an example.** The pins on the map, and **Example requests** in the panel, are ready-made requests. Open one to see what it includes, then **Start with this example** to load its boundaries and datasets, which you can change before submitting. To hide the pins, the Example requests line or the Featured Boundaries line, use **Map options** (the sliders button under the map's zoom controls).
 
     Click **Find Data**, or **Customize Datasets** in the panel, to move on.
 

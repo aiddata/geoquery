@@ -666,3 +666,47 @@ export async function fetchSharedRecipe(id: string): Promise<RequestRecipeResult
 	}
 	return response.json();
 }
+
+// ── Featured examples (GEO-30) ─────────────────────────────────
+
+/** A featured example (backend/config/featured_examples.yaml): a share link
+ * offered on the landing page, as the panel's "Example requests" line lists it */
+export interface ExampleLink {
+	slug: string;
+	title: string;
+	summary: string;
+	/** Its share link's path, /s/<id> */
+	link: string;
+}
+
+/** A featured example with a pin and card on the landing map */
+export interface ExamplePopout extends ExampleLink {
+	/** A path under the frontend's static files, or null */
+	image: string | null;
+	/** [longitude, latitude] for its map pin */
+	location: [number, number];
+	bbox: [number, number, number, number] | null;
+	/** Titles of its boundary sets */
+	boundaries: string[];
+	/** Titles of its datasets, as far as they're available */
+	datasets: string[];
+}
+
+/** What the landing page offers: the map's popouts and the panel's links, configured separately */
+export interface FeaturedExamples {
+	popouts: ExamplePopout[];
+	requests: ExampleLink[];
+}
+
+/** The featured examples you can open; empty if they can't be loaded. */
+export async function fetchFeaturedExamples(): Promise<FeaturedExamples> {
+	const none: FeaturedExamples = { popouts: [], requests: [] };
+	try {
+		const response = await fetch('/api/analytics/examples/');
+		if (!response.ok) return none;
+		const body = await response.json();
+		return { popouts: body.popouts ?? [], requests: body.requests ?? [] };
+	} catch {
+		return none;
+	}
+}
