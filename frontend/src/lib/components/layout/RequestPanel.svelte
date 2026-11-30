@@ -11,6 +11,8 @@
 	import { entryColumns } from '#lib/utils/outputColumns.js';
 	import type { Step } from '#lib/stores/ui.js';
 	import ShareLinkButton from '#lib/components/ShareLinkButton.svelte';
+	import RecipeNotice from '#lib/components/layout/RecipeNotice.svelte';
+	import { recipeNotice } from '#lib/loadRecipe.js';
 	import { currentRecipe } from '#lib/recipe.js';
 
 	// The request's three steps as one docked column, the same on every step
@@ -312,13 +314,18 @@
 			</div>
 		{/if}
 	{/each}
-	{#if showShare}
-		<div class="border-t px-4 py-2">
-			<ShareLinkButton
-				getRecipe={currentRecipe}
-				current={recipeKey}
-				unavailable={customInUse ? "Requests with a custom upload can't be shared." : null}
-			/>
+	<!-- The footer: Copy share link, and the notice after a request is loaded
+	     from a link or template, the same on every step -->
+	{#if showShare || $recipeNotice}
+		<div class="flex items-center gap-2 border-t px-4 py-2">
+			{#if showShare}
+				<ShareLinkButton
+					getRecipe={currentRecipe}
+					current={recipeKey}
+					unavailable={customInUse ? "Requests with a custom upload can't be shared." : null}
+				/>
+			{/if}
+			<RecipeNotice />
 		</div>
 	{/if}
 </nav>

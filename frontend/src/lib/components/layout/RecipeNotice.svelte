@@ -1,42 +1,69 @@
 <script lang="ts">
-	import * as Alert from '#lib/components/ui/alert/index.js';
+	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { recipeNotice } from '#lib/loadRecipe.js';
 	import { History, TriangleAlert, X } from '@lucide/svelte';
 
-	// After a request is loaded from a template (GEO-126): where it came from,
-	// and anything left out because it no longer applies. Stays until dismissed.
-	// `class`: its spacing, for panels that pad their content themselves
-	let { class: className = 'px-4 pt-3' }: { class?: string } = $props();
+	// After a request is loaded from a template or link (GEO-126): one line in
+	// the request panel's footer saying where it came from, and how many things
+	// were left out because they no longer apply. The details are in the line's
+	// tooltip (hover or focus). Stays until dismissed.
 </script>
 
 {#if $recipeNotice}
 	{@const notice = $recipeNotice}
-	<div class={className}>
-		<Alert.Root variant={notice.dropped.length ? 'warning' : 'default'} role="status" class="relative pr-10">
-			{#if notice.dropped.length}<TriangleAlert />{:else}<History />{/if}
-			<Alert.Title>{notice.title}</Alert.Title>
-			<Alert.Description>
-				{#if notice.dropped.length}
-					<p>Some of it couldn’t be loaded:</p>
-					<ul class="mt-1 list-disc space-y-0.5 pl-4">
-						{#each notice.dropped as line}
-							<li>{line}</li>
-						{/each}
-					</ul>
-				{:else}
-					<p>Its boundaries and datasets are loaded. Change anything before you submit.</p>
-				{/if}
-			</Alert.Description>
+	{@const warn = notice.dropped.length > 0}
+		<div
+			role="status"
+			class="ml-auto flex h-8 min-w-0 items-center gap-1 self-center rounded-md border pl-2.5 pr-0.5 text-sm {warn
+				? 'bg-warning-bg text-warning-text'
+				: 'bg-card'}"
+		>
+			<Tooltip.Root>
+				<Tooltip.Trigger>
+					{#snippet child({ props })}
+						<!-- svelte-ignore a11y_no_noninteractive_tabindex: focus shows the details -->
+						<span
+							{...props}
+							tabindex="0"
+							class="flex min-w-0 cursor-default items-center gap-2 rounded-sm py-1 focus-visible:outline-2 focus-visible:outline-ring"
+						>
+							{#if warn}
+								<TriangleAlert class="size-4 shrink-0" aria-hidden="true" />
+							{:else}
+								<History class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+							{/if}
+							<span class="truncate font-medium">{notice.title}</span>
+						</span>
+					{/snippet}
+				</Tooltip.Trigger>
+				<Tooltip.Content class="max-w-xs">
+					{#if warn}
+						<p>Some of it couldn’t be loaded:</p>
+						<ul class="mt-1 list-disc space-y-0.5 pl-4">
+							{#each notice.dropped as line}
+								<li>{line}</li>
+							{/each}
+						</ul>
+					{:else}
+						Its boundaries and datasets are loaded. Change anything before you submit.
+					{/if}
+				</Tooltip.Content>
+			</Tooltip.Root>
+			<!-- The details for screen readers, which don't open tooltips on focus reliably -->
+			<span class="sr-only">
+				{warn
+					? `Some of it couldn’t be loaded: ${notice.dropped.join(' ')}`
+					: 'Its boundaries and datasets are loaded.'}
+			</span>
 			<Button
 				variant="ghost"
 				size="icon-sm"
-				class="absolute right-1.5 top-1.5 text-muted-foreground"
+				class="size-7 shrink-0 text-muted-foreground"
 				aria-label="Dismiss"
 				onclick={() => recipeNotice.set(null)}
 			>
 				<X />
 			</Button>
-		</Alert.Root>
-	</div>
+		</div>
 {/if}
