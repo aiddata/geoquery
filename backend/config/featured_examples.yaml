@@ -1,21 +1,23 @@
 # Featured Examples Configuration (GEO-30)
 #
-# Ready-made requests offered on the landing page while nothing is selected.
-# Each one loads its boundaries and datasets, as a share link does, so a new
-# user can see what a request looks like and change it before submitting.
+# Ready-made requests offered on the landing page while nothing is selected,
+# so a new user can see what a request looks like and change it before
+# submitting. Each example is a share link: from Copy share link while
+# building a request, or Duplicate request on a request's page. Opening an example
+# opens its link, so anything a request can hold (feature datasets and their
+# filters too) an example can.
+#
+# Share links point at boundary sets by their database ids, so an example
+# only works in the environment its link was made in (production).
 #
 # The file has three sections. An example appears only where a later section
-# names it; any example can also be opened by its link, /examples/<slug>.
+# names it.
 #
 # examples:          the requests themselves
-#   slug:       URL-safe id, unique
+#   slug:       a short id, unique, for the sections below
 #   title:      a few words; the card heading and the panel link text
 #   summary:    one or two sentences: what it shows and who it's for
-#   boundaries: boundary set names (FeatureCollection.name), in order
-#   datasets:   what to add, by dataset name (Dataset.name):
-#     - dataset:  the dataset's name
-#       measures: extract types (short names), e.g. [mean]
-#       periods:  resource names; omit for a dataset with no time periods
+#   link:       the share link (https://.../s/<id>, /s/<id>, or the id)
 #
 # popouts:           pins on the map, each opening a card, in this order
 #   example:    the example's slug
@@ -25,12 +27,12 @@
 # example_requests:  slugs listed in the panel's "Example requests" line, in order
 #
 # Viewers can hide the popouts and the panel line separately, from the map's
-# options menu. An example is shown only when the viewer can see every one of
-# its boundary sets. Datasets that aren't available, or don't cover its
-# boundaries, are left out when it loads, and the page says so.
+# options menu. An example is shown only when its link exists and the viewer
+# can see every one of its boundary sets. The card lists the link's boundary
+# sets and datasets. Datasets that are no longer available are left out when
+# the link opens, and the page says so.
 #
-# Keep the lists short: these are starting points, not a catalog. Check each
-# example loads cleanly after changing datasets or boundaries.
+# Keep the lists short: these are starting points, not a catalog.
 
 examples:
   - slug: ghana-districts
@@ -39,64 +41,28 @@ examples:
       Night lights, population and travel time to healthcare for each of
       Ghana's districts: a starting point for comparing development across
       a country.
-    boundaries: [gB_57dcd43_GHA_ADM2]
-    datasets:
-      - dataset: viirs_ntl_annual_v22_avg_masked
-        measures: [mean]
-        periods: [viirs_ntl_annual_v22_avg_masked_2022, viirs_ntl_annual_v22_avg_masked_2023]
-      - dataset: worldpop_pop_count_1km_mosaic_r2025a
-        measures: [sum]
-        periods: [worldpop_pop_count_1km_mosaic_r2025a_2025]
-      - dataset: map_motorized_travel_time_to_healthcare_2020
-        measures: [mean]
+    link: https://geoquery.aiddata.wm.edu/s/jDPlCHIdH7
 
   - slug: urban-expansion
     title: "Growth of 200 cities"
     summary: >-
       Population and night lights for the study areas of the Atlas of Urban
       Expansion's global sample of cities, to compare how cities have grown.
-    boundaries: [atlasofurbanexpansion2016_studyarea]
-    datasets:
-      - dataset: worldpop_pop_count_1km_mosaic_r2025a
-        measures: [sum]
-        periods: [worldpop_pop_count_1km_mosaic_r2025a_2015, worldpop_pop_count_1km_mosaic_r2025a_2025]
-      - dataset: viirs_ntl_annual_v22_avg_masked
-        measures: [mean]
-        periods: [viirs_ntl_annual_v22_avg_masked_2023]
+    link: https://geoquery.aiddata.wm.edu/s/MarjSsZ1zk
 
   - slug: kenya-malaria
     title: "Malaria in Kenya's counties"
     summary: >-
       Malaria incidence alongside walking time to the nearest health facility
       for Kenya's 47 counties.
-    boundaries: [gB_57dcd43_KEN_ADM1]
-    datasets:
-      - dataset: map_pf_incidence_rate_202608
-        measures: [mean]
-        periods: [map_pf_incidence_rate_202608_2020, map_pf_incidence_rate_202608_2025]
-      - dataset: map_walking_travel_time_to_healthcare_2020
-        measures: [mean]
+    link: https://geoquery.aiddata.wm.edu/s/EgpX7b9XNs
 
   - slug: india-air-quality
     title: "Air quality across India"
     summary: >-
       Annual fine particulate matter (PM2.5) for each Indian state and union
       territory, over the last decade.
-    boundaries: [gB_57dcd43_IND_ADM1]
-    datasets:
-      - dataset: surface_pm25_annual_V5GL0502
-        measures: [mean]
-        periods:
-          - surface_pm25_annual_V5GL0502_2014
-          - surface_pm25_annual_V5GL0502_2015
-          - surface_pm25_annual_V5GL0502_2016
-          - surface_pm25_annual_V5GL0502_2017
-          - surface_pm25_annual_V5GL0502_2018
-          - surface_pm25_annual_V5GL0502_2019
-          - surface_pm25_annual_V5GL0502_2020
-          - surface_pm25_annual_V5GL0502_2021
-          - surface_pm25_annual_V5GL0502_2022
-          - surface_pm25_annual_V5GL0502_2023
+    link: https://geoquery.aiddata.wm.edu/s/h7Qp0U0rKx
 
 popouts:
   - example: ghana-districts

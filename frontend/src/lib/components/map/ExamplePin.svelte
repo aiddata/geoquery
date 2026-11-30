@@ -8,7 +8,7 @@
 	/**
 	 * A featured example on the landing map (GEO-30): a round thumbnail that
 	 * names the example on hover, and opens a card about it on click, linking
-	 * to /examples/<slug>, which loads its boundaries and datasets.
+	 * to its share link (/s/<id>), which loads its boundaries and datasets.
 	 */
 	interface Props {
 		example: ExamplePopout;
@@ -89,7 +89,7 @@
 					{/if}
 				</Collapsible.Content>
 			</Collapsible.Root>
-			<Button size="sm" class="w-full" href="/examples/{example.slug}">Start with this example</Button>
+			<Button size="sm" class="w-full" href={example.link}>Start with this example</Button>
 		</div>
 	</Popover.Content>
 </Popover.Root>

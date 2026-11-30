@@ -25,7 +25,6 @@ description: "How GeoQuery's SvelteKit frontend is organised: routes, the stores
 | `/requests/[[token]]` | Past Requests (signed out, with an emailed token) or My Requests (signed in) |
 | `/legacy/[id]` | A request from the previous GeoQuery |
 | `/s/[id]` | Opens a share link, after a confirmation if a request is in progress |
-| `/examples/[slug]` | Opens a featured example the same way (GEO-30) |
 | `/stats` | System Status |
 | `/account`, `/account/…` | Account, email addresses, GitHub sign-in callbacks |
 | `/viz/…` | The map and visualize views (beta) |
@@ -80,7 +79,7 @@ Review's **Edit options** saves a feature entry to `datasetChoices` with its `ed
 
 `lib/loadRecipe.ts` loads a recipe from elsewhere (a share link at `/s/[id]`, which is also how a request's **Duplicate request** opens it). It replaces the current request, sets `recipeNotice` (shown by `RecipeNotice` on each step, listing anything that couldn't be loaded), and returns where to go: Review if there are datasets, otherwise the map.
 
-Featured examples load the same way, from `/examples/[slug]`. The map page shows them while nothing is selected: as pins on the map (`ExamplePin`, drawn through `MapFrame`'s `pins` and `pin` props, which keep page content at a map position as it moves), and as an **Example requests** line in the panel. Which examples appear in each is configured separately. Both link to `/examples/[slug]` rather than loading in place, because the map page writes its own selection back to the store. Thumbnails are in `static/examples/`. The **Map options** menu in the map's tool column hides the pins, the Example requests line and the Featured Boundaries line, each on its own. Each choice is kept in `localStorage` (`geoquery-hide-example-popouts`, `geoquery-hide-example-requests`, `geoquery-hide-featured-boundaries`).
+Featured examples (GEO-30) are share links, and open through `/s/[id]`. The map page shows them while nothing is selected: as pins on the map (`ExamplePin`, drawn through `MapFrame`'s `pins` and `pin` props, which keep page content at a map position as it moves), and as an **Example requests** line in the panel. Which examples appear in each is configured separately. Both link to the share link rather than loading in place, because the map page writes its own selection back to the store. Thumbnails are in `static/examples/`. The **Map options** menu in the map's tool column hides the pins, the Example requests line and the Featured Boundaries line, each on its own. Each choice is kept in `localStorage` (`geoquery-hide-example-popouts`, `geoquery-hide-example-requests`, `geoquery-hide-featured-boundaries`).
 
 `ShareLinkButton` posts the current recipe to `/api/analytics/shares/` and copies the link. Given a `current` key that changes with the request, it offers **Copy updated link** once the request changes after copying. Given a `url` (and a `label`) instead, it copies that address as it is: the request page's **Copy results link**. The backend side is in [APIs › Share links](apis.md#share-links-and-recipes).
 

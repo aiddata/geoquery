@@ -669,12 +669,14 @@ export async function fetchSharedRecipe(id: string): Promise<RequestRecipeResult
 
 // ── Featured examples (GEO-30) ─────────────────────────────────
 
-/** A ready-made request offered on the landing page (backend/config/featured_examples.yaml). */
-/** A featured example as the panel's "Example requests" line links to it */
+/** A featured example (backend/config/featured_examples.yaml): a share link
+ * offered on the landing page, as the panel's "Example requests" line lists it */
 export interface ExampleLink {
 	slug: string;
 	title: string;
 	summary: string;
+	/** Its share link's path, /s/<id> */
+	link: string;
 }
 
 /** A featured example with a pin and card on the landing map */
@@ -707,14 +709,4 @@ export async function fetchFeaturedExamples(): Promise<FeaturedExamples> {
 	} catch {
 		return none;
 	}
-}
-
-/** A featured example as a recipe, checked like a share link's. */
-export async function fetchExampleRecipe(slug: string): Promise<RequestRecipeResult & { title: string }> {
-	const response = await fetch(`/api/analytics/examples/${encodeURIComponent(slug)}/recipe/`);
-	if (!response.ok) {
-		const body = await response.json().catch(() => null);
-		throw new Error(body?.error ?? `Failed to load the example: ${response.status}`);
-	}
-	return response.json();
 }

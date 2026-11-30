@@ -1,6 +1,5 @@
-"""Featured examples (GEO-30): GET /api/analytics/examples/ lists what the
-viewer can open; GET /api/analytics/examples/<slug>/recipe/ returns one as a
-checked recipe, in a share link's shape."""
+"""Featured examples (GEO-30): GET /api/analytics/examples/ lists the share
+links the landing page offers as examples, for what the viewer can open."""
 
 import textwrap
 from pathlib import Path
@@ -8,10 +7,12 @@ from tempfile import TemporaryDirectory
 from unittest import mock
 
 import yaml
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 
 from analytics import examples
+from analytics.models import SharedRecipe
 from analytics.tests.test_request_recipe import make_set, raster
+from datasets.models import Dataset
 from features.models import FeatureCollection
 from geoquery.testing import ReplicaReadsTestMixin
 
@@ -22,31 +23,23 @@ examples:
     summary: >-
       Listed after the first,
       in file order.
-    boundaries: [gha_adm2]
-    datasets:
-      - dataset: ntl
-        measures: [mean]
+    link: /s/SecondLink
   - slug: first
     title: First
     summary: The first one.
-    boundaries: [gha_adm1]
-    datasets:
-      - dataset: ntl
-        measures: [mean, gone_measure]
-        periods: [ntl_2020, ntl_1999]
-      - dataset: missing_dataset
-        measures: [mean]
-  - slug: link-only
-    title: Only by its link
-    boundaries: [gha_adm1]
+    link: https://geoquery.example.org/s/FirstLink0
   - slug: private
     title: Private
-    boundaries: [gha_adm1, hidden_set]
+    link: PrivateLnk
+  - slug: no-such-link
+    title: Share link that doesn't exist
+    link: /s/NotSaved00
   - slug: broken
-    title: No boundaries
+    title: Not a share link
+    link: https://geoquery.example.org/datasets
   - slug: first
     title: Duplicate slug
-    boundaries: [gha_adm1]
+    link: /s/FirstLink0
 
 popouts:
   - example: first
@@ -56,7 +49,8 @@ popouts:
     location: [10, 20]
   - example: private
     location: [0, 0]
-  - example: link-only
+  - example: no-such-link
+    location: [0, 0]
   - example: nope
     location: [0, 0]
   - example: first
@@ -71,13 +65,28 @@ example_requests:
 """
 
 
+def recipe(fc_ids, datasets=()):
+    return {"v": 1, "boundaries": {"fcIds": fc_ids, "featureIds": []}, "datasets": list(datasets)}
+
+
 class FeaturedExamplesTests(ReplicaReadsTestMixin, TestCase):
     def setUp(self):
-        self.adm1, _ = make_set("gha_adm1")
-        self.adm2, _ = make_set("gha_adm2")
+        adm1, _ = make_set("gha_adm1")
+        adm2, _ = make_set("gha_adm2")
         hidden, _ = make_set("hidden_set")
         FeatureCollection.objects.filter(pk=hidden.pk).update(public=False)
         raster("ntl")
+        Dataset.objects.create(name="acled", title="ACLED", path="/acled", type="feature",
+                               processing_class="filter_and_agg", is_global=True, active=True, public=True)
+
+        SharedRecipe.objects.create(id="FirstLink0", recipe=recipe([adm1.id], [
+            {"datasetName": "ntl", "datasetType": "raster", "extractTypes": ["mean"], "resources": ["ntl_2020"]},
+            {"datasetName": "acled", "datasetType": "feature", "customName": "acled_recent",
+             "kwargs": {"outcome": "events"}},
+            {"datasetName": "missing_dataset", "datasetType": "raster", "extractTypes": ["mean"]},
+        ]))
+        SharedRecipe.objects.create(id="SecondLink", recipe=recipe([adm2.id]))
+        SharedRecipe.objects.create(id="PrivateLnk", recipe=recipe([adm1.id, hidden.id]))
 
         self.tmp = TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -93,56 +102,28 @@ class FeaturedExamplesTests(ReplicaReadsTestMixin, TestCase):
         response = self.client.get("/api/analytics/examples/")
         self.assertEqual(response.status_code, 200)
         body = response.json()
-        # Left out: the private one (a set the viewer can't see), a popout
-        # without a location, unknown slugs, and duplicates.
+        # Left out: the private one (a set the viewer can't see), a share link
+        # that doesn't exist, a link that isn't a share link, unknown slugs,
+        # and duplicates.
         self.assertEqual([p["slug"] for p in body["popouts"]], ["first", "second"])
         self.assertEqual(
             body["requests"],
             [
-                {"slug": "second", "title": "Second", "summary": "Listed after the first, in file order."},
-                {"slug": "first", "title": "First", "summary": "The first one."},
+                {"slug": "second", "title": "Second", "summary": "Listed after the first, in file order.",
+                 "link": "/s/SecondLink"},
+                {"slug": "first", "title": "First", "summary": "The first one.", "link": "/s/FirstLink0"},
             ],
         )
         first, second = body["popouts"]
         self.assertEqual(first["title"], "First")
+        self.assertEqual(first["link"], "/s/FirstLink0")
         self.assertEqual(first["image"], "/examples/first.webp")
         self.assertEqual(first["location"], [-1.0, 7.5])
         self.assertEqual(first["boundaries"], ["GHA_ADM1"])
-        # Only datasets the viewer can see are named on the card
-        self.assertEqual(first["datasets"], ["ntl title"])
+        # Feature datasets too; only datasets the viewer can see are named
+        self.assertEqual(first["datasets"], ["ntl title", "ACLED"])
         self.assertIsNone(second["image"])
-
-    def test_recipe_is_checked_like_a_share_link(self):
-        response = self.client.get("/api/analytics/examples/first/recipe/")
-        self.assertEqual(response.status_code, 200)
-        body = response.json()
-        self.assertEqual(body["title"], "First")
-        self.assertEqual(body["recipe"]["boundaries"], {"fcIds": [self.adm1.id], "featureIds": []})
-        self.assertEqual([fc["id"] for fc in body["boundary_sets"]], [self.adm1.id])
-        [ds] = body["recipe"]["datasets"]
-        self.assertEqual(ds["datasetName"], "ntl")
-        self.assertEqual(ds["customName"], "ntl title")
-        self.assertEqual(ds["datasetType"], "raster")
-        self.assertEqual(ds["extractTypes"], ["mean"])
-        self.assertEqual(ds["resources"], ["ntl_2020"])
-        # Period labels come from the catalog, not the resource names
-        self.assertEqual(ds["resourceLabels"], ["2020"])
-        self.assertEqual(
-            body["dropped"]["datasets"],
-            [{"name": "missing_dataset", "title": "missing_dataset", "reason": "unavailable"}],
-        )
-        [opts] = body["dropped"]["options"]
-        self.assertEqual((opts["measures"], opts["periods"]), (["gone_measure"], ["ntl_1999"]))
-
-    def test_an_example_opens_by_link_without_a_popout_or_panel_entry(self):
-        response = self.client.get("/api/analytics/examples/link-only/recipe/")
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["title"], "Only by its link")
-
-    def test_unknown_or_unviewable_examples_are_not_found(self):
-        for slug in ("nope", "private", "broken"):
-            response = self.client.get(f"/api/analytics/examples/{slug}/recipe/")
-            self.assertEqual(response.status_code, 404, slug)
+        self.assertEqual(second["datasets"], [])
 
     def test_missing_config_lists_nothing(self):
         with mock.patch.object(examples, "CONFIG_PATH", Path(self.tmp.name) / "absent.yaml"):
@@ -152,7 +133,15 @@ class FeaturedExamplesTests(ReplicaReadsTestMixin, TestCase):
             )
 
 
-class ShippedConfigTests(TestCase):
+class ShareLinkTests(SimpleTestCase):
+    def test_share_links_are_read_from_urls_paths_and_ids(self):
+        for link in ("https://geoquery.aiddata.wm.edu/s/AbC123xyz0", "/s/AbC123xyz0/", "AbC123xyz0"):
+            self.assertEqual(examples.share_id_of(link), "AbC123xyz0", link)
+        for link in ("", None, "/datasets", "https://geoquery.aiddata.wm.edu/s/short", "/s/has-dash000"):
+            self.assertIsNone(examples.share_id_of(link), link)
+
+
+class ShippedConfigTests(SimpleTestCase):
     def test_shipped_config_is_well_formed(self):
         examples._cache = None
         self.addCleanup(setattr, examples, "_cache", None)
@@ -165,7 +154,6 @@ class ShippedConfigTests(TestCase):
         self.assertEqual(len(config["requests"]), len(raw["example_requests"]))
         for e in config["examples"].values():
             self.assertTrue(e["summary"], e["slug"])
-            self.assertTrue(e["datasets"], e["slug"])
         for p in config["popouts"]:
             lon, lat = p["location"]
             self.assertTrue(-180 <= lon <= 180 and -90 <= lat <= 90, p["example"])

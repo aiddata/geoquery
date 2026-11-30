@@ -74,7 +74,7 @@ describe('loadRequestTemplate', () => {
 		expect(href).toBe('/review');
 		expect(get(selection)).toMatchObject({ mode: 'single', featureIds: [3, 4] });
 		expect(get(cart)).toEqual([renamed]);
-		expect(get(recipeNotice)?.title).toBe('Opened a shared request');
+		expect(get(recipeNotice)?.title).toBe('Opened a linked request');
 	});
 
 	test('boundaries only: back to the map with them selected, and no datasets', () => {

@@ -623,7 +623,7 @@
 			<strong>Example requests: </strong>
 			{#each examples.requests as example, i (example.slug)}
 				<a
-					href="/examples/{example.slug}"
+					href={example.link}
 					class="inline-block min-h-6 py-0.5 text-link hover:text-link-hover hover:underline"
 					title={example.summary}>{example.title}</a
 				>{i < examples.requests.length - 1 ? ', ' : ''}

@@ -1,28 +1,27 @@
 """Featured examples (GEO-30): ready-made requests offered on the landing page.
 
-Defined in config/featured_examples.yaml by boundary set and dataset *names*,
-so the same file works in every environment. The file has three sections:
+Each example is a share link (/s/<id>, GEO-126) with a title and summary, set
+in config/featured_examples.yaml. Build the request in GeoQuery, share it, and
+paste the link: whatever a request can hold (feature datasets and their
+filters included) an example can too, and opening one is opening its link.
+The file has three sections:
 
-- ``examples``: the requests themselves (title, summary, boundaries, datasets)
+- ``examples``: the requests themselves (title, summary, share link)
 - ``popouts``: which examples get a pin and card on the map, where, with what image
 - ``example_requests``: which examples the panel's "Example requests" line lists
-
-Loading one turns it into a request recipe (analytics.recipe) and checks it
-the way a share link is checked, so whatever no longer applies is left out
-and reported.
 """
 
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 
 import yaml
 
 from catalog.access import visible_datasets, visible_feature_collections
-from datasets.models import DatasetResource
 
-from .recipe import RECIPE_VERSION, check_recipe
+from .models import SharedRecipe
 
 logger = logging.getLogger(__name__)
 
@@ -30,8 +29,17 @@ CONFIG_PATH = Path(__file__).parent.parent / "config" / "featured_examples.yaml"
 
 EMPTY = {"examples": {}, "popouts": [], "requests": []}
 
+# A share link as pasted from the app (any host), its path, or the bare id
+_SHARE_LINK = re.compile(r"^(?:.*/)?s/([0-9A-Za-z]{10,16})/?$|^([0-9A-Za-z]{10,16})$")
+
 _cache: dict | None = None
 _cache_mtime: float | None = None
+
+
+def share_id_of(link) -> str | None:
+    """The share id in a share link, its /s/<id> path, or a bare id."""
+    m = _SHARE_LINK.match(str(link or "").strip())
+    return (m.group(1) or m.group(2)) if m else None
 
 
 def _normalize_example(raw: dict) -> dict | None:
@@ -41,31 +49,18 @@ def _normalize_example(raw: dict) -> dict | None:
         return None
     slug = str(raw.get("slug") or "").strip()
     title = str(raw.get("title") or "").strip()
-    boundaries = raw.get("boundaries")
     if not slug or not title:
         logger.warning("featured example without slug or title skipped: %r", raw)
         return None
-    if not isinstance(boundaries, list) or not boundaries:
-        logger.warning("featured example %s: needs at least one boundary set", slug)
+    share = share_id_of(raw.get("link"))
+    if share is None:
+        logger.warning("featured example %s: link must be a share link (/s/<id>)", slug)
         return None
-    datasets = []
-    for d in raw.get("datasets") or []:
-        if not isinstance(d, dict) or not d.get("dataset"):
-            logger.warning("featured example %s: dataset entry without a name skipped", slug)
-            continue
-        datasets.append(
-            {
-                "dataset": str(d["dataset"]),
-                "measures": [str(m) for m in d.get("measures") or []],
-                "periods": [str(p) for p in d.get("periods") or []],
-            }
-        )
     return {
         "slug": slug,
         "title": title,
         "summary": " ".join(str(raw.get("summary") or "").split()),
-        "boundaries": [str(b) for b in boundaries],
-        "datasets": datasets,
+        "share": share,
     }
 
 
@@ -145,45 +140,53 @@ def load_config() -> dict:
     return _cache
 
 
-def _boundary_sets(user, names: list[str]) -> list | None:
-    """The example's boundary sets in its order, or None if the viewer can't
-    see every one of them (an example is all or nothing on boundaries)."""
-    found = {fc.name: fc for fc in visible_feature_collections(user).filter(name__in=names)}
-    if any(n not in found for n in names):
-        return None
-    return [found[n] for n in names]
-
-
 def visible_examples(user) -> dict:
     """What the landing page shows this viewer: the map's popouts (full cards)
     and the panel's example requests (links). An example is left out of both
-    unless the viewer can see every one of its boundary sets."""
+    when its share link doesn't exist, or the viewer can't see every one of
+    its boundary sets (opening the link would load a different request)."""
     config = load_config()
     examples = config["examples"]
-    used = [p["example"] for p in config["popouts"]] + config["requests"]
+    used = {p["example"] for p in config["popouts"]} | set(config["requests"])
     if not used:
         return {"popouts": [], "requests": []}
 
-    boundary_sets = {slug: _boundary_sets(user, examples[slug]["boundaries"]) for slug in set(used)}
+    shares = dict(
+        SharedRecipe.objects.filter(id__in={examples[s]["share"] for s in used}).values_list(
+            "id", "recipe"
+        )
+    )
+    recipes = {}
+    for slug in used:
+        recipe = shares.get(examples[slug]["share"])
+        if recipe is None:
+            logger.warning("featured example %s: share link %s doesn't exist", slug, examples[slug]["share"])
+        else:
+            recipes[slug] = recipe
+
+    fc_ids = {i for r in recipes.values() for i in r["boundaries"]["fcIds"]}
+    fcs = {fc.id: fc for fc in visible_feature_collections(user).filter(id__in=fc_ids)}
+    shown = {
+        slug for slug, r in recipes.items() if all(i in fcs for i in r["boundaries"]["fcIds"])
+    }
 
     def link(slug: str) -> dict:
         e = examples[slug]
-        return {"slug": slug, "title": e["title"], "summary": e["summary"]}
+        return {"slug": slug, "title": e["title"], "summary": e["summary"], "link": f"/s/{e['share']}"}
 
-    popout_datasets = {
-        d["dataset"] for p in config["popouts"] for d in examples[p["example"]]["datasets"]
+    pinned = [p for p in config["popouts"] if p["example"] in shown]
+    dataset_names = {
+        d["datasetName"] for p in pinned for d in recipes[p["example"]]["datasets"]
     }
     dataset_titles = dict(
-        visible_datasets(user).filter(name__in=popout_datasets).values_list("name", "title")
+        visible_datasets(user).filter(name__in=dataset_names).values_list("name", "title")
     )
 
     popouts = []
-    for p in config["popouts"]:
-        fcs = boundary_sets[p["example"]]
-        if fcs is None:
-            continue
-        e = examples[p["example"]]
-        extents = [fc.spatial_extent.extent for fc in fcs if fc.spatial_extent]
+    for p in pinned:
+        recipe = recipes[p["example"]]
+        sets = [fcs[i] for i in recipe["boundaries"]["fcIds"]]
+        extents = [fc.spatial_extent.extent for fc in sets if fc.spatial_extent]
         bbox = (
             [
                 min(x[0] for x in extents),
@@ -200,50 +203,13 @@ def visible_examples(user) -> dict:
                 "image": p["image"],
                 "location": p["location"],
                 "bbox": bbox,
-                "boundaries": [fc.title or fc.name for fc in fcs],
+                "boundaries": [fc.title or fc.name for fc in sets],
                 "datasets": [
-                    dataset_titles[d["dataset"]] or d["dataset"]
-                    for d in e["datasets"]
-                    if d["dataset"] in dataset_titles
+                    dataset_titles[d["datasetName"]] or d["datasetName"]
+                    for d in recipe["datasets"]
+                    if d["datasetName"] in dataset_titles
                 ],
             }
         )
-    requests = [link(slug) for slug in config["requests"] if boundary_sets[slug] is not None]
+    requests = [link(slug) for slug in config["requests"] if slug in shown]
     return {"popouts": popouts, "requests": requests}
-
-
-def example_recipe(user, slug: str) -> dict | None:
-    """The example as a checked recipe (check_recipe's shape, plus the
-    example's title), or None if there's no such example or the viewer can't
-    open it. Any example in the file can be opened by its link, whether or not
-    it's a popout or listed in the panel."""
-    example = load_config()["examples"].get(slug)
-    if example is None:
-        return None
-    fcs = _boundary_sets(user, example["boundaries"])
-    if fcs is None:
-        return None
-    # Period labels ("2023") as Customize shows them; without them the recipe
-    # check would label each period with its resource name.
-    period_names = [p for d in example["datasets"] for p in d["periods"]]
-    labels = dict(
-        DatasetResource.objects.filter(name__in=period_names).values_list("name", "label")
-    )
-    recipe = {
-        "v": RECIPE_VERSION,
-        "boundaries": {"fcIds": [fc.id for fc in fcs], "featureIds": []},
-        # Cart items as far as a recipe needs them; check_recipe fills in
-        # titles, types and period labels from the catalog.
-        "datasets": [
-            {
-                "datasetName": d["dataset"],
-                "customName": "",
-                "processingClass": "",
-                "extractTypes": d["measures"],
-                "resources": d["periods"],
-                "resourceLabels": [labels.get(p) or p for p in d["periods"]],
-            }
-            for d in example["datasets"]
-        ],
-    }
-    return {**check_recipe(user, recipe), "title": example["title"]}
