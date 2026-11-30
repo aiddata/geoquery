@@ -670,10 +670,15 @@ export async function fetchSharedRecipe(id: string): Promise<RequestRecipeResult
 // ── Featured examples (GEO-30) ─────────────────────────────────
 
 /** A ready-made request offered on the landing page (backend/config/featured_examples.yaml). */
-export interface FeaturedExample {
+/** A featured example as the panel's "Example requests" line links to it */
+export interface ExampleLink {
 	slug: string;
 	title: string;
 	summary: string;
+}
+
+/** A featured example with a pin and card on the landing map */
+export interface ExamplePopout extends ExampleLink {
 	/** A path under the frontend's static files, or null */
 	image: string | null;
 	/** [longitude, latitude] for its map pin */
@@ -685,19 +690,27 @@ export interface FeaturedExample {
 	datasets: string[];
 }
 
+/** What the landing page offers: the map's popouts and the panel's links, configured separately */
+export interface FeaturedExamples {
+	popouts: ExamplePopout[];
+	requests: ExampleLink[];
+}
+
 /** The featured examples you can open; empty if they can't be loaded. */
-export async function fetchFeaturedExamples(): Promise<FeaturedExample[]> {
+export async function fetchFeaturedExamples(): Promise<FeaturedExamples> {
+	const none: FeaturedExamples = { popouts: [], requests: [] };
 	try {
 		const response = await fetch('/api/analytics/examples/');
-		if (!response.ok) return [];
-		return await response.json();
+		if (!response.ok) return none;
+		const body = await response.json();
+		return { popouts: body.popouts ?? [], requests: body.requests ?? [] };
 	} catch {
-		return [];
+		return none;
 	}
 }
 
 /** A featured example as a recipe, checked like a share link's. */
-export async function fetchExampleRecipe(slug: string): Promise<RequestRecipeResult> {
+export async function fetchExampleRecipe(slug: string): Promise<RequestRecipeResult & { title: string }> {
 	const response = await fetch(`/api/analytics/examples/${encodeURIComponent(slug)}/recipe/`);
 	if (!response.ok) {
 		const body = await response.json().catch(() => null);

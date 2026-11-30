@@ -1,8 +1,9 @@
 <script lang="ts">
-	import type { FeaturedExample } from '#lib/api.js';
+	import type { ExamplePopout } from '#lib/api.js';
 	import * as Popover from '#lib/components/ui/popover/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { Sparkles } from '@lucide/svelte';
+	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
+	import { ChevronDown, Sparkles } from '@lucide/svelte';
 
 	/**
 	 * A featured example on the landing map (GEO-30): a round thumbnail that
@@ -10,13 +11,22 @@
 	 * to /examples/<slug>, which loads its boundaries and datasets.
 	 */
 	interface Props {
-		example: FeaturedExample;
+		example: ExamplePopout;
 		open?: boolean;
 	}
 
 	let { example, open = $bindable(false) }: Props = $props();
 
-	const list = new Intl.ListFormat('en', { type: 'conjunction' });
+	let detailsOpen = $state(false);
+	const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+	let includes = $derived(
+		[
+			plural(example.boundaries.length, 'boundary set', 'boundary sets'),
+			example.datasets.length > 0 ? plural(example.datasets.length, 'dataset', 'datasets') : null
+		]
+			.filter(Boolean)
+			.join(', ')
+	);
 </script>
 
 <Popover.Root bind:open>
@@ -51,14 +61,34 @@
 			{#if example.summary}
 				<p class="text-sm leading-snug">{example.summary}</p>
 			{/if}
-			<dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs leading-snug">
-				<dt class="font-bold">Boundaries</dt>
-				<dd class="text-muted-foreground">{list.format(example.boundaries)}</dd>
-				{#if example.datasets.length > 0}
-					<dt class="font-bold">Data</dt>
-					<dd class="text-muted-foreground">{list.format(example.datasets)}</dd>
-				{/if}
-			</dl>
+			<!-- What it includes, as counts until opened: dataset titles are long -->
+			<Collapsible.Root bind:open={detailsOpen} class="rounded-md border text-xs">
+				<Collapsible.Trigger
+					class="flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left font-ui hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+				>
+					<span class="font-bold">{includes}</span>
+					<ChevronDown
+						class="size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none {detailsOpen ? 'rotate-180' : ''}"
+						aria-hidden="true"
+					/>
+				</Collapsible.Trigger>
+				<Collapsible.Content class="flex flex-col gap-2 border-t px-2.5 py-2 leading-snug">
+					<div>
+						<p class="font-bold">Boundaries</p>
+						<ul class="text-muted-foreground">
+							{#each example.boundaries as b (b)}<li>{b}</li>{/each}
+						</ul>
+					</div>
+					{#if example.datasets.length > 0}
+						<div>
+							<p class="font-bold">Data</p>
+							<ul class="flex flex-col gap-0.5 text-muted-foreground">
+								{#each example.datasets as d (d)}<li>{d}</li>{/each}
+							</ul>
+						</div>
+					{/if}
+				</Collapsible.Content>
+			</Collapsible.Root>
 			<Button size="sm" class="w-full" href="/examples/{example.slug}">Start with this example</Button>
 		</div>
 	</Popover.Content>

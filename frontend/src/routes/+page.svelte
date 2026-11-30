@@ -14,7 +14,7 @@
 	import { currentStep } from '#lib/stores/ui.js';
 	import { selection, customizeHref, type FCRef } from '#lib/stores/selection.js';
 	import { cartCount } from '#lib/stores/cart.js';
-	import { searchBoundaries, intersectingBoundaryIds, fetchFeatureIds, fetchDatasetsForFeatures, fetchBoundaryPresets, fetchFeaturedExamples, type BoundaryResult, type BoundaryPreset, type FeaturedExample } from '#lib/api.js';
+	import { searchBoundaries, intersectingBoundaryIds, fetchFeatureIds, fetchDatasetsForFeatures, fetchBoundaryPresets, fetchFeaturedExamples, type BoundaryResult, type BoundaryPreset, type FeaturedExamples } from '#lib/api.js';
 	import ExamplePin from '#lib/components/map/ExamplePin.svelte';
 	import GeographySearch from '#lib/components/map/GeographySearch.svelte';
 	import AreaSelectPanel from '#lib/components/map/AreaSelectPanel.svelte';
@@ -37,7 +37,8 @@
 	import PageFileDrop from '#lib/components/map/PageFileDrop.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
-	import { ArrowRight, ChevronDown, Map as MapIcon, TriangleAlert, Upload, SquareDashedMousePointer } from '@lucide/svelte';
+	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
+	import { ArrowRight, ChevronDown, Map as MapIcon, TriangleAlert, Upload, SquareDashedMousePointer, SlidersHorizontal } from '@lucide/svelte';
 	import DetailBack from '#lib/components/layout/DetailBack.svelte';
 	import { openDetail, closeDetail } from '#lib/stepDetail.js';
 	import { customBoundary } from '#lib/stores/customBoundary.js';
@@ -451,23 +452,53 @@
 	let aoiState = $state<'idle' | 'drawing' | 'choosing'>('idle');
 
 	// ── Featured examples (GEO-30) ──────────────────────────────────────────────
-	// Ready-made requests, as pins on the map and a line in the panel, while
-	// nothing is selected: a way to see what a request looks like and start from it.
-	let examples = $state.raw<FeaturedExample[]>([]);
+	// Ready-made requests, while nothing is selected: a way to see what a request
+	// looks like and start from it. Configured separately as pins with cards on
+	// the map (popouts) and links in the panel (example requests), and each can
+	// be hidden from the map's options menu, as can Featured Boundaries.
+	let examples = $state.raw<FeaturedExamples>({ popouts: [], requests: [] });
 	onMount(() => {
-		fetchFeaturedExamples().then((list) => (examples = list));
+		fetchFeaturedExamples().then((found) => (examples = found));
 	});
-	let showExamples = $derived(
-		examples.length > 0 &&
-			browseBoundaries.length === 0 &&
-			activeTab !== 'custom' &&
-			!$customBoundary.active &&
-			aoiState === 'idle'
+	// Nothing selected or under way: when the ways to start are offered
+	let startingOut = $derived(
+		browseBoundaries.length === 0 && activeTab !== 'custom' && !$customBoundary.active && aoiState === 'idle'
 	);
+	// The map options menu, while there's a way to start to show or hide
+	let showMapOptions = $derived(
+		startingOut && (examples.popouts.length > 0 || examples.requests.length > 0 || featuredBoundaries.length > 0)
+	);
+	// What's hidden is remembered in this browser
+	const HIDE_POPOUTS_KEY = 'geoquery-hide-example-popouts';
+	const HIDE_REQUESTS_KEY = 'geoquery-hide-example-requests';
+	const HIDE_FEATURED_KEY = 'geoquery-hide-featured-boundaries';
+	let hidePopouts = $state(false);
+	let hideRequests = $state(false);
+	let hideFeatured = $state(false);
+	function readHidden(key: string): boolean {
+		try {
+			return localStorage.getItem(key) === '1';
+		} catch {
+			return false; // Storage blocked: shown
+		}
+	}
+	function writeHidden(key: string, hidden: boolean) {
+		try {
+			if (hidden) localStorage.setItem(key, '1');
+			else localStorage.removeItem(key);
+		} catch {
+			// Storage blocked: for this visit only
+		}
+	}
+	onMount(() => {
+		hidePopouts = readHidden(HIDE_POPOUTS_KEY);
+		hideRequests = readHidden(HIDE_REQUESTS_KEY);
+		hideFeatured = readHidden(HIDE_FEATURED_KEY);
+	});
 	let examplePins = $derived<MapPin[]>(
-		showExamples ? examples.map((e) => ({ id: e.slug, lngLat: e.location })) : []
+		startingOut && !hidePopouts ? examples.popouts.map((e) => ({ id: e.slug, lngLat: e.location })) : []
 	);
-	let examplesBySlug = $derived(new Map(examples.map((e) => [e.slug, e])));
+	let popoutsBySlug = $derived(new Map(examples.popouts.map((e) => [e.slug, e])));
 	// null while the lookup runs
 	let aoiMatches = $state<BoundaryResult[] | null>(null);
 	let aoiError = $state(false);
@@ -587,23 +618,22 @@
 
 <!-- Behind the info button beside "N boundary sets", once there's more than one -->
 {#snippet exampleStarts()}
-	{#if examples.length > 0}
-		<!-- The same examples as the map's pins, for keyboards and small screens -->
+	{#if examples.requests.length > 0 && !hideRequests}
 		<p class="-mt-1 text-sm text-muted-foreground">
 			<strong>Example requests: </strong>
-			{#each examples as example, i (example.slug)}
+			{#each examples.requests as example, i (example.slug)}
 				<a
 					href="/examples/{example.slug}"
 					class="inline-block min-h-6 py-0.5 text-link hover:text-link-hover hover:underline"
 					title={example.summary}>{example.title}</a
-				>{i < examples.length - 1 ? ', ' : ''}
+				>{i < examples.requests.length - 1 ? ', ' : ''}
 			{/each}
 		</p>
 	{/if}
 {/snippet}
 
 {#snippet examplePin(pin: MapPin)}
-	{@const example = examplesBySlug.get(pin.id)}
+	{@const example = popoutsBySlug.get(pin.id)}
 	{#if example}
 		<ExamplePin {example} />
 	{/if}
@@ -709,7 +739,7 @@
 				<GeographySearch
 					bind:searchText={boundarySearch}
 					presets={presetOptions}
-					featuredBoundaries={featuredBoundaries}
+					featuredBoundaries={hideFeatured ? [] : featuredBoundaries}
 					selectedBoundaries={browseBoundaries}
 					proceedLabel="Find Data"
 					proceedDisabled={findDataDisabled}
@@ -765,6 +795,61 @@
 				<SquareDashedMousePointer />
 			</MapToolButton>
 		</div>
+		{#if showMapOptions}
+			<!-- Map options: show or hide the ways to start -->
+			<div class="card-surface">
+				<DropdownMenu.Root>
+					<DropdownMenu.Trigger>
+						{#snippet child({ props })}
+							<Button {...props} variant="ghost" size="icon" aria-label="Map options" title="Map options">
+								<SlidersHorizontal />
+							</Button>
+						{/snippet}
+					</DropdownMenu.Trigger>
+					<DropdownMenu.Content side="left" align="start" sideOffset={6} class="w-60">
+						{#if examples.popouts.length > 0}
+							<DropdownMenu.Label>On the map</DropdownMenu.Label>
+							<DropdownMenu.CheckboxItem
+								checked={!hidePopouts}
+								onCheckedChange={(checked) => {
+									hidePopouts = !checked;
+									writeHidden(HIDE_POPOUTS_KEY, hidePopouts);
+								}}
+								closeOnSelect={false}
+							>
+								Example pins
+							</DropdownMenu.CheckboxItem>
+							<DropdownMenu.Separator />
+						{/if}
+						<DropdownMenu.Label>In the panel</DropdownMenu.Label>
+						{#if featuredBoundaries.length > 0}
+							<DropdownMenu.CheckboxItem
+								checked={!hideFeatured}
+								onCheckedChange={(checked) => {
+									hideFeatured = !checked;
+									writeHidden(HIDE_FEATURED_KEY, hideFeatured);
+								}}
+								closeOnSelect={false}
+							>
+								Featured boundaries
+							</DropdownMenu.CheckboxItem>
+						{/if}
+						{#if examples.requests.length > 0}
+							<DropdownMenu.CheckboxItem
+								checked={!hideRequests}
+								onCheckedChange={(checked) => {
+									hideRequests = !checked;
+									writeHidden(HIDE_REQUESTS_KEY, hideRequests);
+								}}
+								closeOnSelect={false}
+							>
+								Example requests
+							</DropdownMenu.CheckboxItem>
+						{/if}
+					</DropdownMenu.Content>
+				</DropdownMenu.Root>
+			</div>
+		{/if}
 		<!-- Zoom level readout: hidden for now -->
 		<div
 			hidden

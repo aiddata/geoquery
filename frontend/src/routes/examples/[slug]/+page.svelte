@@ -4,7 +4,7 @@
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
-	import { fetchExampleRecipe, fetchFeaturedExamples } from '#lib/api.js';
+	import { fetchExampleRecipe } from '#lib/api.js';
 	import { loadExampleRecipe, requestInProgress } from '#lib/loadRecipe.js';
 	import { customizeHref } from '#lib/stores/selection.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -46,9 +46,9 @@
 	onMount(async () => {
 		const slug = page.params.slug as string;
 		try {
-			const [result, examples] = await Promise.all([fetchExampleRecipe(slug), fetchFeaturedExamples()]);
+			const result = await fetchExampleRecipe(slug);
 			recipe = result;
-			title = examples.find((e) => e.slug === slug)?.title ?? title;
+			title = result.title || title;
 		} catch (e) {
 			error = e instanceof Error ? e.message : "This example can't be opened.";
 			return;

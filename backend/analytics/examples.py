@@ -1,9 +1,15 @@
 """Featured examples (GEO-30): ready-made requests offered on the landing page.
 
 Defined in config/featured_examples.yaml by boundary set and dataset *names*,
-so the same file works in every environment. Loading one turns it into a
-request recipe (analytics.recipe) and checks it the way a share link is
-checked, so whatever no longer applies is left out and reported.
+so the same file works in every environment. The file has three sections:
+
+- ``examples``: the requests themselves (title, summary, boundaries, datasets)
+- ``popouts``: which examples get a pin and card on the map, where, with what image
+- ``example_requests``: which examples the panel's "Example requests" line lists
+
+Loading one turns it into a request recipe (analytics.recipe) and checks it
+the way a share link is checked, so whatever no longer applies is left out
+and reported.
 """
 
 from __future__ import annotations
@@ -22,25 +28,22 @@ logger = logging.getLogger(__name__)
 
 CONFIG_PATH = Path(__file__).parent.parent / "config" / "featured_examples.yaml"
 
-_cache: list[dict] | None = None
+EMPTY = {"examples": {}, "popouts": [], "requests": []}
+
+_cache: dict | None = None
 _cache_mtime: float | None = None
 
 
-def _normalize(raw: dict) -> dict | None:
+def _normalize_example(raw: dict) -> dict | None:
     """One example from the YAML, or None (logged) if it's malformed."""
+    if not isinstance(raw, dict):
+        logger.warning("featured example that isn't a mapping skipped: %r", raw)
+        return None
     slug = str(raw.get("slug") or "").strip()
     title = str(raw.get("title") or "").strip()
-    location = raw.get("location")
     boundaries = raw.get("boundaries")
     if not slug or not title:
         logger.warning("featured example without slug or title skipped: %r", raw)
-        return None
-    if (
-        not isinstance(location, list)
-        or len(location) != 2
-        or not all(isinstance(v, (int, float)) for v in location)
-    ):
-        logger.warning("featured example %s: location must be [lon, lat]", slug)
         return None
     if not isinstance(boundaries, list) or not boundaries:
         logger.warning("featured example %s: needs at least one boundary set", slug)
@@ -61,37 +64,83 @@ def _normalize(raw: dict) -> dict | None:
         "slug": slug,
         "title": title,
         "summary": " ".join(str(raw.get("summary") or "").split()),
-        "image": raw.get("image") or None,
-        "location": [float(location[0]), float(location[1])],
         "boundaries": [str(b) for b in boundaries],
         "datasets": datasets,
-        "sort_order": raw.get("sort_order", 999),
     }
 
 
-def load_examples() -> list[dict]:
-    """Every well-formed example, in sort order. The YAML is reloaded when its
-    mtime changes, so edits apply without a restart."""
+def _normalize_popout(raw, examples: dict) -> dict | None:
+    """One map popout, or None (logged) if it's malformed or names no example."""
+    if not isinstance(raw, dict):
+        logger.warning("popout that isn't a mapping skipped: %r", raw)
+        return None
+    slug = str(raw.get("example") or "").strip()
+    location = raw.get("location")
+    if slug not in examples:
+        logger.warning("popout for unknown example %r skipped", slug)
+        return None
+    if (
+        not isinstance(location, list)
+        or len(location) != 2
+        or not all(isinstance(v, (int, float)) for v in location)
+    ):
+        logger.warning("popout %s: location must be [lon, lat]", slug)
+        return None
+    return {
+        "example": slug,
+        "location": [float(location[0]), float(location[1])],
+        "image": raw.get("image") or None,
+    }
+
+
+def _parse(data: dict) -> dict:
+    examples: dict[str, dict] = {}
+    for raw in data.get("examples") or []:
+        e = _normalize_example(raw)
+        if e is None:
+            continue
+        if e["slug"] in examples:
+            logger.warning("featured example %s: duplicate slug skipped", e["slug"])
+            continue
+        examples[e["slug"]] = e
+
+    popouts, pinned = [], set()
+    for raw in data.get("popouts") or []:
+        p = _normalize_popout(raw, examples)
+        if p is None:
+            continue
+        if p["example"] in pinned:
+            logger.warning("popout %s: duplicate skipped", p["example"])
+            continue
+        pinned.add(p["example"])
+        popouts.append(p)
+
+    requests: list[str] = []
+    for raw in data.get("example_requests") or []:
+        slug = str(raw or "").strip()
+        if slug not in examples:
+            logger.warning("example request for unknown example %r skipped", slug)
+        elif slug not in requests:
+            requests.append(slug)
+
+    return {"examples": examples, "popouts": popouts, "requests": requests}
+
+
+def load_config() -> dict:
+    """The well-formed examples (by slug), popouts and example requests, each
+    list in file order. The YAML is reloaded when its mtime changes, so edits
+    apply without a restart."""
     global _cache, _cache_mtime
     try:
         mtime = CONFIG_PATH.stat().st_mtime
     except FileNotFoundError:
-        _cache, _cache_mtime = [], None
+        _cache, _cache_mtime = EMPTY, None
         return _cache
     if _cache is not None and _cache_mtime == mtime:
         return _cache
     with open(CONFIG_PATH) as f:
         data = yaml.safe_load(f) or {}
-    examples = [e for e in (_normalize(r) for r in data.get("examples") or []) if e]
-    seen: set[str] = set()
-    unique = []
-    for e in examples:
-        if e["slug"] in seen:
-            logger.warning("featured example %s: duplicate slug skipped", e["slug"])
-            continue
-        seen.add(e["slug"])
-        unique.append(e)
-    _cache = sorted(unique, key=lambda e: e["sort_order"])
+    _cache = _parse(data)
     _cache_mtime = mtime
     return _cache
 
@@ -105,22 +154,35 @@ def _boundary_sets(user, names: list[str]) -> list | None:
     return [found[n] for n in names]
 
 
-def visible_examples(user) -> list[dict]:
-    """The examples this viewer can open, as the landing page lists them."""
-    examples = load_examples()
-    if not examples:
-        return []
-    all_dataset_names = {d["dataset"] for e in examples for d in e["datasets"]}
+def visible_examples(user) -> dict:
+    """What the landing page shows this viewer: the map's popouts (full cards)
+    and the panel's example requests (links). An example is left out of both
+    unless the viewer can see every one of its boundary sets."""
+    config = load_config()
+    examples = config["examples"]
+    used = [p["example"] for p in config["popouts"]] + config["requests"]
+    if not used:
+        return {"popouts": [], "requests": []}
+
+    boundary_sets = {slug: _boundary_sets(user, examples[slug]["boundaries"]) for slug in set(used)}
+
+    def link(slug: str) -> dict:
+        e = examples[slug]
+        return {"slug": slug, "title": e["title"], "summary": e["summary"]}
+
+    popout_datasets = {
+        d["dataset"] for p in config["popouts"] for d in examples[p["example"]]["datasets"]
+    }
     dataset_titles = dict(
-        visible_datasets(user)
-        .filter(name__in=all_dataset_names)
-        .values_list("name", "title")
+        visible_datasets(user).filter(name__in=popout_datasets).values_list("name", "title")
     )
-    out = []
-    for e in examples:
-        fcs = _boundary_sets(user, e["boundaries"])
+
+    popouts = []
+    for p in config["popouts"]:
+        fcs = boundary_sets[p["example"]]
         if fcs is None:
             continue
+        e = examples[p["example"]]
         extents = [fc.spatial_extent.extent for fc in fcs if fc.spatial_extent]
         bbox = (
             [
@@ -132,13 +194,11 @@ def visible_examples(user) -> list[dict]:
             if extents
             else None
         )
-        out.append(
+        popouts.append(
             {
-                "slug": e["slug"],
-                "title": e["title"],
-                "summary": e["summary"],
-                "image": e["image"],
-                "location": e["location"],
+                **link(p["example"]),
+                "image": p["image"],
+                "location": p["location"],
                 "bbox": bbox,
                 "boundaries": [fc.title or fc.name for fc in fcs],
                 "datasets": [
@@ -148,13 +208,16 @@ def visible_examples(user) -> list[dict]:
                 ],
             }
         )
-    return out
+    requests = [link(slug) for slug in config["requests"] if boundary_sets[slug] is not None]
+    return {"popouts": popouts, "requests": requests}
 
 
 def example_recipe(user, slug: str) -> dict | None:
-    """The example as a checked recipe (check_recipe's shape), or None if
-    there's no such example or the viewer can't open it."""
-    example = next((e for e in load_examples() if e["slug"] == slug), None)
+    """The example as a checked recipe (check_recipe's shape, plus the
+    example's title), or None if there's no such example or the viewer can't
+    open it. Any example in the file can be opened by its link, whether or not
+    it's a popout or listed in the panel."""
+    example = load_config()["examples"].get(slug)
     if example is None:
         return None
     fcs = _boundary_sets(user, example["boundaries"])
@@ -183,4 +246,4 @@ def example_recipe(user, slug: str) -> dict | None:
             for d in example["datasets"]
         ],
     }
-    return check_recipe(user, recipe)
+    return {**check_recipe(user, recipe), "title": example["title"]}

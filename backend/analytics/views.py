@@ -363,7 +363,8 @@ class SharedRecipeDetailView(APIView):
 class FeaturedExamplesView(APIView):
     """
     GET /api/analytics/examples/ — the featured examples (GEO-30) the viewer
-    can open, from config/featured_examples.yaml, for the landing page.
+    can open, from config/featured_examples.yaml, for the landing page:
+    {"popouts": [...], "requests": [...]}, the map's cards and the panel's links.
     """
 
     authentication_classes = [SessionAuthentication]
@@ -376,7 +377,7 @@ class FeaturedExamplesView(APIView):
 class FeaturedExampleRecipeView(APIView):
     """
     GET /api/analytics/examples/{slug}/recipe/ — a featured example as a
-    request recipe, checked like a share link's (the same shape).
+    request recipe, checked like a share link's (the same shape, plus "title").
     """
 
     authentication_classes = [SessionAuthentication]
