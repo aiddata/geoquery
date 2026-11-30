@@ -389,6 +389,8 @@
 						label="requests"
 						series={1}
 						title="Requests over time"
+						area={period === 'day'}
+						average={period === 'day' ? 30 : 1}
 						earlier={legacySeries}
 						earlierLabel="GeoQuery 1.0"
 						currentLabel="GeoQuery 2.0"
@@ -437,7 +439,7 @@
 							(v) => (extPeriod = v)
 						)}
 					</div>
-					<BarChart data={extractSeries} label="tasks" series={3} title="Extract task completions over time" />
+					<BarChart data={extractSeries} label="tasks" series={3} title="Extract task completions over time" area={extPeriod === 'day'} />
 				</div>
 			</CardContent>
 		</Card>
