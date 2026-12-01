@@ -969,3 +969,93 @@ class IngestFeatureNameTests(TestCase):
             self.assertIsNone(feature_name(nothing))
         self.assertEqual(feature_name(40075), "40075")
         self.assertEqual(len(feature_name("x" * (MAX_LENGTH + 50))), MAX_LENGTH)
+
+
+class CollectionsByFeatureNameTests(ReplicaReadsTestMixin, TestCase):
+    """GEO-59: "Utah" finds the boundary set that includes Utah."""
+
+    def setUp(self):
+        from features.models import FeatMap
+
+        self.sets = {}
+        rows = {
+            # name: (level, title, feature names)
+            "usa1": (1, "United States ADM1 (State)", ["Utah", "Texas"]),
+            "usa2": (2, "United States ADM2 (County)", ["Utah County", "Salt Lake"]),
+            "ind5": (5, "India ADM5 (Village)", ["Utaha", "Kutahar", "Nagla Utaha"]),
+            "gha2": (2, "Ghana ADM2 (District)", ["Kumasi Metropolitan", "Greater Ashanti"]),
+            "ken1": (1, "Kenya ADM1 (County)", ["Nairobi"]),
+            "hidden": (1, "Hidden ADM1", ["Utah"]),
+        }
+        for name, (level, title, features) in rows.items():
+            fc = make_feature_collection(name=name, path=name, title=title, group_level=level,
+                                         public=name != "hidden")
+            for i, feature_name in enumerate(features):
+                shape = Polygon(((i, 0), (i + 1, 0), (i + 1, 1), (i, 0)))
+                FeatMap.objects.create(fc=fc, geom=Feature.objects.create(shape=shape), name=feature_name)
+            self.sets[name] = fc
+
+    def search(self, query, **kwargs):
+        from features.search import collections_by_feature_name
+
+        visible = FeatureCollection.objects.filter(active=True, public=True)
+        return [(m.fc.name, m.names, m.count, m.approximate) for m in collections_by_feature_name(visible, query, **kwargs)]
+
+    def test_exact_name_ranks_first_then_level(self):
+        # "Utaha" starts with "utah" too, but an exact match and a lower level come first
+        self.assertEqual(self.search("utah"), [
+            ("usa1", ["Utah"], 1, False),
+            ("usa2", ["Utah County"], 1, False),
+            ("ind5", ["Utaha"], 1, False),
+        ])
+
+    def test_access_control_comes_from_the_caller(self):
+        self.assertNotIn("hidden", [name for name, *_ in self.search("utah")])
+
+    def test_substring_only_when_nothing_starts_with_the_query(self):
+        self.assertEqual(self.search("ashanti"), [("gha2", ["Greater Ashanti"], 1, False)])
+        # "Kumasi" starts a name, so it never reaches the substring tier
+        self.assertEqual(self.search("kumasi"), [("gha2", ["Kumasi Metropolitan"], 1, False)])
+
+    def test_misspelling_falls_back_to_closest_spelling(self):
+        self.assertEqual(self.search("nairobbi"), [("ken1", ["Nairobi"], 1, True)])
+
+    def test_names_per_set_and_count(self):
+        self.assertEqual(self.search("utaha"), [("ind5", ["Utaha"], 1, False)])
+        self.assertEqual(self.search("utah", max_sets=1), [("usa1", ["Utah"], 1, False)])
+        result = dict((name, (names, count)) for name, names, count, _ in self.search("uta", names_per_set=1))
+        self.assertEqual(result["ind5"], (["Utaha"], 1))
+
+    def test_short_queries_find_nothing(self):
+        self.assertEqual(self.search("ut"), [])
+
+    def test_autocomplete_adds_place_matches_after_title_matches(self):
+        url = reverse("features:feature-collection-autocomplete")
+        # Without places=1 the response is unchanged: titles only
+        self.assertEqual(self.client.get(url, {"q": "utah"}).json(), [])
+
+        results = self.client.get(url, {"q": "utah", "places": "1"}).json()
+        self.assertEqual([r["name"] for r in results], ["usa1", "usa2", "ind5"])
+        self.assertEqual(results[0]["matched_places"], ["Utah"])
+        self.assertEqual(results[0]["matched_place_count"], 1)
+        self.assertFalse(results[0]["matched_places_approximate"])
+
+        # A title match keeps its place and gains the names it includes
+        results = self.client.get(url, {"q": "kenya", "places": "1"}).json()
+        self.assertEqual([r["name"] for r in results], ["ken1"])
+        self.assertNotIn("matched_places", results[0])
+        results = self.client.get(url, {"q": "nairobi", "places": "1"}).json()
+        self.assertEqual([(r["name"], r["matched_places"]) for r in results], [("ken1", ["Nairobi"])])
+
+
+class CollectionsByFeatureNameDistinctTests(ReplicaReadsTestMixin, TestCase):
+    def test_repeated_names_are_listed_once_and_counted(self):
+        from features.models import FeatMap
+        from features.search import collections_by_feature_name
+
+        fc = make_feature_collection(name="tiger", path="tiger", group_level=2)
+        for i, name in enumerate(["Kiowa County", "Kiowa County", "Kiowa County", "Kiowa"]):
+            shape = Polygon(((i, 0), (i + 1, 0), (i + 1, 1), (i, 0)))
+            FeatMap.objects.create(fc=fc, geom=Feature.objects.create(shape=shape), name=name)
+        [match] = collections_by_feature_name(FeatureCollection.objects.all(), "kiowa")
+        self.assertEqual((match.names, match.count), (["Kiowa", "Kiowa County"], 4))

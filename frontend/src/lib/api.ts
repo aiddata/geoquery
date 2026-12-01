@@ -111,13 +111,29 @@ export async function intersectingBoundaryIds(bbox: [number, number, number, num
 	return (await response.json()).ids;
 }
 
+/**
+ * A boundary set from search. With `places`, sets found through a unit's name
+ * ("Utah" finds the US states) come after the title matches, and any result
+ * that includes matching units says which.
+ */
+export interface BoundarySearchResult extends BoundaryResult {
+	/** Up to three unit names that matched, best first */
+	matched_places?: string[];
+	/** How many of the set's units matched */
+	matched_place_count?: number;
+	/** The names are the closest spellings, not matches */
+	matched_places_approximate?: boolean;
+}
+
 export async function searchBoundaries(
 	query: string,
-	limit: number = 10
-): Promise<BoundaryResult[]> {
+	limit: number = 10,
+	{ places = false }: { places?: boolean } = {}
+): Promise<BoundarySearchResult[]> {
 	const params = new URLSearchParams();
 	if (query) params.set('q', query);
 	params.set('limit', String(limit));
+	if (places) params.set('places', '1');
 
 	const response = await fetch(`/api/features/autocomplete/?${params}`);
 	if (!response.ok) {

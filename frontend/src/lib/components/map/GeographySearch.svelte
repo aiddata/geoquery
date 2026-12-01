@@ -5,7 +5,7 @@
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { ChevronRight, Search } from '@lucide/svelte';
 	import type { Snippet } from 'svelte';
-	import { searchBoundaries, type BoundaryPreset, type BoundaryResult } from '#lib/api.js';
+	import { searchBoundaries, type BoundaryPreset, type BoundaryResult, type BoundarySearchResult } from '#lib/api.js';
 	import { colorForIndex, lineWidthForLevel } from '#lib/utils/boundaryStyle.js';
 	import SelectionLegend, { type LegendItem } from './SelectionLegend.svelte';
 
@@ -124,7 +124,20 @@
 			}))
 	);
 
-	let autocompleteResults = $state<BoundaryResult[]>([]);
+	let autocompleteResults = $state<BoundarySearchResult[]>([]);
+
+	// GEO-59: why a set matched when its title doesn't say, e.g. "includes Utah"
+	function placesNote(b: BoundarySearchResult): string | null {
+		const names = b.matched_places ?? [];
+		if (names.length === 0) return null;
+		const count = b.matched_place_count ?? names.length;
+		// Names are distinct, so a count above them means repeats or more names
+		const listed =
+			names.length === 1 && count > 1
+				? `${count.toLocaleString()} named ${names[0]}`
+				: names.join(', ') + (count > names.length ? ` +${(count - names.length).toLocaleString()} more` : '');
+		return b.matched_places_approximate ? `closest match: ${listed}` : `includes ${listed}`;
+	}
 	let isLoading = $state(false);
 
 	// Debounced autocomplete from API
@@ -139,7 +152,7 @@
 		isLoading = true;
 		const timeout = setTimeout(async () => {
 			try {
-				autocompleteResults = await searchBoundaries(query, 50);
+				autocompleteResults = await searchBoundaries(query, 50, { places: true });
 			} catch (e) {
 				console.error('Autocomplete fetch failed:', e);
 				autocompleteResults = [];
@@ -154,7 +167,9 @@
 		};
 	});
 
-	function addBoundary(boundary: BoundaryResult) {
+	function addBoundary(result: BoundarySearchResult) {
+		// The selection holds the set itself, not why the search found it
+		const { matched_places, matched_place_count, matched_places_approximate, ...boundary } = result;
 		// Avoid duplicates
 		if (!selectedBoundaries.some((b) => b.id === boundary.id)) {
 			const newSelection = [...selectedBoundaries, boundary];
@@ -242,13 +257,17 @@
 				{#if isLoading}
 					<div class="px-4 py-2 text-sm text-muted-foreground">Searching...</div>
 				{:else}
-					{#each autocompleteResults as boundary}
+					{#each autocompleteResults as boundary (boundary.id)}
+						{@const note = placesNote(boundary)}
 						<button
 							class="w-full px-4 py-2 text-left text-sm hover:bg-accent disabled:opacity-50"
 							disabled={selectedBoundaries.some((b) => b.id === boundary.id)}
 							onclick={() => addBoundary(boundary)}
 						>
-							{boundary.title || boundary.name}
+							<span class="block">{boundary.title || boundary.name}</span>
+							{#if note}
+								<span class="block truncate text-xs text-muted-foreground">{note}</span>
+							{/if}
 						</button>
 					{/each}
 				{/if}

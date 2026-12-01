@@ -21,7 +21,7 @@ Everything is Django REST Framework, wired in `backend/geoquery/urls.py`. Add an
 
 | Path | Purpose |
 |---|---|
-| `features/autocomplete/`, `ids/`, `intersecting/`, `presets/` | Boundary search, feature ids for a set, sets intersecting an area, boundary presets |
+| `features/autocomplete/`, `ids/`, `intersecting/`, `presets/` | Boundary search, feature ids for a set, sets intersecting an area, boundary presets. With `places=1`, boundary search also returns sets with a unit named like the query ("Utah" finds US ADM1), each with `matched_places` |
 | `features/tiles/<fc>/<z>/<x>/<y>.mvt`, `multitiles/…` | Vector tiles for one or several boundary sets, from PostGIS `ST_AsMVT` |
 | `datasets/`, `datasets/<name>/`, `datasets/categories/`, `datasets/coverage/` | The catalog, one dataset, categories, and which datasets cover a selection (`POST`, since selections are large) |
 | `analytics/requests/` | Submit a request (`POST`; throttled `request_submit`) |

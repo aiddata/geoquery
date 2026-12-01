@@ -18,6 +18,7 @@ from rest_framework.views import APIView
 from .clusters import CLUSTER_MAX_ZOOM, WEB_MERCATOR_HALF_WIDTH, radius
 from .matviews import CLUSTER_POINTS_TABLE
 from .models import FeatMap, FeatureCollection
+from .search import collections_by_feature_name
 
 _MVT_CONTENT_TYPE = "application/vnd.mapbox-vector-tile"
 
@@ -50,7 +51,14 @@ class FeatureCollectionAutocompleteView(generics.ListAPIView):
     Query parameters:
     - q: Search query string (searches in name, title, and description)
     - limit: Maximum number of results to return (default: 10; 0 = no limit)
+    - places: "1" to also return collections with a feature named like q
+      ("Utah" finds USA ADM1), after the title matches. Each result then has
+      matched_places (up to 3 feature names), matched_place_count, and
+      matched_places_approximate (true for closest spellings, not matches).
     """
+
+    # How many collections found through feature names are added to the title matches
+    MAX_PLACE_SETS = 10
 
     def get(self, request, *args, **kwargs):
         query = request.query_params.get("q", "").strip()
@@ -69,6 +77,7 @@ class FeatureCollectionAutocompleteView(generics.ListAPIView):
         queryset = visible_feature_collections(
             request.user, FeatureCollection.objects.using("replica")
         ).filter(is_user_upload=False)
+        visible = queryset
 
         if query:
             queryset = queryset.filter(
@@ -81,6 +90,16 @@ class FeatureCollectionAutocompleteView(generics.ListAPIView):
         # Limit results (limit=0 means no limit)
         if limit > 0:
             queryset = queryset[:limit]
+        collections = list(queryset)
+
+        # Collections found through a feature's name: title matches keep their
+        # place, and gain the matched names when they have them; the rest follow.
+        places = {}
+        if query and request.query_params.get("places") == "1":
+            matches = collections_by_feature_name(visible, query, max_sets=self.MAX_PLACE_SETS)
+            places = {m.fc.id: m for m in matches}
+            listed = {fc.id for fc in collections}
+            collections += [m.fc for m in matches if m.fc.id not in listed]
 
         # Return simplified data for autocomplete with grouping info
         results = [
@@ -102,8 +121,17 @@ class FeatureCollectionAutocompleteView(generics.ListAPIView):
                 "citation": fc.citation,
                 "tags": fc.tags or [],
                 "date_added": fc.date_added.isoformat() if fc.date_added else None,
+                **(
+                    {
+                        "matched_places": places[fc.id].names,
+                        "matched_place_count": places[fc.id].count,
+                        "matched_places_approximate": places[fc.id].approximate,
+                    }
+                    if fc.id in places
+                    else {}
+                ),
             }
-            for fc in queryset
+            for fc in collections
         ]
 
         return Response(results)
