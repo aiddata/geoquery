@@ -11,7 +11,7 @@ It takes about five minutes, plus the time your request takes to process.
 ## 1. Select Ghana's districts
 
 1. Open [GeoQuery](https://geoquery.aiddata.wm.edu).
-2. Type `Ghana ADM2` into the boundary search and choose **geoBoundaries v6 - Ghana ADM2 (Districts)**. The map shows Ghana's districts, and the panel says 260 features are selected: one per district.
+2. Type `Ghana ADM2` into the boundary search and choose **geoBoundaries v6 - Ghana ADM2 (District)**. The map shows Ghana's districts, and the panel says 260 features are selected: one per district.
 3. Click **Find Data**.
 
 ## 2. Choose the dataset and its options

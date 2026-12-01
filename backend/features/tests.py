@@ -766,6 +766,75 @@ class GeoboundariesAdm0TitleTests(TestCase):
         )
 
 
+class GeoboundariesLevelNameTitleTests(TestCase):
+    def test_collection_title_prefers_level_name(self):
+        from features.management.commands.ingest_geoboundaries import collection_title
+
+        def title(other, level="ADM2"):
+            return collection_title(
+                {"title": f"geoBoundaries v8 - Afghanistan {level}", "other": {"boundaryType": level, **other}}
+            )
+
+        self.assertEqual(
+            title({"boundaryCanonical": "wuleswali", "levelName": "District"}),
+            "geoBoundaries v8 - Afghanistan ADM2 (District)",
+        )
+        # A level that is the whole country can be named Country below ADM0
+        self.assertEqual(
+            title({"boundaryCanonical": "Republic of Lebanon", "levelName": "Country"}, "ADM1"),
+            "geoBoundaries v8 - Afghanistan ADM1 (Country)",
+        )
+        # Without levelName, the canonical rules still apply
+        self.assertEqual(
+            title({"boundaryCanonical": "Districts", "levelName": None}),
+            "geoBoundaries v8 - Afghanistan ADM2 (Districts)",
+        )
+        self.assertEqual(title({"boundaryCanonical": "Unknown", "levelName": "  "}), "geoBoundaries v8 - Afghanistan ADM2")
+        self.assertEqual(title({"boundaryCanonical": "Islamic Republic"}, "ADM0"), "geoBoundaries v8 - Afghanistan ADM0 (Country)")
+
+    def test_migration_retitles_with_level_name_once_and_reverses(self):
+        import importlib
+
+        migration = importlib.import_module("features.migrations.0017_geoboundaries_level_name_titles")
+        rows = {
+            # name: (level, canonical, levelName, title after 0016)
+            "gB_57dcd43_AFG_ADM2": ("ADM2", "wuleswali", "District", "T AFG2 (wuleswali)"),
+            "gB_57dcd43_GHA_ADM2": ("ADM2", "Districts", "District", "T GHA2 (Districts)"),
+            "gB_57dcd43_FJI_ADM0": ("ADM0", "Republic of Fiji", "Country", "T FJI (Country)"),
+            "gB_57dcd43_LBN_ADM1": ("ADM1", "Republic of Lebanon", "Country", "T LBN1 (Republic of Lebanon)"),
+            "gB_57dcd43_NOR_ADM2": ("ADM2", "Unknown", "Municipality", "T NOR2"),
+            "gB_57dcd43_SAM_ADM1": ("ADM1", "District", "District", "T SAM1 (District)"),
+            "gB_57dcd43_NUL_ADM1": ("ADM1", "Regions", None, "T NUL1 (Regions)"),
+            "other_AFG_ADM2": ("ADM2", "wuleswali", "District", "T other (wuleswali)"),
+        }
+        for name, (level, canonical, level_name, title) in rows.items():
+            other = {"boundaryType": level, "boundaryCanonical": canonical}
+            if level_name is not None:
+                other["levelName"] = level_name
+            FeatureCollection.objects.create(name=name, path=f"/{name}", title=title, other=other)
+
+        def titles():
+            return dict(FeatureCollection.objects.values_list("name", "title"))
+
+        before = titles()
+        with connection.cursor() as cursor:
+            cursor.execute(migration.FORWARD)
+            cursor.execute(migration.FORWARD)
+        self.assertEqual(
+            titles(),
+            {
+                **before,
+                "gB_57dcd43_AFG_ADM2": "T AFG2 (District)",
+                "gB_57dcd43_GHA_ADM2": "T GHA2 (District)",
+                "gB_57dcd43_LBN_ADM1": "T LBN1 (Country)",
+                "gB_57dcd43_NOR_ADM2": "T NOR2 (Municipality)",
+            },
+        )
+        with connection.cursor() as cursor:
+            cursor.execute(migration.REVERSE)
+        self.assertEqual(titles(), before)
+
+
 class GeoBoundariesVersionTagTests(SimpleTestCase):
     def test_version_comes_from_the_title(self):
         from features.management.commands.ingest_geoboundaries import collection_tags, version_tag
