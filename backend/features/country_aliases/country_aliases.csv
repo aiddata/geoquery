@@ -1,0 +1,611 @@
+iso3,alias,sources
+ABW,ABW,ISO
+ABW,AW,ISO
+AFG,AF,ISO
+AFG,AFG,ISO
+AGO,AGO,ISO
+AGO,AO,ISO
+AGO,Republic of Angola,Wikidata
+AIA,AI,ISO
+AIA,AIA,ISO
+ALB,AL,ISO
+ALB,ALB,ISO
+ALB,Republic of Albania,Wikidata
+AND,AD,ISO
+AND,AND,ISO
+AND,Principality of Andorra,Wikidata
+ARE,AE,ISO
+ARE,ARE,ISO
+ARE,UAE,Wikidata
+ARG,AR,ISO
+ARG,ARG,ISO
+ARG,Republic of Argentina,Wikidata
+ARM,AM,ISO
+ARM,ARM,ISO
+ARM,Republic of Armenia,Wikidata
+ASM,AS,ISO; Wikidata
+ASM,ASM,ISO
+ATA,Antarctic Treaty area,Wikidata
+ATA,Antarctica,CLDR; Wikidata
+ATA,AQ,ISO
+ATA,ATA,ISO
+ATG,AG,ISO; Wikidata
+ATG,ATG,ISO
+AUS,AU,ISO
+AUS,AUS,ISO; Wikidata
+AUT,AT,ISO
+AUT,AUT,ISO
+AUT,Republic of Austria,Wikidata
+AZE,AZ,ISO
+AZE,AZE,ISO; Wikidata
+AZE,Republic of Azerbaijan,Wikidata
+BDI,BDI,ISO
+BDI,BI,ISO
+BDI,Republic of Burundi,Wikidata
+BEL,BE,ISO
+BEL,BEL,ISO
+BEL,Kingdom of Belgium,Wikidata
+BEN,BEN,ISO
+BEN,BJ,ISO
+BEN,Republic of Benin,Wikidata
+BES,BES,ISO
+BES,BQ,ISO
+BES,Caribbean Netherlands,CLDR; Wikidata
+BFA,BF,ISO
+BFA,BFA,ISO
+BGD,BD,ISO
+BGD,BGD,ISO
+BGD,People's Republic of Bangladesh,Wikidata
+BGR,BG,ISO
+BGR,BGR,ISO
+BGR,Republic of Bulgaria,Wikidata
+BHR,BH,ISO
+BHR,BHR,ISO
+BHR,Kingdom of Bahrain,Wikidata
+BHS,BHS,ISO
+BHS,BS,ISO
+BHS,Commonwealth of the Bahamas,Wikidata
+BIH,B&H,Wikidata
+BIH,BA,ISO
+BIH,BIH,ISO
+BIH,Bosnia,CLDR
+BLM,BL,ISO
+BLM,BLM,ISO
+BLM,St. Barthélemy,CLDR
+BLR,BLR,ISO
+BLR,BY,ISO
+BLR,Republic of Belarus,Wikidata
+BLZ,BLZ,ISO
+BLZ,BZ,ISO
+BMU,BM,ISO
+BMU,BMU,ISO
+BOL,BO,ISO
+BOL,BOL,ISO
+BOL,Bolivia,CLDR; Wikidata
+BOL,Plurinational State of Bolivia,Wikidata
+BRA,BR,ISO
+BRA,BRA,ISO
+BRA,Federative Republic of Brazil,Wikidata
+BRB,BB,ISO
+BRB,BRB,ISO
+BRN,BN,ISO
+BRN,BRN,ISO
+BRN,Brunei,CLDR; Wikidata
+BTN,BT,ISO
+BTN,BTN,ISO
+BTN,Kingdom of Bhutan,Wikidata
+BWA,BW,ISO
+BWA,BWA,ISO
+BWA,Republic of Botswana,Wikidata
+CAF,CAF,ISO
+CAF,CAR,Wikidata
+CAF,CF,ISO
+CAN,CA,ISO
+CAN,CAN,ISO
+CHE,CH,ISO
+CHE,CHE,ISO
+CHE,Swiss Confederation,Wikidata
+CHL,CHL,ISO
+CHL,CL,ISO
+CHL,Republic of Chile,Wikidata
+CHN,CHN,ISO
+CHN,CN,ISO
+CHN,People's Republic of China,Wikidata
+CIV,CI,ISO
+CIV,CIV,ISO
+CIV,Ivory Coast,CLDR; Wikidata
+CIV,Republic of Côte d'Ivoire,Wikidata
+CMR,CM,ISO
+CMR,CMR,ISO
+CMR,Republic of Cameroon,Wikidata
+COD,CD,ISO
+COD,COD,ISO
+COD,Congo,CLDR
+COD,Congo Kinshasa,CLDR
+COD,DRC,CLDR; Wikidata
+COG,CG,ISO
+COG,COG,ISO
+COG,Congo Brazzaville,CLDR
+COG,Republic of the Congo,Wikidata
+COK,CK,ISO
+COK,COK,ISO
+COL,CO,ISO
+COL,COL,ISO
+COL,Republic of Colombia,Wikidata
+COM,COM,ISO
+COM,KM,ISO
+COM,Union of the Comoros,Wikidata
+CPV,Cape Verde,CLDR; Wikidata
+CPV,CPV,ISO
+CPV,CV,ISO
+CPV,Republic of Cabo Verde,Wikidata
+CRI,CR,ISO
+CRI,CRI,ISO
+CRI,Republic of Costa Rica,Wikidata
+CUB,CU,ISO
+CUB,CUB,ISO
+CUB,Republic of Cuba,Wikidata
+CUW,CUW,ISO
+CUW,CW,ISO
+CYM,CYM,ISO
+CYM,KY,ISO
+CYP,CY,ISO
+CYP,CYP,ISO
+CYP,Republic of Cyprus,Wikidata
+CZE,CZ,ISO
+CZE,CZE,ISO
+CZE,Czech Republic,CLDR; Wikidata
+DEU,DE,ISO
+DEU,DEU,ISO
+DEU,Federal Republic of Germany,Wikidata
+DJI,DJ,ISO
+DJI,DJI,ISO
+DMA,Commonwealth of Dominica,Wikidata
+DMA,DM,ISO
+DMA,DMA,ISO
+DNK,DK,ISO
+DNK,DNK,ISO
+DOM,DO,ISO
+DOM,DOM,ISO
+DZA,DZ,ISO
+DZA,DZA,ISO
+DZA,People's Democratic Republic of Algeria,Wikidata
+ECU,EC,ISO; Wikidata
+ECU,ECU,ISO; Wikidata
+ECU,Republic of Ecuador,Wikidata
+EGY,Arab Republic of Egypt,Wikidata
+EGY,EG,ISO
+EGY,EGY,ISO
+ERI,ER,ISO
+ERI,ERI,ISO
+ESP,ES,ISO
+ESP,ESP,ISO
+ESP,Kingdom of Spain,Wikidata
+EST,EE,ISO
+EST,EST,ISO
+ETH,ET,ISO
+ETH,ETH,ISO
+FIN,FI,ISO
+FIN,FIN,ISO
+FJI,FJ,ISO
+FJI,FJI,ISO
+FJI,Republic of Fiji,Wikidata
+FLK,Falkland Islands,CLDR; Wikidata
+FLK,FK,ISO
+FLK,FLK,ISO
+FLK,Islas Malvinas,CLDR
+FRA,FR,ISO
+FRA,FRA,ISO
+FRO,FO,ISO
+FRO,FRO,ISO
+FSM,Federated States of Micronesia,Wikidata
+FSM,FM,ISO; Wikidata
+FSM,FSM,ISO
+FSM,Micronesia,CLDR
+GAB,GA,ISO
+GAB,GAB,ISO
+GBR,Britain,Wikidata
+GBR,GB,ISO
+GBR,GBR,ISO
+GBR,UK,CLDR
+GBR,United Kingdom of Great Britain and Northern Ireland,Wikidata
+GEO,GE,ISO
+GEO,GEO,ISO
+GGY,Bailiwick of Guernsey,Wikidata
+GGY,GG,ISO
+GGY,GGY,ISO
+GHA,GH,ISO
+GHA,GHA,ISO
+GIB,GI,ISO
+GIB,GIB,ISO
+GIN,GIN,ISO
+GIN,GN,ISO
+GLP,GLP,ISO
+GLP,GP,ISO
+GMB,GM,ISO
+GMB,GMB,ISO
+GMB,Republic of The Gambia,Wikidata
+GNB,GNB,ISO
+GNB,GW,ISO
+GNQ,GNQ,ISO
+GNQ,GQ,ISO
+GRC,GR,ISO
+GRC,GRC,ISO
+GRC,Hellenic Republic,Wikidata
+GRD,GD,ISO
+GRD,GRD,ISO
+GRL,GL,ISO
+GRL,GRL,ISO
+GTM,GT,ISO
+GTM,GTM,ISO
+GUF,GF,ISO
+GUF,GUF,ISO
+GUM,GU,ISO; Wikidata
+GUM,GUM,ISO
+GUY,Co-operative Republic of Guyana,Wikidata
+GUY,GUY,ISO
+GUY,GY,ISO
+HND,HN,ISO
+HND,HND,ISO
+HRV,HR,ISO
+HRV,HRV,ISO
+HRV,Republic of Croatia,Wikidata
+HTI,HT,ISO
+HTI,HTI,ISO
+HUN,HU,ISO
+HUN,HUN,ISO
+IDN,ID,ISO
+IDN,IDN,ISO
+IMN,I.O.M.,Wikidata
+IMN,IM,ISO
+IMN,IMN,ISO
+IND,IN,ISO
+IND,IND,ISO
+IND,Republic of Bharat,Wikidata
+IND,Republic of India,Wikidata
+IRL,IE,ISO
+IRL,IRL,ISO
+IRN,IR,ISO
+IRN,Iran,CLDR; Wikidata
+IRN,IRN,ISO
+IRQ,IQ,ISO
+IRQ,IRQ,ISO
+IRQ,Republic of Iraq,Wikidata
+ISL,IS,ISO
+ISL,ISL,ISO
+ISR,IL,ISO
+ISR,ISR,ISO
+ITA,IT,ISO
+ITA,ITA,ISO
+JAM,JAM,ISO
+JAM,JM,ISO
+JEY,JE,ISO
+JEY,JEY,ISO
+JOR,JO,ISO
+JOR,JOR,ISO
+JPN,JP,ISO
+JPN,JPN,ISO
+KAZ,KAZ,ISO
+KAZ,KZ,ISO
+KEN,KE,ISO
+KEN,KEN,ISO
+KEN,Republic of Kenya,Wikidata
+KGZ,KG,ISO
+KGZ,KGZ,ISO
+KHM,KH,ISO
+KHM,KHM,ISO
+KHM,Kingdom of Cambodia,Wikidata
+KIR,KI,ISO
+KIR,KIR,ISO
+KIR,Republic of Kiribati,Wikidata
+KNA,KN,ISO
+KNA,KNA,ISO
+KNA,St. Kitts & Nevis,CLDR
+KOR,KOR,ISO
+KOR,KR,ISO
+KOR,ROK,Wikidata
+KOR,South Korea,CLDR; Wikidata
+KWT,KW,ISO
+KWT,KWT,ISO
+LAO,LA,ISO
+LAO,LAO,ISO
+LAO,Laos,CLDR; Wikidata
+LBN,LB,ISO
+LBN,LBN,ISO
+LBN,Lebanese Republic,Wikidata
+LBR,LBR,ISO
+LBR,LR,ISO
+LBY,LBY,ISO
+LBY,LY,ISO
+LBY,State of Libya,Wikidata
+LCA,LC,ISO
+LCA,LCA,ISO
+LCA,St. Lucia,CLDR
+LIE,LI,ISO
+LIE,LIE,ISO
+LKA,LK,ISO
+LKA,LKA,ISO
+LSO,Kingdom of Lesotho,Wikidata
+LSO,LS,ISO
+LSO,LSO,ISO
+LTU,LT,ISO
+LTU,LTU,ISO
+LUX,Grand Duchy of Luxembourg,Wikidata
+LUX,LU,ISO
+LUX,LUX,ISO
+LVA,LV,ISO
+LVA,LVA,ISO
+MAR,Kingdom of Morocco,Wikidata
+MAR,MA,ISO
+MAR,MAR,ISO
+MCO,MC,ISO
+MCO,MCO,ISO
+MDA,MD,ISO
+MDA,MDA,ISO
+MDA,Moldova,CLDR; Wikidata
+MDG,MDG,ISO
+MDG,MG,ISO
+MDV,MDV,ISO
+MDV,MV,ISO
+MEX,MEX,ISO
+MEX,MX,ISO
+MEX,United Mexican States,Wikidata
+MHL,MH,ISO; Wikidata
+MHL,MHL,ISO
+MKD,MK,ISO
+MKD,MKD,ISO
+MLI,ML,ISO
+MLI,MLI,ISO
+MLT,MLT,ISO
+MLT,MT,ISO
+MLT,Republic of Malta,Wikidata
+MMR,Burma,CLDR; Wikidata
+MMR,MM,ISO
+MMR,MMR,ISO
+MMR,Republic of the Union of Myanmar,Wikidata
+MNE,ME,ISO
+MNE,MNE,ISO
+MNG,MN,ISO
+MNG,MNG,ISO
+MNP,CNMI,Wikidata
+MNP,Commonwealth of the Northern Mariana Islands,Wikidata
+MNP,MNP,ISO
+MNP,MP,ISO
+MOZ,MOZ,ISO
+MOZ,MZ,ISO
+MRT,MR,ISO
+MRT,MRT,ISO
+MSR,MS,ISO
+MSR,MSR,ISO
+MTQ,MQ,ISO
+MTQ,MTQ,ISO
+MUS,MU,ISO
+MUS,MUS,ISO
+MWI,MW,ISO
+MWI,MWI,ISO
+MYS,MY,ISO
+MYS,MYS,ISO; Wikidata
+MYT,MYT,ISO
+MYT,YT,ISO
+NAM,NA,ISO
+NAM,NAM,ISO
+NCL,NC,ISO
+NCL,NCL,ISO
+NER,NE,ISO
+NER,NER,ISO
+NGA,Federal Republic of Nigeria,Wikidata
+NGA,NG,ISO; Wikidata
+NGA,NGA,ISO
+NIC,NI,ISO
+NIC,NIC,ISO; Wikidata
+NIU,NIU,ISO
+NIU,NU,ISO
+NLD,Holland,manual
+NLD,Kingdom of the Netherlands,Wikidata
+NLD,NL,ISO
+NLD,NLD,ISO
+NOR,NO,ISO
+NOR,NOR,ISO
+NPL,NP,ISO
+NPL,NPL,ISO
+NRU,Naoero,CLDR
+NRU,NR,ISO
+NRU,NRU,ISO
+NRU,Republic of Naoero,Wikidata
+NZL,Aotearoa New Zealand,CLDR
+NZL,NZ,ISO
+NZL,NZL,ISO
+OMN,OM,ISO
+OMN,OMN,ISO
+PAK,Islamic Republic of Pakistan,Wikidata
+PAK,PAK,ISO
+PAK,PK,ISO
+PAN,PA,ISO
+PAN,PAN,ISO
+PCN,PCN,ISO
+PCN,Pitcairn,CLDR; Wikidata
+PCN,PN,ISO
+PER,PE,ISO
+PER,PER,ISO
+PHL,PH,ISO; Wikidata
+PHL,PHL,ISO
+PHL,Republic of the Philippines,Wikidata
+PHL,RP,Wikidata
+PLW,PLW,ISO
+PLW,PW,ISO; Wikidata
+PNG,PG,ISO
+PNG,PNG,ISO; Wikidata
+POL,PL,ISO
+POL,POL,ISO
+POL,Republic of Poland,Wikidata
+PRK,Democratic People's Republic of Korea,Wikidata
+PRK,DPRK,Wikidata
+PRK,KP,ISO
+PRK,North Korea,CLDR; Wikidata
+PRK,PRK,ISO
+PRT,PRT,ISO
+PRT,PT,ISO
+PRY,PRY,ISO
+PRY,PY,ISO
+PSE,Occupied Palestinian territory,Wikidata
+PSE,Palestine,CLDR; Wikidata
+PSE,Palestinian Territories,CLDR
+PSE,PS,ISO
+PSE,PSE,ISO
+PYF,PF,ISO
+PYF,PYF,ISO
+QAT,QA,ISO
+QAT,QAT,ISO
+REU,RE,ISO
+REU,REU,ISO
+ROU,RO,ISO
+ROU,ROU,ISO
+RUS,RU,ISO
+RUS,RUS,ISO
+RUS,Russia,CLDR; Wikidata
+RWA,Republic of Rwanda,Wikidata
+RWA,RW,ISO
+RWA,RWA,ISO
+SAU,Kingdom of Saudi Arabia,Wikidata
+SAU,SA,ISO
+SAU,SAU,ISO
+SDN,Republic of the Sudan,Wikidata
+SDN,SD,ISO
+SDN,SDN,ISO
+SEN,Republic of Senegal,Wikidata
+SEN,SEN,ISO
+SEN,SN,ISO
+SGP,Republic of Singapore,Wikidata
+SGP,SG,ISO
+SGP,SGP,ISO
+SHN,"Saint Helena, Ascension and Tristan da Cunha",Wikidata
+SHN,SH,ISO
+SHN,SHN,ISO
+SHN,St Helena,Wikidata
+SHN,"St Helena, Ascension & Tristan da Cunha",Wikidata
+SLB,SB,ISO
+SLB,SLB,ISO
+SLE,SL,ISO
+SLE,SLE,ISO
+SLV,SLV,ISO
+SLV,SV,ISO
+SMR,SM,ISO
+SMR,SMR,ISO
+SOM,Federal Republic of Somalia,Wikidata
+SOM,SO,ISO
+SOM,SOM,ISO
+SPM,PM,ISO
+SPM,SPM,ISO
+SPM,St. Pierre & Miquelon,CLDR
+SRB,RS,ISO
+SRB,SRB,ISO
+SSD,Republic of South Sudan,Wikidata
+SSD,SS,ISO
+SSD,SSD,ISO
+STP,ST,ISO
+STP,STP,ISO
+SUR,SR,ISO
+SUR,SUR,ISO
+SVK,SK,ISO
+SVK,SVK,ISO
+SVN,SI,ISO
+SVN,SVN,ISO
+SWE,SE,ISO
+SWE,SWE,ISO
+SWZ,Kingdom of Eswatini,Wikidata
+SWZ,Swaziland,CLDR
+SWZ,SWZ,ISO
+SWZ,SZ,ISO
+SYC,SC,ISO
+SYC,SYC,ISO
+SYR,SY,ISO
+SYR,SYR,ISO
+SYR,Syria,CLDR; Wikidata
+TCA,TC,ISO
+TCA,TCA,ISO
+TCD,Republic of Chad,Wikidata
+TCD,TCD,ISO
+TCD,TD,ISO
+TGO,TG,ISO
+TGO,TGO,ISO
+THA,Kingdom of Thailand,Wikidata
+THA,TH,ISO
+THA,THA,ISO
+TJK,TJ,ISO
+TJK,TJK,ISO
+TKL,TK,ISO
+TKL,TKL,ISO
+TKM,TKM,ISO
+TKM,TM,ISO
+TLS,East Timor,CLDR
+TLS,TL,ISO
+TLS,TLS,ISO
+TON,TO,ISO
+TON,TON,ISO
+TTO,TT,ISO
+TTO,TTO,ISO
+TUN,Republic of Tunisia,Wikidata
+TUN,TN,ISO
+TUN,TUN,ISO
+TUR,TR,ISO
+TUR,TUR,ISO
+TUR,Türkiye,CLDR
+TUV,TUV,ISO
+TUV,TV,ISO
+TWN,Republic of China,Wikidata
+TWN,ROC,Wikidata
+TWN,TW,ISO
+TWN,TWN,ISO
+TZA,Tanzania,CLDR; Wikidata
+TZA,TZ,ISO
+TZA,TZA,ISO
+UGA,UG,ISO
+UGA,UGA,ISO
+UKR,UA,ISO
+UKR,UKR,ISO
+URY,Oriental Republic of Uruguay,Wikidata
+URY,URY,ISO
+URY,UY,ISO
+USA,United States,CLDR; Wikidata
+USA,US,CLDR; ISO
+USA,USA,ISO; Wikidata
+UZB,UZ,ISO
+UZB,UZB,ISO
+VAT,VA,ISO
+VAT,VAT,ISO
+VAT,Vatican City,CLDR; Wikidata
+VCT,St. Vincent & Grenadines,CLDR
+VCT,VC,ISO
+VCT,VCT,ISO
+VEN,Bolivarian Republic of Venezuela,Wikidata
+VEN,VE,ISO
+VEN,VEN,ISO
+VEN,Venezuela,CLDR; Wikidata
+VGB,VG,ISO
+VGB,VGB,ISO
+VIR,U.S. Virgin Islands,CLDR; Wikidata
+VIR,USVI,Wikidata
+VIR,VI,ISO
+VIR,VIR,ISO
+VNM,Socialist Republic of Vietnam,Wikidata
+VNM,Vietnam,CLDR; Wikidata
+VNM,VN,ISO
+VNM,VNM,ISO
+VUT,Republic of Vanuatu,Wikidata
+VUT,VU,ISO
+VUT,VUT,ISO
+WLF,Wallis & Futuna,CLDR
+WLF,WF,ISO
+WLF,WLF,ISO
+WSM,WS,ISO
+WSM,WSM,ISO
+YEM,YE,ISO
+YEM,YEM,ISO
+ZAF,Republic of South Africa,Wikidata
+ZAF,RSA,Wikidata
+ZAF,ZA,ISO
+ZAF,ZAF,ISO
+ZMB,ZM,ISO
+ZMB,ZMB,ISO
+ZWE,ZW,ISO
+ZWE,ZWE,ISO

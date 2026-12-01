@@ -1,0 +1,4 @@
+iso3,alias,action,note
+COG,Republic,remove,"Split from CLDR's ""Congo (Republic)""; not a name on its own"
+AFG,Islamic Emirate of Afghanistan,remove,"Wikidata's current official name is the Taliban government's, which isn't internationally recognized"
+NLD,Holland,add,"Common informal name, in neither CLDR nor Wikidata's short names"

@@ -1059,3 +1059,68 @@ class CollectionsByFeatureNameDistinctTests(ReplicaReadsTestMixin, TestCase):
             FeatMap.objects.create(fc=fc, geom=Feature.objects.create(shape=shape), name=name)
         [match] = collections_by_feature_name(FeatureCollection.objects.all(), "kiowa")
         self.assertEqual((match.names, match.count), (["Kiowa", "Kiowa County"], 4))
+
+
+class CountryAliasTests(SimpleTestCase):
+    def test_other_names_find_the_country(self):
+        from features.aliases import countries_matching
+
+        self.assertEqual(countries_matching("Ivory Coast"), {"CIV": "Ivory Coast"})
+        self.assertEqual(countries_matching("ivory"), {"CIV": "Ivory Coast"})
+        self.assertEqual(countries_matching("ivroy coast"), {"CIV": "Ivory Coast"})
+        self.assertEqual(countries_matching("U.S.A."), {"USA": "USA"})
+        self.assertEqual(countries_matching("DRC"), {"COD": "DRC"})
+
+    def test_codes_match_only_whole(self):
+        from features.aliases import countries_matching
+
+        self.assertEqual(countries_matching("uk"), {"GBR": "UK"})
+        self.assertEqual(countries_matching("iv"), {})
+        self.assertEqual(countries_matching("u"), {})
+
+    def test_shipped_csv_is_well_formed(self):
+        import csv
+
+        from features.aliases import ALIASES_CSV
+
+        with open(ALIASES_CSV, encoding="utf-8") as f:
+            rows = list(csv.DictReader(f))
+        self.assertGreater(len(rows), 500)
+        for row in rows:
+            self.assertRegex(row["iso3"], r"^[A-Z]{3}$", row)
+            self.assertTrue(row["alias"].strip() and row["sources"].strip(), row)
+
+
+class SearchCollectionTitleTests(ReplicaReadsTestMixin, TestCase):
+    """GEO-58: accents, other names and misspellings in boundary search."""
+
+    def setUp(self):
+        for iso3, country in (("CIV", "Côte d'Ivoire"), ("KEN", "Kenya"), ("ARM", "Armenia"),
+                              ("GBR", "United Kingdom"), ("UKR", "Ukraine")):
+            make_feature_collection(
+                name=f"gB_v8_{iso3}_ADM1", path=iso3, title=f"geoBoundaries v8 - {country} ADM1 (Region)",
+                group_title=f"{country} - geoBoundaries v8", other={"boundaryISO": iso3},
+            )
+
+    def get(self, q):
+        response = self.client.get(reverse("features:feature-collection-autocomplete"), {"q": q})
+        self.assertEqual(response.status_code, 200)
+        return response.json()
+
+    def test_accents_are_ignored(self):
+        self.assertEqual([r["name"] for r in self.get("cote")], ["gB_v8_CIV_ADM1"])
+        self.assertNotIn("matched_alias", self.get("cote")[0])
+
+    def test_other_names_say_which(self):
+        [result] = self.get("ivory coast")
+        self.assertEqual((result["name"], result["matched_alias"]), ("gB_v8_CIV_ADM1", "Ivory Coast"))
+        # A code finds its country, and "uk" no longer finds Ukraine by substring of an alias
+        self.assertEqual({r["name"] for r in self.get("uk")}, {"gB_v8_GBR_ADM1", "gB_v8_UKR_ADM1"})
+        self.assertEqual([r.get("matched_alias") for r in self.get("uk") if r["name"] == "gB_v8_GBR_ADM1"], ["UK"])
+
+    def test_misspellings_offer_the_closest_titles(self):
+        results = self.get("kenia")
+        self.assertEqual(results[0]["name"], "gB_v8_KEN_ADM1")
+        self.assertTrue(all(r["approximate"] for r in results))
+        # Exact matches never come with an approximate flag
+        self.assertNotIn("approximate", self.get("kenya")[0])

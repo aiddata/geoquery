@@ -7,7 +7,6 @@ from catalog.access import (
     visible_feature_collections,
 )
 from django.db import connections
-from django.db.models import Q
 from django.http import HttpResponse, HttpResponseBadRequest
 from django.utils.cache import patch_vary_headers
 from rest_framework import generics, status
@@ -18,7 +17,7 @@ from rest_framework.views import APIView
 from .clusters import CLUSTER_MAX_ZOOM, WEB_MERCATOR_HALF_WIDTH, radius
 from .matviews import CLUSTER_POINTS_TABLE
 from .models import FeatMap, FeatureCollection
-from .search import collections_by_feature_name
+from .search import collections_by_feature_name, search_collection_titles
 
 _MVT_CONTENT_TYPE = "application/vnd.mapbox-vector-tile"
 
@@ -79,18 +78,19 @@ class FeatureCollectionAutocompleteView(generics.ListAPIView):
         ).filter(is_user_upload=False)
         visible = queryset
 
+        aliases, approximate = {}, False
         if query:
-            queryset = queryset.filter(
-                Q(name__icontains=query)
-                | Q(title__icontains=query)
-                | Q(description__icontains=query)
-            )
-        queryset = queryset.order_by("name")
+            # Accent-insensitive, with countries' other names and close spellings (GEO-58)
+            found = search_collection_titles(queryset, query)
+            queryset, aliases, approximate = found.collections, found.aliases, found.approximate
+        else:
+            queryset = queryset.order_by("name")
 
         # Limit results (limit=0 means no limit)
         if limit > 0:
             queryset = queryset[:limit]
         collections = list(queryset)
+        title_ids = {fc.id for fc in collections}
 
         # Collections found through a feature's name: title matches keep their
         # place, and gain the matched names when they have them; the rest follow.
@@ -130,6 +130,10 @@ class FeatureCollectionAutocompleteView(generics.ListAPIView):
                     if fc.id in places
                     else {}
                 ),
+                # Why a set matched when its title doesn't say: the other name
+                # its country goes by, or that the title is a close spelling
+                **({"matched_alias": aliases[iso3]} if (iso3 := (fc.other or {}).get("boundaryISO")) in aliases else {}),
+                **({"approximate": True} if approximate and fc.id in title_ids else {}),
             }
             for fc in collections
         ]

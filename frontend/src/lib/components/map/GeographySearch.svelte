@@ -126,17 +126,23 @@
 
 	let autocompleteResults = $state<BoundarySearchResult[]>([]);
 
-	// GEO-59: why a set matched when its title doesn't say, e.g. "includes Utah"
-	function placesNote(b: BoundarySearchResult): string | null {
+	// Why a set matched when its title doesn't say: "includes Utah" (GEO-59),
+	// "also known as Ivory Coast", or that it's a close spelling (GEO-58)
+	function matchNote(b: BoundarySearchResult): string | null {
+		const notes: string[] = [];
+		if (b.matched_alias) notes.push(`also known as ${b.matched_alias}`);
 		const names = b.matched_places ?? [];
-		if (names.length === 0) return null;
-		const count = b.matched_place_count ?? names.length;
-		// Names are distinct, so a count above them means repeats or more names
-		const listed =
-			names.length === 1 && count > 1
-				? `${count.toLocaleString()} named ${names[0]}`
-				: names.join(', ') + (count > names.length ? ` +${(count - names.length).toLocaleString()} more` : '');
-		return b.matched_places_approximate ? `closest match: ${listed}` : `includes ${listed}`;
+		if (names.length > 0) {
+			const count = b.matched_place_count ?? names.length;
+			// Names are distinct, so a count above them means repeats or more names
+			const listed =
+				names.length === 1 && count > 1
+					? `${count.toLocaleString()} named ${names[0]}`
+					: names.join(', ') + (count > names.length ? ` +${(count - names.length).toLocaleString()} more` : '');
+			notes.push(b.matched_places_approximate ? `closest match: ${listed}` : `includes ${listed}`);
+		}
+		if (notes.length === 0 && b.approximate) notes.push('closest match');
+		return notes.length > 0 ? notes.join(' · ') : null;
 	}
 	let isLoading = $state(false);
 
@@ -169,7 +175,8 @@
 
 	function addBoundary(result: BoundarySearchResult) {
 		// The selection holds the set itself, not why the search found it
-		const { matched_places, matched_place_count, matched_places_approximate, ...boundary } = result;
+		const { matched_places, matched_place_count, matched_places_approximate, matched_alias, approximate, ...boundary } =
+			result;
 		// Avoid duplicates
 		if (!selectedBoundaries.some((b) => b.id === boundary.id)) {
 			const newSelection = [...selectedBoundaries, boundary];
@@ -258,7 +265,7 @@
 					<div class="px-4 py-2 text-sm text-muted-foreground">Searching...</div>
 				{:else}
 					{#each autocompleteResults as boundary (boundary.id)}
-						{@const note = placesNote(boundary)}
+						{@const note = matchNote(boundary)}
 						<button
 							class="w-full px-4 py-2 text-left text-sm hover:bg-accent disabled:opacity-50"
 							disabled={selectedBoundaries.some((b) => b.id === boundary.id)}

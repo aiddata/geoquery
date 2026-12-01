@@ -114,7 +114,8 @@ export async function intersectingBoundaryIds(bbox: [number, number, number, num
 /**
  * A boundary set from search. With `places`, sets found through a unit's name
  * ("Utah" finds the US states) come after the title matches, and any result
- * that includes matching units says which.
+ * that includes matching units says which. Sets found through another name
+ * for their country, or a close spelling of their title, say so too.
  */
 export interface BoundarySearchResult extends BoundaryResult {
 	/** Up to three unit names that matched, best first */
@@ -123,6 +124,10 @@ export interface BoundarySearchResult extends BoundaryResult {
 	matched_place_count?: number;
 	/** The names are the closest spellings, not matches */
 	matched_places_approximate?: boolean;
+	/** The other name its country goes by that matched, e.g. "Ivory Coast" */
+	matched_alias?: string;
+	/** Found as a close spelling of its title, not a match */
+	approximate?: boolean;
 }
 
 export async function searchBoundaries(

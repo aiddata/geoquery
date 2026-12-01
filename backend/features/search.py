@@ -15,8 +15,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from django.contrib.postgres.search import TrigramWordSimilarity
-from django.db.models import Case, Count, F, FloatField, IntegerField, Min, Value, When, Window
+from django.contrib.postgres.search import TrigramSimilarity, TrigramWordSimilarity
+from django.db.models import Case, Count, F, FloatField, IntegerField, Min, Q, Value, When, Window
 from django.db.models.functions import RowNumber
 
 from .models import FeatMap, FeatureCollection, NormalizedName
@@ -166,3 +166,54 @@ def _ranked(qs, limit: int) -> list[FeatMap]:
             "closeness", "fc__group_level", "name", "fc__name"
         )[: limit + 1]
     )
+
+
+# A title has to be at least this similar to a misspelled query to be offered
+TITLE_FUZZY_THRESHOLD = 0.45
+TITLE_FUZZY_MIN_LENGTH = 4
+
+
+@dataclass(frozen=True)
+class CollectionTitleMatches:
+    collections: object  # FeatureCollection queryset, ordered
+    # iso3 -> the other name it matched by ("Ivory Coast" for CIV)
+    aliases: dict
+    # True when nothing matched and these titles are the closest spellings
+    approximate: bool
+
+
+def search_collection_titles(collections, query: str) -> CollectionTitleMatches:
+    """Collections whose name, title or description match ``query`` (GEO-58).
+
+    - Accent- and case-insensitive: "cote" finds "Côte d'Ivoire".
+    - A country's other names (features/aliases.py): "Ivory Coast" and "CIV"
+      find Côte d'Ivoire's sets, "USA" the United States', "UK" the United
+      Kingdom's (and not Ukraine's, since codes match only whole).
+    - When nothing matches, close spellings: "kenia" finds Kenya.
+
+    ``collections`` must already have access control applied.
+    """
+    from .aliases import countries_matching
+
+    query = (query or "").strip()
+    needle = NormalizedName(Value(query))
+    text = collections.annotate(
+        n_name=NormalizedName("name"),
+        n_title=NormalizedName("title"),
+        n_description=NormalizedName("description"),
+    )
+    aliases = countries_matching(query)
+    matches = text.filter(
+        Q(n_name__contains=needle)
+        | Q(n_title__contains=needle)
+        | Q(n_description__contains=needle)
+        | Q(other__boundaryISO__in=list(aliases))
+    ).order_by("name")
+    if len(query) < TITLE_FUZZY_MIN_LENGTH or matches.exists():
+        return CollectionTitleMatches(matches, aliases, approximate=False)
+
+    close = text.annotate(
+        word=TrigramWordSimilarity(needle, "n_title"),
+        whole=TrigramSimilarity(needle, NormalizedName("group_title")),
+    ).filter(word__gte=TITLE_FUZZY_THRESHOLD).order_by("-word", "-whole", "name")
+    return CollectionTitleMatches(close, aliases, approximate=True)
