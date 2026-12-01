@@ -886,3 +886,86 @@ class BoundaryPresetConfigTests(SimpleTestCase):
         na = next(p for p in self.presets() if p["name"] == "North America ADM1")
         self.assertIn("gB_gb80_USA_ADM1", na["members"])
         self.assertIn("NA ADM1", na["aliases"])
+
+
+class IngestFeatureNameTests(TestCase):
+    """Feature names come from the column the dataset names them in."""
+
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+
+        self.dir = Path(tempfile.mkdtemp())
+
+    def write(self, name, ingest, features):
+        import json
+
+        geojson = self.dir / f"{name}.geojson"
+        geojson.write_text(json.dumps({"type": "FeatureCollection", "features": [
+            {"type": "Feature", "properties": props,
+             "geometry": {"type": "Polygon", "coordinates": [[[i, 0], [i + 1, 0], [i + 1, 1], [i, 0]]]}}
+            for i, props in enumerate(features)
+        ]}))
+        ingest_json = self.dir / f"{name}.json"
+        ingest_json.write_text(json.dumps({"name": name, "path": str(geojson), "title": name, **ingest}))
+        return str(ingest_json)
+
+    def names(self, fc_name):
+        from features.models import FeatMap
+
+        return sorted(FeatMap.objects.filter(fc__name=fc_name).values_list("name", flat=True), key=str)
+
+    def test_generic_ingest_uses_name_field(self):
+        from django.core.management import call_command
+
+        path = self.write("atlas_test", {"name_field": "City Name"},
+                          [{"City Name": "Accra", "Country": "Ghana"}, {"City Name": " Lagos ", "Country": "Nigeria"}])
+        call_command("ingest_boundary", path, "--no-refresh-views", stdout=mock.MagicMock())
+        self.assertEqual(self.names("atlas_test"), ["Accra", "Lagos"])
+        # name_field configures the ingest; it isn't stored on the collection
+        self.assertFalse(hasattr(FeatureCollection.objects.get(name="atlas_test"), "name_field"))
+
+    def test_generic_ingest_defaults_to_shape_name(self):
+        from django.core.management import call_command
+
+        path = self.write("gb_style", {}, [{"shapeName": "Ashanti"}, {"shapeName": None}])
+        call_command("ingest_boundary", path, "--no-refresh-views", stdout=mock.MagicMock())
+        self.assertEqual(self.names("gb_style"), ["Ashanti", None])
+
+    def test_metadata_only_rerun_fills_names_from_stored_attributes(self):
+        import json
+        from pathlib import Path
+
+        from django.core.management import call_command
+
+        path = self.write("late_names", {}, [{"City Name": "Accra"}, {"City Name": "Lagos"}])
+        call_command("ingest_boundary", path, "--no-refresh-views", stdout=mock.MagicMock())
+        self.assertEqual(self.names("late_names"), [None, None])
+
+        ingest = json.loads(Path(path).read_text())
+        Path(path).write_text(json.dumps({**ingest, "name_field": "City Name"}))
+        call_command("ingest_boundary", path, "--no-refresh-views", stdout=mock.MagicMock())
+        self.assertEqual(self.names("late_names"), ["Accra", "Lagos"])
+
+        # Without name_field, a rerun leaves existing names alone
+        Path(path).write_text(json.dumps(ingest))
+        call_command("ingest_boundary", path, "--no-refresh-views", stdout=mock.MagicMock())
+        self.assertEqual(self.names("late_names"), ["Accra", "Lagos"])
+
+    def test_tiger_ingest_uses_namelsad(self):
+        from django.core.management import call_command
+
+        path = self.write("TIGER_TEST_COUNTY", {},
+                          [{"NAME": "Baltimore", "NAMELSAD": "Baltimore County"},
+                           {"NAME": "Baltimore", "NAMELSAD": "Baltimore city"}])
+        call_command("ingest_tiger", "--path", path, stdout=mock.MagicMock())
+        self.assertEqual(self.names("TIGER_TEST_COUNTY"), ["Baltimore County", "Baltimore city"])
+
+    def test_feature_name_cleans_values(self):
+        from features.feature_names import MAX_LENGTH, feature_name
+
+        self.assertEqual(feature_name("  Accra "), "Accra")
+        for nothing in (None, "", "   ", float("nan")):
+            self.assertIsNone(feature_name(nothing))
+        self.assertEqual(feature_name(40075), "40075")
+        self.assertEqual(len(feature_name("x" * (MAX_LENGTH + 50))), MAX_LENGTH)

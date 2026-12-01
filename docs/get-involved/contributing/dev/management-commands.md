@@ -27,8 +27,8 @@ In the cluster, use the long-running `geoquery-import` pod, which has the backen
 | `ingest_dataset <name\|path\|url>` | Ingests a dataset from its ingest JSON. A bare name resolves every ingest JSON for it in the geo-datasets repository. `--metadata-only` updates descriptive fields alone ([Ingest data](deploying/kubernetes/ingest-data.md)) |
 | `update_measure_descriptions` | Updates processing option descriptions from geo-datasets; starts no extraction |
 | `ingest_geoboundaries` | Ingests geoBoundaries sets, optionally for chosen countries (`--iso3`) |
-| `ingest_boundary <path\|url>` | Ingests any boundary set from a `boundary_ingest.json` |
-| `ingest_tiger` | Ingests US Census TIGER boundaries |
+| `ingest_boundary <path\|url>` | Ingests any boundary set from a `boundary_ingest.json`; feature names come from its `name_field` column (default `shapeName`) |
+| `ingest_tiger` | Ingests US Census TIGER boundaries; feature names come from `NAMELSAD` |
 | `rebuild_simplified_geometries` | Rebuilds the simplified geometries used for map tiles, one collection at a time |
 | `rebuild_cluster_points` | Rebuilds every collection's map clusters |
 | `ensure_dataset_partitions` | Creates missing per-dataset `extract_tasks` / `extract_data` partitions. Idempotent |

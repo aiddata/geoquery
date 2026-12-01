@@ -12,8 +12,17 @@ from analytics.management.commands.base import BaseIngestCommand
 from django.db import transaction
 from loguru import logger
 
+from features.feature_names import feature_name, refresh_names
 from features.matviews import update_simplified_geometries
 from features.models import FeatMap, Feature, FeatureCollection
+
+# The source column feature names come from, unless boundary_ingest.json sets
+# name_field (geoBoundaries-style files have shapeName).
+DEFAULT_NAME_FIELD = "shapeName"
+
+# Keys in boundary_ingest.json that configure the ingest rather than being
+# FeatureCollection fields.
+INGEST_ONLY_KEYS = {"name", "name_field"}
 
 
 def _to_json_safe(d: dict) -> dict:
@@ -116,9 +125,17 @@ class Command(BaseIngestCommand):
             logger.error(f"Failed to read {gpkg_path}: {e}")
             raise
 
+        name_field = ingest_dict.get("name_field") or DEFAULT_NAME_FIELD
+        if name_field not in gdf.columns:
+            self.stdout.write(self.style.WARNING(
+                f"  No '{name_field}' column in {gpkg_path}, so features will have no names. "
+                f"Set name_field in boundary_ingest.json to the column that names them "
+                f"(columns: {', '.join(c for c in gdf.columns if c != 'geometry')})"
+            ))
+
         spatial_extent_wkt = shapely.box(*gdf.total_bounds).wkt
 
-        defaults = {k: v for k, v in ingest_dict.items() if k != "name"}
+        defaults = {k: v for k, v in ingest_dict.items() if k not in INGEST_ONLY_KEYS}
         defaults["spatial_extent"] = GEOSGeometry(spatial_extent_wkt)
 
         fc, created = FeatureCollection.objects.update_or_create(
@@ -131,6 +148,13 @@ class Command(BaseIngestCommand):
 
         if not created and not reload_geometry:
             self.stdout.write("  Metadata updated, skipping geometry reload (use --reload-geometry to replace features)")
+            # Names come from the stored attributes, so a name_field added to
+            # boundary_ingest.json takes effect without reloading geometry.
+            # Only when it's set: the default must not blank names set otherwise.
+            if ingest_dict.get("name_field"):
+                renamed = refresh_names(fc, name_field)
+                if renamed:
+                    self.stdout.write(f"  Updated {renamed} feature names from '{name_field}'")
             return
 
         if not created:
@@ -144,7 +168,7 @@ class Command(BaseIngestCommand):
             FeatMap.objects.create(
                 fc=fc,
                 geom=feature_geom,
-                name=row.get("shapeName"),
+                name=feature_name(row.get(name_field)),
                 attr=_to_json_safe(row.drop(["geometry"]).to_dict()),
                 parent=None,
             )

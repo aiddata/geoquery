@@ -8,8 +8,13 @@ from analytics.management.commands.base import BaseIngestCommand
 from django.db import transaction
 from loguru import logger
 
+from features.feature_names import feature_name
 from features.matviews import update_simplified_geometries
 from features.models import FeatMap, Feature, FeatureCollection
+
+# TIGER names a feature in NAMELSAD ("Kiowa County"); NAME drops the type
+# ("Kiowa"), which leaves pairs like Baltimore city / Baltimore County alike.
+DEFAULT_NAME_FIELD = "NAMELSAD"
 
 
 class Command(BaseIngestCommand):
@@ -61,6 +66,8 @@ class Command(BaseIngestCommand):
         """Ingest TIGER item."""
 
         fc_name = self.ingest_dict["name"]
+        # Configures the ingest, not a FeatureCollection field
+        name_field = self.ingest_dict.pop("name_field", None) or DEFAULT_NAME_FIELD
 
         # Check if already exists
         if (
@@ -112,7 +119,7 @@ class Command(BaseIngestCommand):
             FeatMap.objects.create(
                 fc=fc,
                 geom=feature_geom,
-                name=row.get("shapeName"),
+                name=feature_name(row.get(name_field)),
                 attr=row.drop(["geometry"]).to_dict(),
                 parent=None,
             )

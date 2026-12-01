@@ -83,6 +83,21 @@ To change only processing option descriptions (the text beside each measure), us
 | `ingest_boundary <path\|url>` | Any boundary set described by a `boundary_ingest.json` |
 | `ingest_tiger` | US Census TIGER boundaries, from `--path` (default `/data/boundaries/tiger/ingest_2025_county.json`) |
 
+### Feature names
+
+Each feature is stored under a name from one column of the source file. Place search finds features by it, and
+exports list it. Without one, a feature can't be searched for and its name is blank in exports.
+
+| Command | Name column |
+|---|---|
+| `ingest_geoboundaries` | `shapeName` |
+| `ingest_boundary` | `name_field` in `boundary_ingest.json`, e.g. `"name_field": "City Name"`; `shapeName` when unset. A missing column is reported as a warning. |
+| `ingest_tiger` | `name_field` in the ingest JSON; `NAMELSAD` ("Kiowa County") when unset |
+
+To name the features of a collection that's already ingested, add `name_field` to its `boundary_ingest.json` and
+run `ingest_boundary` again without `--reload-geometry`. The names are filled from the attributes stored with each
+feature, so no geometry is reloaded, and nothing is re-extracted.
+
 New collections are inactive and private unless you pass `--active` and `--public` (or change them in the Django admin later). The useful options they share:
 
 - `--skip-existing` leaves collections that already exist alone.
