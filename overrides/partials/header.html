@@ -1,0 +1,69 @@
+{#-
+  Override of the theme's partials/header.html (GEO-170): the docs wear the
+  app's header (frontend/src/lib/components/layout/Header.svelte), so moving
+  between geoquery.aiddata.wm.edu and the docs doesn't feel like leaving.
+
+  AidData's logo and the GeoQuery wordmark on the left, then the docs'
+  sections as text links divided by thin rules, where the app has About,
+  Documentation and Updates. The sections replace the theme's tab bar
+  (overrides/main.html). Search and the theme toggle sit at the right; the
+  way back to the app is the "Open GeoQuery" link above each page's table of
+  contents (overrides/partials/toc.html).
+
+  Instant navigation swaps the page below the header, not the header, so
+  javascripts/header.js keeps its links and current section right. Styles are in stylesheets/geoquery.css, "Header".
+
+  Keep the drawer, palette and search parts in step with the theme's copy
+  when upgrading zensical.
+-#}
+{#- The page a section opens on: its own, or its first page's -#}
+{% macro section_url(item) -%}
+  {%- if item.url is not none -%}{{ item.url | url }}{%- else -%}{{ section_url(item.children | first) }}{%- endif -%}
+{%- endmacro %}
+{#- Every page in a section, by path from the site root, for
+    javascripts/header.js to tell which section a page is in -#}
+{% macro section_pages(item) -%}
+  {%- if item.url is not none %}{{ item.url }} {% endif -%}
+  {%- for child in item.children or [] %}{{ section_pages(child) }}{% endfor -%}
+{%- endmacro %}
+<header class="md-header gq-header" data-md-component="header">
+  <nav class="md-header__inner gq-header__inner" aria-label="Header">
+    <label class="md-header__button md-icon gq-header__drawer" for="__drawer">
+      {% include ".icons/lucide/menu.svg" %}
+      <span class="md-visually-hidden">Navigation</span>
+    </label>
+
+    <div class="gq-header__brand">
+      {#- AidData's own white-lettered logo for dark mode, as in the app -#}
+      <a class="gq-header__aiddata" href="https://www.aiddata.org/" target="_blank" rel="noopener noreferrer" aria-label="AidData (opens in a new tab)">
+        <img class="gq-header__aiddata-light" src="{{ 'assets/images/aiddata_logo.svg' | url }}" alt="">
+        <img class="gq-header__aiddata-dark" src="{{ 'assets/images/aiddata_logo_white.png' | url }}" alt="">
+      </a>
+      <span class="gq-header__divider" aria-hidden="true"></span>
+      <a class="gq-header__home" href="{{ nav.homepage.url | url }}" aria-label="GeoQuery Docs home">
+        <img class="gq-header__wordmark" src="{{ 'assets/images/geoquery_text.svg' | url }}" alt="">
+        <span class="gq-header__docs">Docs</span>
+      </a>
+    </div>
+
+    <ul class="gq-header__nav" aria-label="Sections">
+      {% for item in nav.items %}
+        <li>
+          <a class="gq-header__link" href="{{ section_url(item) }}" data-pages="{{ section_pages(item) | trim }}"{% if item.active %} aria-current="true"{% endif %}>{{ item.title }}</a>
+        </li>
+      {% endfor %}
+    </ul>
+
+    <div class="gq-header__tools">
+      {% if config.theme.palette and not config.theme.palette is mapping %}
+        {% include "partials/palette.html" %}
+        <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+      {% endif %}
+      <label class="md-header__button md-icon" for="__search">
+        {% include ".icons/lucide/search.svg" %}
+        <span class="md-visually-hidden">Search</span>
+      </label>
+      {% include "partials/search.html" %}
+    </div>
+  </nav>
+</header>

@@ -53,9 +53,9 @@ Copyright &copy; 2026 AidData
 # can be defined using TOML syntax.
 #
 # Read more: https://zensical.org/docs/setup/navigation/
-# Top-level entries are the header tabs (navigation.tabs): the docs, the
-# data documentation, research that uses GeoQuery, and the Updates blog,
-# which is news rather than documentation.
+# Top-level entries are the section links in the header
+# (overrides/partials/header.html): the docs, the data documentation,
+# research that uses GeoQuery, and the Updates blog.
 nav = [
   { "Docs" = [
     { "Home" = "index.md" },
@@ -145,13 +145,12 @@ extra_css = ["stylesheets/geoquery.css"]
 # The path provided should be relative to the "docs_dir".
 #
 # Read more: https://zensical.org/docs/customization/#additional-javascript
-extra_javascript = ["javascripts/table-filter.js", "javascripts/a11y.js"]
+extra_javascript = ["javascripts/header.js", "javascripts/table-filter.js", "javascripts/a11y.js"]
 
 # ----------------------------------------------------------------------------
 # Section for configuring theme options
 # ----------------------------------------------------------------------------
 [project.theme]
-logo = "assets/images/aiddata-mark.svg"
 favicon = "assets/images/favicon.svg"
 
 # change this to "classic" to use the traditional Material for MkDocs look.
@@ -296,6 +295,9 @@ features = [
     # When tabs are enabled, top-level sections are rendered in a menu layer
     # below the header for viewports above 1220px, but remain as-is on mobile.
     # https://zensical.org/docs/setup/navigation/#navigation-tabs
+    # The tab bar itself is left out (overrides/main.html): the sections are
+    # links in the header instead. This keeps each section's pages, and only
+    # those, in the sidebar.
     "navigation.tabs",
 
     # When sticky tabs are enabled, navigation tabs will lock below the header

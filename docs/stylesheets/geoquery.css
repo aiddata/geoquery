@@ -234,7 +234,6 @@ input {
 .md-typeset .md-button,
 .md-typeset table:not([class]) th,
 .md-typeset .tabbed-labels > label,
-.md-header__topic:first-child,
 .md-tag {
   font-family: var(--font-ui);
   font-weight: 700;
@@ -276,44 +275,203 @@ input {
    d. Surfaces and always-dark bands (§2)
    ------------------------------------------------------------------------ */
 
-/* Header: always forest, with the gold rule where it meets the page */
-.md-header {
-  color: var(--cream);
-  background-color: var(--forest);
+/* Header: the app's (frontend/src/lib/components/layout/Header.svelte), on
+   overrides/partials/header.html. A card-coloured bar the full width of the
+   window, with the gold rule where it meets the page. Its sizes are the
+   app's, in px / 20: one line of the app's body text (--lh) is 27.2px. */
+:root {
+  --gq-lh: 1.36rem;
+  --gq-header-height: calc(3 * var(--gq-lh) + 3px);
+}
+.md-header.gq-header {
+  color: var(--foreground);
+  background-color: var(--card);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-  border-bottom: 4px solid var(--gold);
+  border-bottom: 3px solid var(--gold);
+  box-shadow: var(--card-shadow);
 }
-.md-header--shadow {
-  box-shadow: none;
+.gq-header__inner {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  min-height: calc(3 * var(--gq-lh));
+  padding: 0 .8rem;
 }
-.md-header__topic:first-child {
-  color: var(--cream);
+/* The sidebars stick below the taller header where they sit beside the page
+   (narrower, the menu is a panel over it, and the theme places it), and
+   anchors land below the header */
+@media screen and (min-width: 60em) {
+  .md-sidebar--secondary {
+    top: var(--gq-header-height);
+  }
 }
-.md-header__topic:not(:first-child) {
-  color: var(--silver);
+@media screen and (min-width: 76.25em) {
+  .md-sidebar--primary {
+    top: var(--gq-header-height);
+  }
 }
-.md-header .md-icon,
-.md-header .md-source {
-  color: var(--cream);
+html {
+  scroll-padding-top: var(--gq-header-height);
 }
-.md-header .md-search__button {
-  color: var(--silver);
-  background-color: var(--forest-card);
-  border: 1px solid var(--sage-gray);
+
+.gq-header__drawer {
+  margin: 0 0 0 -.4rem;
+}
+
+.gq-header__brand {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: .6rem;
+  margin-right: auto;
+}
+.gq-header__brand img {
+  display: block;
+  width: auto;
+}
+.gq-header__aiddata img {
+  height: calc(1.7 * var(--gq-lh));
+}
+.gq-header__aiddata-dark,
+[data-md-color-scheme="slate"] .gq-header__aiddata-light {
+  display: none !important;
+}
+[data-md-color-scheme="slate"] .gq-header__aiddata-dark {
+  display: block !important;
+}
+.gq-header__divider {
+  width: 1px;
+  height: calc(1.5 * var(--gq-lh));
+  background: var(--border);
+}
+.gq-header__home {
+  display: flex;
+  align-items: baseline;
+  gap: .45rem;
+  color: var(--foreground);
+  text-decoration: none;
+}
+.gq-header__wordmark {
+  align-self: center;
+  height: calc(1.5 * var(--gq-lh));
+  filter: brightness(0);
+}
+[data-md-color-scheme="slate"] .gq-header__wordmark {
+  filter: brightness(0) invert(1);
+}
+/* "Docs" beside the wordmark, in the wordmark's colour, light against its
+   weight so the GeoQuery name leads */
+.gq-header__docs {
+  align-self: center;
+  margin-top: .3rem;
+  font-family: var(--font-heading);
+  font-size: 1.3rem;
+  font-weight: 400;
+  line-height: 1;
+  color: var(--muted-foreground);
+}
+/* Narrow screens: GeoQuery's mark stays, AidData's goes (as in the app) */
+@media screen and (max-width: 47.9375em) {
+  .gq-header__aiddata,
+  .gq-header__divider {
+    display: none;
+  }
+  .gq-header__wordmark {
+    height: calc(1.2 * var(--gq-lh));
+  }
+  .gq-header__docs {
+    margin-top: .2rem;
+    font-size: 1.05rem;
+  }
+}
+
+/* The sections: the app's ghost buttons, divided by thin rules. Shown where
+   the sidebar is; below that they are in the drawer. */
+.gq-header__nav {
+  display: none;
+  align-items: center;
+  gap: .2rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+@media screen and (min-width: 76.25em) {
+  .gq-header__nav {
+    display: flex;
+  }
+}
+.gq-header__nav li {
+  display: flex;
+  align-items: center;
+  gap: .2rem;
+  margin: 0;
+}
+.gq-header__nav li + li::before {
+  content: "";
+  width: 1px;
+  height: 1rem;
+  background: var(--border);
+}
+.gq-header__link {
+  display: inline-flex;
+  align-items: center;
+  height: 1.8rem;
+  padding: 0 .8rem;
+  border-radius: var(--radius);
+  font-family: var(--font-ui);
+  font-size: .7rem;               /* 14px */
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--foreground);
+  text-decoration: none;
+  transition: background-color .15s;
+}
+.gq-header__link:hover {
+  color: var(--foreground);
+  background: var(--muted);
+}
+/* The section you're in: the gold underline the footer's links use */
+.gq-header__link[aria-current] {
+  text-decoration: underline;
+  text-decoration-color: var(--gold);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+}
+
+.gq-header__tools {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: .2rem;
+}
+.gq-header .md-header__button {
+  margin: 0;
+  color: var(--foreground);
+}
+.gq-header .md-header__button:hover {
+  opacity: 1;
+  background: var(--muted);
   border-radius: var(--radius);
 }
-.md-header .md-search__button:hover {
-  color: var(--cream);
+.gq-header .md-search__button {
+  color: var(--muted-foreground);
+  background-color: var(--background);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
 }
-.md-header .md-search__button::before {  /* the magnifier icon */
+.gq-header .md-search__button:hover {
+  color: var(--foreground);
+  border-color: var(--input);
+}
+.gq-header .md-search__button::before {  /* the magnifier icon */
   background-color: currentColor;
 }
-.md-header .md-search__button::after {   /* the "Ctrl+K" chip */
+.gq-header .md-search__button::after {   /* the "Ctrl+K" chip */
   top: .3rem;
   font-size: .65rem;              /* 13px */
-  color: var(--silver);
-  background: var(--forest-deep);
+  color: var(--muted-foreground);
+  background: var(--card);
 }
 
 /* Footer: --footer-bg with the gold rule */
@@ -421,8 +579,6 @@ html .md-footer-meta.md-typeset a:not(:focus, :hover),
   outline: 2px solid var(--ring) !important;
   outline-offset: 2px !important;
 }
-.md-header :focus-visible,
-.md-header .focus-visible,
 .md-footer :focus-visible,
 .md-footer .focus-visible,
 .md-footer-meta :focus-visible,
@@ -520,10 +676,12 @@ html .md-footer-meta.md-typeset a:not(:focus, :hover),
   }
 }
 
-/* "Open GeoQuery" link above each page's table of contents
-   (overrides/partials/toc.html). A primary-coloured block so it reads as the
-   way out of the docs and into the app. */
-.md-nav--secondary .gq-app-link {
+/* "Open GeoQuery": above each page's table of contents
+   (overrides/partials/toc.html), and at the top of the menu on tablets and
+   phones (overrides/partials/nav.html), where the table of contents' one is
+   hidden. A primary-coloured block so it reads as the way out of the docs
+   and into the app. */
+.gq-app-link {
   display: flex;
   flex-direction: column;
   gap: .1rem;
@@ -534,14 +692,23 @@ html .md-footer-meta.md-typeset a:not(:focus, :hover),
   border-radius: var(--radius);
   text-decoration: none;
 }
-.md-nav--secondary .gq-app-link:hover,
-.md-nav--secondary .gq-app-link:focus-visible {
+.gq-app-link:hover,
+.gq-app-link:focus-visible {
   color: var(--primary-foreground);
   background-color: var(--primary-hover);
 }
-.md-nav--secondary .gq-app-link:focus-visible {
+.gq-app-link:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
+}
+.gq-app-link--menu {
+  margin: .6rem .6rem .4rem;
+}
+/* Wide screens: the menu is the sidebar, beside the table of contents' link */
+@media screen and (min-width: 76.25em) {
+  .gq-app-link--menu {
+    display: none;
+  }
 }
 .gq-app-link__label {
   font-family: "Noto Sans", sans-serif;
@@ -588,33 +755,3 @@ html .md-footer-meta.md-typeset a:not(:focus, :hover),
   font-size: .7rem;
   font-variant-numeric: tabular-nums;
 }
-
-/* ---------------------------------------------------------------------------
-   Header tabs: Updates is the news blog, not documentation, so its tab sits
-   apart at the right with a "News" tag.
-   ------------------------------------------------------------------------ */
-
-.md-tabs__list {
-  display: flex;
-}
-
-.md-tabs__item:last-child {
-  margin-left: auto;
-}
-
-.md-tabs__item:last-child .md-tabs__link::before {
-  content: "News";
-  margin-right: .4rem;
-  padding: .1rem .35rem;
-  border-radius: var(--radius);
-  background: var(--warning-bg);
-  color: var(--eyebrow);
-  font-size: .55rem;
-  font-weight: 700;
-  letter-spacing: .04em;
-  text-transform: uppercase;
-  vertical-align: .05rem;
-}
-
-/* No logo mark: the site name alone identifies the docs. */
-.md-logo{display:none !important}

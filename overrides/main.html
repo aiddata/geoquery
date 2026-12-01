@@ -1,0 +1,8 @@
+{#-
+  The docs' sections are links in the header (overrides/partials/header.html),
+  like the app's navigation, so the theme's separate tab bar is left out.
+  navigation.tabs stays on in zensical.toml: it keeps each section's pages,
+  and only those, in the sidebar.
+-#}
+{% extends "base.html" %}
+{% block tabs %}{% endblock %}
