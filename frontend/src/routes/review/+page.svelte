@@ -66,11 +66,12 @@
 	);
 	const featureCount = (n: number) => `${n.toLocaleString()} feature${n === 1 ? '' : 's'}`;
 
-	// Redirect only if the cart was already empty on arrival (e.g. direct URL access).
-	// If the user empties it themselves, let them stay.
-	const arrivedEmpty = $cartCount === 0;
+	// Redirect only if there was nothing to review on arrival (e.g. direct URL
+	// access): no dataset, or no boundaries. If the user empties the cart
+	// themselves, let them stay.
+	const arrivedEmpty = $cartCount === 0 || !$customizeHref;
 	$effect(() => {
-		if (arrivedEmpty && $cartCount === 0 && !submitted) {
+		if (arrivedEmpty && ($cartCount === 0 || !$customizeHref) && !submitted) {
 			goto('/');
 		}
 	});

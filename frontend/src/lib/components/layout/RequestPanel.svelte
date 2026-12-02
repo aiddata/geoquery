@@ -178,10 +178,12 @@
 			id: 'review',
 			number: 3,
 			title: 'Review & Submit',
-			href: $cartCount > 0 ? '/review' : null,
+			// Needs boundaries as well as a dataset: datasets can stay in the
+			// request after its boundaries are cleared
+			href: $customizeHref && $cartCount > 0 ? '/review' : null,
 			summary: [],
 			lines: summaryUnderReview ? [boundarySummary, datasetSummary] : undefined,
-			blocked: 'Add a dataset first'
+			blocked: $customizeHref ? 'Add a dataset first' : 'Select boundaries first'
 		},
 		// Beta: the selection's data on the map, before (or instead of)
 		// submitting. Reachable once there's something to show, like Review.
