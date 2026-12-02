@@ -479,12 +479,15 @@ html {
 .gq-header .md-search {
   display: none;
 }
+/* 36px tall, the header links' height. At the top of the page it takes the
+   full width on phones, where a big target helps, and 300px from there up to
+   the sidebar width; in the sidebar it fills the sidebar. */
 .gq-page-search {
   display: flex;
   align-items: center;
   gap: .5rem;
   width: 100%;
-  height: 2rem;
+  height: 1.8rem;
   margin: 0 0 1.2rem;
   padding: 0 .6rem;
   font-family: var(--font-ui);
@@ -520,6 +523,11 @@ html {
   white-space: nowrap;
 }
 /* In the sidebar, the theme's nav styles (bold, centered) would reach it */
+@media screen and (min-width: 30em) {
+  .md-content .gq-page-search {
+    max-width: 15rem;
+  }
+}
 .gq-page-search--nav {
   display: none;
   font-weight: 400;
@@ -528,7 +536,7 @@ html {
 @media screen and (min-width: 76.25em) {
   .gq-page-search--nav {
     display: flex;
-    width: auto;
+    width: calc(100% - 1.2rem);           /* a button shrinks to its label otherwise */
     margin: 0 .6rem .8rem;
   }
   .md-content .gq-page-search {
