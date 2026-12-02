@@ -60,18 +60,13 @@ class BetaGateTests(TestCase):
 
         self.assertEqual(response.status_code, 302)
 
-    @mock.patch("visualize.views.SELECTION_OPEN_TO_ALL", False)
-    def test_selection_data_is_a_beta_feature_when_not_open_to_all(self):
+    @mock.patch("visualize.views.build_selection_data", return_value={"progress": {"pending": 0}})
+    def test_selection_data_is_a_beta_feature(self, _):
         url = reverse("visualize:selection-data")
         body = {"fcIds": [1], "featureIds": [1], "datasets": [{"datasetName": "x"}]}
 
         self.assertEqual(self.client.post(url, body, content_type="application/json").status_code, 403)
-
-    @mock.patch("visualize.views.build_selection_data", return_value={"progress": {"pending": 0}})
-    def test_selection_data_is_open_to_everyone_for_now(self, _):
-        url = reverse("visualize:selection-data")
-        body = {"fcIds": [1], "featureIds": [1], "datasets": [{"datasetName": "x"}]}
-
+        self.sign_in_beta_tester()
         self.assertEqual(self.client.post(url, body, content_type="application/json").status_code, 200)
 
     @mock.patch("visualize.views.build_selection_data", return_value={})

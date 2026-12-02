@@ -18,12 +18,13 @@
 	import { canVisualize, visualizeStepOffered } from '#lib/stores/visualize.js';
 	import { openDetail } from '#lib/stepDetail.js';
 	import { requestDatasets } from '#lib/utils/requestDatasets.js';
+	import { parseMeasure } from '#lib/utils/measures.js';
 	import { basemapStyle, followTheme } from '#lib/map/basemap.js';
 	import { addChoroplethLayers, refreshChoroplethTheme, fcFillId, fcLineId, fcSourceId } from '#lib/map/choropleth.js';
 	import { exportMapImage as drawMapExport } from '#lib/map/exportMapImage.js';
 	import { protomapsApiKey } from '#lib/map/protomapsKey.js';
 	import { resolvedTheme } from '#lib/stores/theme.js';
-	import { boundaryTileUrl, fetchFeatureIds, fetchSelectionData, type SelectionPayload } from '#lib/api.js';
+	import { boundaryTileUrl, fetchFeatureIds, fetchSelectionData, type SelectionLayer, type SelectionPayload } from '#lib/api.js';
 	import {
 		PALETTES, DEFAULT_PALETTE, NO_VALUE_COLOR, quantileBreaks, equalBreaks, buildColorExpression,
 		fmt, prettyColumn, escapeHtml, computeStats
@@ -87,10 +88,7 @@
 				const result = await fetchSelectionData({ ...q, compute });
 				if (cancelled) return;
 				data = result;
-				if (!activeColumn || !result.columns.includes(activeColumn)) {
-					activeColumn = result.columns[0] ?? null;
-					popupColumns = activeColumn ? new Set([activeColumn]) : new Set();
-				}
+				syncChoices(result.layers);
 				if (result.progress.pending > 0) {
 					timer = setTimeout(() => load(false, Math.min(wait * 1.5, POLL_MAX_MS)), wait);
 				}
@@ -120,9 +118,101 @@
 	});
 
 	// ── Styling ───────────────────────────────────────────────────────────────
-	let activeColumn = $state<string | null>(null);
-	// Shown in the popup beside the mapped column
-	let popupColumns = $state<Set<string>>(new Set());
+	// Each dataset shows one measure for one time period; one dataset is
+	// mapped, and any can be ticked to show in the hover popup.
+	type Choice = { measure: string; period: number };
+	let choices = $state<Record<string, Choice>>({});
+	let mappedLayer = $state<string | null>(null);
+	let hoverLayers = $state<Set<string>>(new Set());
+
+	const layers = $derived(data?.layers ?? []);
+
+	function columnFor(layer: SelectionLayer, choice: Choice | undefined): string | null {
+		if (!choice) return null;
+		const period = layer.periods[choice.period];
+		return (period && layer.cells[choice.measure]?.[period.key]) ?? null;
+	}
+
+	function measureLabel(layer: SelectionLayer, key: string): string {
+		const m = layer.measures.find((x) => x.key === key);
+		return parseMeasure(key, m?.description).label;
+	}
+
+	// What a column shows, for the popup, the legend and the saved image
+	const colInfo = $derived.by(() => {
+		const info: Record<string, { layer: string; measure: string; period: string }> = {};
+		for (const layer of layers) {
+			for (const [measure, byPeriod] of Object.entries(layer.cells)) {
+				for (const [periodKey, col] of Object.entries(byPeriod)) {
+					info[col] = {
+						layer: layer.title,
+						measure: measureLabel(layer, measure),
+						period: layer.periods.find((p) => p.key === periodKey)?.label ?? ''
+					};
+				}
+			}
+		}
+		return info;
+	});
+
+	function columnLabel(col: string): string {
+		const i = colInfo[col];
+		return i ? [i.layer, i.measure, i.period].filter(Boolean).join(' · ') : prettyColumn(col);
+	}
+
+	const activeColumn = $derived.by(() => {
+		const layer = layers.find((l) => l.key === mappedLayer);
+		return layer ? columnFor(layer, choices[layer.key]) : null;
+	});
+	// Shown in the popup: the ticked datasets' current columns
+	const popupColumns = $derived.by(() => {
+		const cols: string[] = [];
+		for (const layer of layers) {
+			if (!hoverLayers.has(layer.key) && layer.key !== mappedLayer) continue;
+			const col = columnFor(layer, choices[layer.key]);
+			if (col) cols.push(col);
+		}
+		return cols;
+	});
+
+	// New datasets start on their first computed measure and latest computed
+	// period; choices already made are kept as results arrive.
+	function syncChoices(next: SelectionLayer[]) {
+		const updated: Record<string, Choice> = {};
+		for (const layer of next) {
+			const kept = choices[layer.key];
+			if (kept && layer.measures.some((m) => m.key === kept.measure) && kept.period < layer.periods.length) {
+				updated[layer.key] = kept;
+				continue;
+			}
+			const measure = layer.measures.find((m) => layer.cells[m.key])?.key ?? layer.measures[0]?.key ?? '';
+			const byPeriod = layer.cells[measure] ?? {};
+			let period = layer.periods.length - 1;
+			while (period > 0 && !byPeriod[layer.periods[period].key]) period--;
+			updated[layer.key] = { measure, period: Math.max(period, 0) };
+		}
+		choices = updated;
+		if (!next.some((l) => l.key === mappedLayer)) {
+			mappedLayer = next.find((l) => Object.keys(l.cells).length > 0)?.key ?? next[0]?.key ?? null;
+		}
+		hoverLayers = new Set([...hoverLayers].filter((k) => next.some((l) => l.key === k)));
+	}
+
+	function setChoice(key: string, patch: Partial<Choice>) {
+		choices = { ...choices, [key]: { ...choices[key], ...patch } };
+	}
+
+	function selectLayer(key: string, e: Event) {
+		if ((e.target as Element | null)?.closest('.hover-toggle')) return;
+		mappedLayer = key;
+	}
+
+	function toggleHover(key: string, checked: boolean) {
+		const next = new Set(hoverLayers);
+		if (checked) next.add(key);
+		else next.delete(key);
+		hoverLayers = next;
+	}
 	let currentPalette = $state<string>(DEFAULT_PALETTE);
 	let currentMethod = $state<'quantile' | 'equal' | 'jenks'>('quantile');
 	let currentBreaks = $state<number[] | null>(null);
@@ -134,17 +224,6 @@
 		jenks: 'Natural Breaks (Jenks)'
 	} as const;
 
-	function togglePopupColumn(col: string, checked: boolean) {
-		const next = new Set(popupColumns);
-		if (checked) next.add(col);
-		else next.delete(col);
-		popupColumns = next;
-	}
-
-	function mapColumn(col: string) {
-		activeColumn = col;
-		popupColumns = new Set([...popupColumns, col]);
-	}
 
 	// ── Map ───────────────────────────────────────────────────────────────────
 	let mapContainer = $state<HTMLDivElement>();
@@ -247,10 +326,11 @@
 		];
 		for (const col of popupColumns) {
 			const value = record[col];
-			const meta = [data?.col_dataset_titles[col], data?.col_temporal[col]].filter(Boolean).join(' · ');
+			const info = colInfo[col];
+			const meta = info ? [info.layer, info.period].filter(Boolean).join(' · ') : '';
 			if (meta) lines.push(`<div class="popup-desc">${escapeHtml(meta)}</div>`);
 			lines.push(
-				`<div class="popup-row${col === activeColumn ? ' popup-row-active' : ''}"><span class="popup-col">${escapeHtml(prettyColumn(col))}</span><span class="popup-val">${escapeHtml(value === null || value === undefined ? '—' : String(value))}</span></div>`
+				`<div class="popup-row${col === activeColumn ? ' popup-row-active' : ''}"><span class="popup-col">${escapeHtml(info?.measure ?? prettyColumn(col))}</span><span class="popup-val">${escapeHtml(value === null || value === undefined ? '—' : String(value))}</span></div>`
 			);
 		}
 		return lines.join('');
@@ -303,7 +383,7 @@
 		const date = new Date().toISOString().slice(0, 10);
 		void drawMapExport(map, {
 			title: data?.fc_names.join(', ') || 'GeoQuery',
-			columnLabel: activeColumn ? prettyColumn(activeColumn) : null,
+			columnLabel: activeColumn ? columnLabel(activeColumn) : null,
 			palette: PALETTES[currentPalette].colors,
 			breaks: currentBreaks,
 			stats,
@@ -367,38 +447,104 @@
 			{:else}
 				<section class="flex min-h-0 flex-col gap-1.5" aria-labelledby="viz-columns">
 					<h2 id="viz-columns" class="panel-title">Data</h2>
-					<p class="text-xs text-muted-foreground">Click a column to map it; tick it to show it when you hover.</p>
-					{#if partialCols.size > 0}
-						<p class="flex items-center gap-1.5 text-xs text-warning-text">
-							<AlertCircle class="size-3.5 shrink-0" aria-hidden="true" />
-							Some columns only have values for some features; the rest are grey.
-						</p>
-					{/if}
-					<div class="min-h-24 flex-1 space-y-2 overflow-y-auto rounded-md border p-1.5">
-						{#each Object.entries(data.col_groups) as [group, cols] (group)}
-							<div>
-								<p class="px-1 text-xs font-bold text-muted-foreground">
-									{data.col_dataset_titles[cols[0]] ?? group}{#if data.col_temporal[cols[0]]}<span class="font-normal"> · {data.col_temporal[cols[0]]}</span>{/if}
-								</p>
-								{#each cols as col (col)}
-									<div class="col-row {activeColumn === col ? 'col-row-active' : ''}">
-										<Checkbox
-											checked={popupColumns.has(col)}
-											onCheckedChange={(checked) => togglePopupColumn(col, checked)}
-											aria-label="Show {prettyColumn(col)} on hover"
-										/>
-										<button
-											type="button"
-											class="col-name flex-1 text-left"
-											onclick={() => mapColumn(col)}
-											title={data.col_filter_desc?.[col] || data.col_descriptions[col] || col}
-										>{prettyColumn(col)}</button>
-										{#if partialCols.has(col)}
-											<AlertCircle class="size-3.5 shrink-0 text-warning-text" aria-label="Values for some features only" />
-										{/if}
-										{#if activeColumn === col}<span class="active-badge">map</span>{/if}
-									</div>
-								{/each}
+					<div class="min-h-24 flex-1 space-y-2 overflow-y-auto">
+						{#each layers as layer (layer.key)}
+							{@const choice = choices[layer.key]}
+							{@const col = columnFor(layer, choice)}
+							{@const mapped = mappedLayer === layer.key}
+							{@const period = choice ? layer.periods[choice.period] : undefined}
+							<!-- Clicking or focusing anywhere in a card maps it, except the hover tick box -->
+							<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+							<div
+								class="layer-card {mapped ? 'layer-card-mapped' : ''}"
+								onclick={(e) => selectLayer(layer.key, e)}
+								onfocusin={(e) => selectLayer(layer.key, e)}
+							>
+								<div class="flex items-center gap-2">
+									<button
+										type="button"
+										class="min-w-0 flex-1 truncate text-left text-sm font-bold text-foreground"
+										title={layer.title}
+										aria-pressed={mapped}
+										aria-label="Map {layer.title}"
+									>{layer.title}</button>
+									{#if mapped}
+										<span class="active-badge">map</span>
+									{:else}
+										<label class="hover-toggle flex shrink-0 cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
+											<Checkbox
+												checked={hoverLayers.has(layer.key)}
+												onCheckedChange={(checked) => toggleHover(layer.key, checked)}
+											/>
+											Show on hover
+										</label>
+									{/if}
+								</div>
+
+								{#if choice}
+										<div class="layer-fields">
+											<span class="field-label" id="measure-label-{layer.key}">Measure</span>
+											<div class="flex flex-wrap gap-x-3 gap-y-0.5" role="radiogroup" aria-labelledby="measure-label-{layer.key}">
+												{#each layer.measures as m (m.key)}
+													{@const parsed = parseMeasure(m.key, m.description)}
+													<label class="flex cursor-pointer items-center gap-1.5 text-xs text-foreground" title={parsed.detail}>
+														<input
+															type="radio"
+															name="measure-{layer.key}"
+															value={m.key}
+															checked={choice.measure === m.key}
+															onchange={() => setChoice(layer.key, { measure: m.key })}
+															class="size-3.5 accent-primary"
+														/>
+														{parsed.label}
+													</label>
+												{/each}
+											</div>
+
+											<label class="field-label" for="period-{layer.key}">Time period</label>
+											{#if layer.periods.length > 1}
+												<div class="flex items-center gap-2">
+													<div class="period-track min-w-0 flex-1">
+														<!-- One tick per time period: a single value is picked, not a range -->
+														{#each layer.periods as p, i (p.key)}
+															<span
+																class="period-tick {layer.cells[choice.measure]?.[p.key] ? '' : 'period-tick-missing'}"
+																style="--at: {i / (layer.periods.length - 1)}"
+																aria-hidden="true"
+															></span>
+														{/each}
+														<input
+															id="period-{layer.key}"
+															type="range"
+															min="0"
+															max={layer.periods.length - 1}
+															step="1"
+															value={choice.period}
+															oninput={(e) => setChoice(layer.key, { period: Number(e.currentTarget.value) })}
+															aria-valuetext={period?.label}
+															title="{layer.periods[0].label} to {layer.periods[layer.periods.length - 1].label}"
+															class="period-slider"
+														/>
+													</div>
+													<span class="period-value">{period?.label}</span>
+												</div>
+											{:else}
+												<span id="period-{layer.key}" class="text-xs text-foreground">{period?.label}</span>
+											{/if}
+										</div>
+
+									{#if !col}
+										<p class="mt-1 text-xs text-muted-foreground">
+											{data.progress.pending > 0 ? 'Still computing this one.' : 'No results for this measure and time period.'}
+										</p>
+									{:else if partialCols.has(col)}
+										<p class="mt-1 flex items-center gap-1.5 text-xs text-warning-text">
+											<AlertCircle class="size-3.5 shrink-0" aria-hidden="true" />
+											Only some features have a value; the rest are grey.
+										</p>
+									{/if}
+
+								{/if}
 							</div>
 						{/each}
 					</div>
@@ -485,8 +631,8 @@
 			<div bind:this={mapContainer} class="h-full w-full {activeTab !== 'map' ? 'invisible pointer-events-none' : ''}"></div>
 			{#if activeTab === 'map' && currentBreaks && activeColumn}
 				<div class="card-surface absolute bottom-6 left-3 z-10 w-56 p-3">
-					<p class="mb-1.5 truncate text-sm font-bold text-foreground" title={prettyColumn(activeColumn)}>
-						{prettyColumn(activeColumn)}
+					<p class="mb-1.5 text-sm font-bold text-balance text-foreground">
+						{columnLabel(activeColumn)}
 					</p>
 					<MapLegend palette={PALETTES[currentPalette].colors} breaks={currentBreaks} />
 				</div>
@@ -510,23 +656,99 @@
 		color: var(--foreground);
 		margin-bottom: 4px;
 	}
-	.col-row {
-		display: flex;
-		align-items: center;
-		gap: 6px;
-		padding: 2px 4px;
-		border-radius: 4px;
-		font-size: var(--text-sm);
+	.layer-card {
+		cursor: pointer;
+		border: 1px solid var(--border);
+		border-radius: 6px;
+		padding: 6px 8px;
 	}
-	.col-row:hover { background: var(--muted); }
-	.col-row-active { background: var(--accent); }
-	.col-name {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+	.layer-card:not(.layer-card-mapped):hover { background: var(--muted); }
+	.layer-card-mapped {
+		border-color: var(--primary);
+		background: var(--accent);
+	}
+	/* Labels in one column, controls in the other */
+	.layer-fields {
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr);
+		align-items: center;
+		gap: 4px 10px;
+		margin-top: 4px;
+	}
+	.field-label {
+		font-size: var(--text-xs);
+		font-weight: 700;
+		color: var(--muted-foreground);
+	}
+	.period-value {
+		font-family: var(--font-ui);
+		font-size: var(--text-sm);
+		font-weight: 700;
 		color: var(--foreground);
+		font-variant-numeric: tabular-nums;
+	}
+	/* A single-value slider: a plain track with a tick per period, and only
+	   the handle in the accent colour, so it doesn't read as a range. */
+	.period-track {
+		--thumb: 14px;
+		position: relative;
+		height: 18px;
+	}
+	.period-track::before {
+		content: '';
+		position: absolute;
+		left: calc(var(--thumb) / 2);
+		right: calc(var(--thumb) / 2);
+		top: 50%;
+		height: 2px;
+		transform: translateY(-50%);
+		background: color-mix(in oklab, var(--muted-foreground) 45%, transparent);
+	}
+	.period-tick {
+		position: absolute;
+		top: 50%;
+		left: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--at));
+		width: 2px;
+		height: 8px;
+		transform: translate(-50%, -50%);
+		background: var(--muted-foreground);
+		border-radius: 1px;
+	}
+	/* Not computed yet for this measure */
+	.period-tick-missing { opacity: 0.35; }
+	.period-slider {
+		position: relative;
+		width: 100%;
+		height: 18px;
+		margin: 0;
+		background: transparent;
+		appearance: none;
+		-webkit-appearance: none;
 		cursor: pointer;
 	}
+	.period-slider::-webkit-slider-runnable-track { height: 18px; background: transparent; }
+	.period-slider::-moz-range-track { height: 18px; background: transparent; }
+	.period-slider::-webkit-slider-thumb {
+		-webkit-appearance: none;
+		width: var(--thumb);
+		height: var(--thumb);
+		margin-top: calc((18px - var(--thumb)) / 2);
+		border-radius: 9999px;
+		background: var(--primary);
+		border: 2px solid var(--background);
+		box-shadow: 0 0 0 1px var(--primary);
+	}
+	.period-slider::-moz-range-thumb {
+		width: var(--thumb);
+		height: var(--thumb);
+		border-radius: 9999px;
+		background: var(--primary);
+		border: 2px solid var(--background);
+		box-shadow: 0 0 0 1px var(--primary);
+	}
+	.period-slider:focus-visible { outline: none; }
+	.period-slider:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 1px var(--primary), 0 0 0 4px var(--ring); }
+	.period-slider:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 1px var(--primary), 0 0 0 4px var(--ring); }
 	.active-badge {
 		font-family: var(--font-ui);
 		font-size: var(--text-xs);

@@ -125,12 +125,6 @@ class ExploreDataView(APIView):
         return Response(build_explore_data(fc_ids, po_ids))
 
 
-# TEMPORARY: the visualize step is open to everyone while it's tried out; the
-# rest of /viz stays in beta. Set to False to put it back behind the beta
-# (and OPEN_TO_ALL in frontend/src/lib/stores/visualize.ts with it).
-SELECTION_OPEN_TO_ALL = True
-
-
 class SelectionDataView(APIView):
     """
     POST /api/visualize/selection/
@@ -151,7 +145,7 @@ class SelectionDataView(APIView):
     permission_classes = [AllowAny]
 
     def post(self, request):
-        if not SELECTION_OPEN_TO_ALL and not has_feature(request.user, VISUALIZE):
+        if not has_feature(request.user, VISUALIZE):
             return Response(BETA_ONLY, status=403)
         body = request.data if isinstance(request.data, dict) else {}
         try:

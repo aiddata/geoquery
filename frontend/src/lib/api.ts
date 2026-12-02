@@ -540,6 +540,19 @@ export interface SelectionPayload extends VizPayload {
 	/** Pending work was queued by this call */
 	computing: boolean;
 	warnings: string[];
+	/** The cart's datasets, in cart order, as the panel shows them */
+	layers: SelectionLayer[];
+}
+
+export interface SelectionLayer {
+	key: string;
+	title: string;
+	/** Processing options; parse labels with parseMeasure */
+	measures: { key: string; description: string }[];
+	/** Resources, in time order */
+	periods: { key: string; label: string }[];
+	/** measure → period → column, for what has been computed */
+	cells: Record<string, Record<string, string>>;
 }
 
 export async function fetchSelectionData(payload: {

@@ -484,6 +484,38 @@ class VisualizeDataTestCase(ReplicaReadsTestMixin, TestCase):
 
         self.assertEqual(result["progress"], {"total": 3, "done": 1, "failed": 1, "pending": 1})
 
+    def test_build_selection_data_groups_columns_by_dataset_measure_and_period(self):
+        import datetime
+
+        self._make_public()
+        later = DatasetResource.objects.create(
+            dataset=self.dataset, name="ds1-a", label="2021", path="a.tif",
+            temporal=datetime.datetime(2021, 1, 1, tzinfo=datetime.timezone.utc),
+        )
+        earlier = DatasetResource.objects.create(
+            dataset=self.dataset, name="ds1-b", label="2020", path="b.tif",
+            temporal=datetime.datetime(2020, 1, 1, tzinfo=datetime.timezone.utc),
+        )
+        ProcessingOption.objects.create(
+            dataset=self.dataset, short_name="max", function="rasterstats_default_max",
+            active=True, public=True,
+        )
+        self._task(self.fm, earlier, 1.0)
+        user = get_user_model().objects.create_user(username="viz6", email="viz6@example.com")
+
+        result = build_selection_data(
+            user, [self.fc.id], [self.feature.id],
+            [{"datasetName": "ds1", "name": "Rain", "extractTypes": ["mean", "max"]}],
+        )
+
+        [layer] = result["layers"]
+        self.assertEqual(layer["title"], "Rain")
+        self.assertEqual([m["key"] for m in layer["measures"]], ["mean", "max"])
+        # Time order, not name order; the 2021 period isn't computed yet
+        self.assertEqual([p["label"] for p in layer["periods"]], ["2020", "2021"])
+        self.assertEqual(layer["cells"], {"mean": {"ds1-b": "ds1-b.mean"}})
+        self.assertNotIn(later.name, layer["cells"]["mean"])
+
     def test_compute_selection_queues_the_missing_tasks_without_a_request(self):
         from visualize.tasks import compute_selection
 

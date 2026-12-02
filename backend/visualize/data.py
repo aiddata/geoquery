@@ -548,7 +548,54 @@ def build_selection_data(user, fc_ids: list[int], feature_ids: list[int], datase
     }
     payload["unavailable"] = unavailable
     payload["warnings"] = plan.warnings
+    payload["layers"] = _selection_layers(computable.resolved, payload["columns"])
     return payload
+
+
+def _selection_layers(resolved: list, columns: list[str]) -> list[dict]:
+    """The cart's datasets as the visualize panel shows them: per dataset, its
+    measures (processing options), its periods (resources) in time order, and
+    the column holding each measure for each period.
+
+    Columns are ``<resource name>.<result name>`` and resource names are
+    unique, so the resource half finds the dataset and period. A measure or
+    period with no column yet hasn't been computed.
+    """
+    layers: list[dict] = []
+    owner: dict[str, tuple[dict, str]] = {}
+    for index, r in enumerate(resolved):
+        periods = sorted(
+            r.resources,
+            key=lambda res: (res.temporal is None, res.temporal.timestamp() if res.temporal else 0, res.name),
+        )
+        # The order the cart lists them in, as the dataset's options show them
+        wanted = r.spec.get("extractTypes") or []
+        pos = sorted(
+            r.pos,
+            key=lambda po: (wanted.index(po.short_name) if po.short_name in wanted else len(wanted), po.id),
+        )
+        layer = {
+            "key": f"{index}:{r.dataset.name}",
+            "title": (r.spec.get("name") or "").strip() or r.dataset.short_name or r.dataset.title or r.dataset.name,
+            "measures": [{"key": po.short_name, "description": po.description or ""} for po in pos],
+            "periods": [{"key": res.name, "label": res.label or res.name} for res in periods],
+            "cells": {},
+        }
+        layers.append(layer)
+        for res in r.resources:
+            owner.setdefault(res.name, (layer, res.name))
+
+    for col in columns:
+        resource_name, _, measure = col.partition(".")
+        hit = owner.get(resource_name)
+        if hit is None or not measure:
+            continue
+        layer, _ = hit
+        if not any(m["key"] == measure for m in layer["measures"]):
+            # A result named differently from its processing option
+            layer["measures"].append({"key": measure, "description": ""})
+        layer["cells"].setdefault(measure, {})[resource_name] = col
+    return layers
 
 
 def build_explore_available(fc_ids: list[int], po_ids: list[int]) -> list[dict]:
