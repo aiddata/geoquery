@@ -111,6 +111,29 @@
 		return sharePromise;
 	}
 
+	// Visualize Data: the request's share link, opened on the Map & Visualize
+	// step. A new tab starts with no request in progress, so nothing is
+	// replaced. The tab opens on the click, before the link exists, or a
+	// popup blocker would stop it.
+	let vizError = $state<string | null>(null);
+	async function openOnMap() {
+		vizError = null;
+		const tab = window.open('about:blank', '_blank');
+		try {
+			const link = await ensureShareLink();
+			const url = `${link}?to=visualize`;
+			if (tab) {
+				tab.opener = null;
+				tab.location.href = url;
+			} else {
+				window.location.href = url;
+			}
+		} catch {
+			tab?.close();
+			vizError = dupError ?? "The map couldn't be opened.";
+		}
+	}
+
 	async function copyDuplicateLink() {
 		dupManual = null;
 		let link: string;
@@ -201,7 +224,7 @@
 									Download Results
 								</Button>
 								{#if request.visualization_url}
-									<Button variant="outline" href={request.visualization_url} target="_blank" rel="noopener noreferrer">
+									<Button variant="outline" onclick={openOnMap}>
 										<Map />
 										Visualize Data
 									</Button>
@@ -212,6 +235,9 @@
 									</Button>
 								{/if}
 							</div>
+							{#if vizError}
+								<p class="text-sm text-destructive" role="alert">{vizError}</p>
+							{/if}
 							{#if $features.has('notebook_export')}
 								<div class="flex items-center gap-2">
 									<a href={`/api/visualize/request/${request.id}/export/?format=colab`} target="_blank" rel="noopener noreferrer">

@@ -11,7 +11,10 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 
 	// A share link (GEO-126): loads the linked request into this tab, replacing
-	// the one being built after a confirm, and goes on to Customize.
+	// the one being built after a confirm, and goes on to Customize. With
+	// ?to=visualize (a request page's Visualize Data button) it goes on to the
+	// Map & Visualize step instead, when there's something to map.
+	const toVisualize = page.url.searchParams.get('to') === 'visualize';
 	type Shared = Awaited<ReturnType<typeof fetchSharedRecipe>>;
 
 	// Raw: the loader copies it with structuredClone, which a $state proxy breaks
@@ -34,7 +37,8 @@
 
 	function open(result: Shared) {
 		try {
-			goto(loadSharedRecipe(result), { replace: true });
+			const next = loadSharedRecipe(result);
+			goto(toVisualize && next === '/review' ? '/visualize' : next, { replace: true });
 		} catch (e) {
 			error = e instanceof Error ? e.message : "This link can't be opened.";
 		}
