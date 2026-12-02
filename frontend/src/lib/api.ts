@@ -345,6 +345,8 @@ export interface RequestDataset {
 	resources?: string[];
 	resourceLabels?: string[];
 	kwargs?: Record<string, unknown>;
+	/** Feature datasets: the version's output column prefix */
+	name?: string;
 }
 
 export interface SubmittedRequest {
@@ -526,6 +528,33 @@ export async function fetchExploreData(fcIds: number[], poIds: number[]): Promis
 		`/api/visualize/explore/?fc=${fcIds.join(',')}&po=${poIds.join(',')}`
 	);
 	if (!response.ok) throw new Error(`Failed to fetch explore data: ${response.status}`);
+	return response.json();
+}
+
+/** The visualize step's data: what's already computed for a selection and cart */
+export interface SelectionPayload extends VizPayload {
+	/** Datasets with custom options, which can only be shown once submitted */
+	unavailable: string[];
+	/** The selection's results so far, counted in extract tasks */
+	progress: { total: number; done: number; failed: number; pending: number };
+	/** Pending work was queued by this call */
+	computing: boolean;
+	warnings: string[];
+}
+
+export async function fetchSelectionData(payload: {
+	fcIds: number[];
+	featureIds: number[];
+	datasets: RequestDataset[];
+	/** Queue whatever isn't computed yet */
+	compute?: boolean;
+}): Promise<SelectionPayload> {
+	const response = await apiFetch('/api/visualize/selection/', {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify(payload)
+	});
+	if (!response.ok) throw new Error(`Failed to fetch data for the selection: ${response.status}`);
 	return response.json();
 }
 

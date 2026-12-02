@@ -60,6 +60,83 @@ class BetaGateTests(TestCase):
 
         self.assertEqual(response.status_code, 302)
 
+    @mock.patch("visualize.views.SELECTION_OPEN_TO_ALL", False)
+    def test_selection_data_is_a_beta_feature_when_not_open_to_all(self):
+        url = reverse("visualize:selection-data")
+        body = {"fcIds": [1], "featureIds": [1], "datasets": [{"datasetName": "x"}]}
+
+        self.assertEqual(self.client.post(url, body, content_type="application/json").status_code, 403)
+
+    @mock.patch("visualize.views.build_selection_data", return_value={"progress": {"pending": 0}})
+    def test_selection_data_is_open_to_everyone_for_now(self, _):
+        url = reverse("visualize:selection-data")
+        body = {"fcIds": [1], "featureIds": [1], "datasets": [{"datasetName": "x"}]}
+
+        self.assertEqual(self.client.post(url, body, content_type="application/json").status_code, 200)
+
+    @mock.patch("visualize.views.build_selection_data", return_value={})
+    def test_selection_data_needs_a_selection_and_a_cart(self, build):
+        self.sign_in_beta_tester()
+        url = reverse("visualize:selection-data")
+
+        for body in (
+            {"fcIds": [1], "featureIds": [1], "datasets": []},
+            {"fcIds": [], "featureIds": [1], "datasets": [{"datasetName": "x"}]},
+            {"fcIds": ["a"], "featureIds": [1], "datasets": [{"datasetName": "x"}]},
+            {"fcIds": [1], "featureIds": [1], "datasets": ["x"]},
+        ):
+            with self.subTest(body=body):
+                response = self.client.post(url, body, content_type="application/json")
+                self.assertEqual(response.status_code, 400)
+        build.assert_not_called()
+
+    @mock.patch("visualize.views.build_selection_data", return_value={"columns": []})
+    def test_selection_data_only_passes_visible_boundary_sets(self, build):
+        from features.models import FeatureCollection
+
+        visible = FeatureCollection.objects.create(name="shown", path="/x", active=True, public=True)
+        self.sign_in_beta_tester()
+
+        response = self.client.post(
+            reverse("visualize:selection-data"),
+            {"fcIds": [visible.id, 999999], "featureIds": [5], "datasets": [{"datasetName": "x"}]},
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        _, fc_ids, feature_ids, datasets = build.call_args.args
+        self.assertEqual(fc_ids, [visible.id])
+        self.assertEqual(feature_ids, [5])
+        self.assertEqual(datasets, [{"datasetName": "x"}])
+
+    @mock.patch("visualize.views.compute_selection")
+    @mock.patch("visualize.views.build_selection_data")
+    def test_selection_data_queues_pending_work_only_when_asked(self, build, compute):
+        from features.models import FeatureCollection
+
+        fc = FeatureCollection.objects.create(name="shown2", path="/x", active=True, public=True)
+        self.sign_in_beta_tester()
+        url = reverse("visualize:selection-data")
+        datasets = [{"datasetName": "x"}, {"datasetName": "y", "kwargs": {"f": 1}}]
+
+        cases = [(True, 3, True), (False, 3, False), (True, 0, False)]
+        for ask, pending, queued in cases:
+            with self.subTest(compute=ask, pending=pending):
+                compute.reset_mock()
+                build.return_value = {"progress": {"pending": pending}}
+                body = {"fcIds": [fc.id], "featureIds": [5], "datasets": datasets, "compute": ask}
+                response = self.client.post(url, body, content_type="application/json")
+                self.assertEqual(response.json()["computing"], queued)
+                self.assertEqual(compute.delay.called, queued)
+        # Datasets with custom options aren't computed before submitting
+        compute.reset_mock()
+        build.return_value = {"progress": {"pending": 1}}
+        self.client.post(
+            url, {"fcIds": [fc.id], "featureIds": [5], "datasets": datasets, "compute": True},
+            content_type="application/json",
+        )
+        self.assertEqual(compute.delay.call_args.args[2], [{"datasetName": "x"}])
+
     def test_missing_request_is_still_gated_first(self):
         url = reverse("visualize:request-data", args=[uuid.uuid4()])
 

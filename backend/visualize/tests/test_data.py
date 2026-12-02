@@ -8,7 +8,14 @@ from analytics.tests.extract_helpers import reset_feature_shape
 from datasets.models import Dataset, DatasetResource
 from features.models import FeatMap, Feature, FeatureCollection
 from geoquery.testing import ReplicaReadsTestMixin
-from visualize.data import build_explore_available, build_explore_data, build_request_data
+from django.contrib.auth import get_user_model
+
+from visualize.data import (
+    build_explore_available,
+    build_explore_data,
+    build_request_data,
+    build_selection_data,
+)
 
 
 class VisualizeDataTestCase(ReplicaReadsTestMixin, TestCase):
@@ -378,6 +385,120 @@ class VisualizeDataTestCase(ReplicaReadsTestMixin, TestCase):
         result = build_explore_data([self.fc.id], [self.po.id])
 
         self.assertEqual(result["columns"], ["ds1-filt.mean"])
+
+    # --- visualize step: a selection and cart, before submitting ------------
+
+    def _task(self, fm, resource, value, po=None, kwargs=None):
+        task = ExtractTask.objects.create(
+            resource_ids=[resource.id], dataset_id=self.dataset.id, fm=fm, po=po or self.po,
+            status=1, kwargs=kwargs,
+        )
+        ExtractData.objects.create(
+            extract_task=task, dataset_id=self.dataset.id, name="mean", float_values=[value],
+        )
+        return task
+
+    def test_build_explore_data_narrows_to_the_selected_features(self):
+        resource = DatasetResource.objects.create(dataset=self.dataset, name="ds1-sel", path="s.tif")
+        other = Feature.objects.create(shape=Point(1, 1))
+        other_fm = FeatMap.objects.create(fc=self.fc, geom=other, name="Feature B")
+        self._task(self.fm, resource, 1.0)
+        self._task(other_fm, resource, 2.0)
+
+        result = build_explore_data(
+            [self.fc.id], [self.po.id], geom_ids=[self.feature.id]
+        )
+
+        self.assertEqual(set(result["features"]), {str(self.feature.id)})
+        self.assertEqual(result["features"][str(self.feature.id)]["ds1-sel.mean"], 1.0)
+
+    def test_build_explore_data_can_leave_out_custom_option_results(self):
+        resource = DatasetResource.objects.create(dataset=self.dataset, name="ds1-kw", path="k.tif")
+        self._task(self.fm, resource, 9.0, kwargs={"filter": "x"})
+
+        default_only = build_explore_data([self.fc.id], [self.po.id], default_kwargs_only=True)
+        everything = build_explore_data([self.fc.id], [self.po.id])
+
+        self.assertEqual(default_only["columns"], [])
+        self.assertEqual(everything["columns"], ["ds1-kw.mean"])
+
+    def _make_public(self):
+        """resolve_request_plan only resolves what the caller may see."""
+        Dataset.objects.filter(pk=self.dataset.pk).update(public=True)
+        FeatureCollection.objects.filter(pk=self.fc.pk).update(public=True)
+        ProcessingOption.objects.filter(dataset=self.dataset).update(public=True)
+
+    def test_build_selection_data_resolves_the_cart_like_a_submission(self):
+        self._make_public()
+        wanted = DatasetResource.objects.create(dataset=self.dataset, name="ds1-2020", path="a.tif")
+        other_year = DatasetResource.objects.create(dataset=self.dataset, name="ds1-2021", path="b.tif")
+        other_po = ProcessingOption.objects.create(
+            dataset=self.dataset, short_name="max", function="rasterstats_default_max", active=True,
+        )
+        self._task(self.fm, wanted, 1.0)
+        self._task(self.fm, other_year, 2.0)
+        self._task(self.fm, wanted, 3.0, po=other_po)
+        user = get_user_model().objects.create_user(username="viz", email="viz@example.com")
+
+        result = build_selection_data(
+            user,
+            [self.fc.id],
+            [self.feature.id],
+            [{"datasetName": "ds1", "extractTypes": ["mean"], "resources": ["ds1-2020"]}],
+        )
+
+        self.assertEqual(result["warnings"], [])
+        self.assertEqual(result["columns"], ["ds1-2020.mean"])
+        self.assertEqual(result["unavailable"], [])
+        self.assertEqual(result["warnings"], [])
+
+    def test_build_selection_data_lists_custom_option_datasets_as_unavailable(self):
+        self._make_public()
+        user = get_user_model().objects.create_user(username="viz2", email="viz2@example.com")
+        DatasetResource.objects.create(dataset=self.dataset, name="ds1-r", path="r.tif")
+
+        result = build_selection_data(
+            user,
+            [self.fc.id],
+            [self.feature.id],
+            [{"datasetName": "ds1", "kwargs": {"filter": "x"}, "name": "my_version"}],
+        )
+
+        self.assertEqual(result["unavailable"], ["my_version"])
+        self.assertEqual(result["columns"], [])
+
+    def test_build_selection_data_counts_progress(self):
+        self._make_public()
+        done = DatasetResource.objects.create(dataset=self.dataset, name="ds1-p1", path="a.tif")
+        failed = DatasetResource.objects.create(dataset=self.dataset, name="ds1-p2", path="b.tif")
+        DatasetResource.objects.create(dataset=self.dataset, name="ds1-p3", path="c.tif")
+        self._task(self.fm, done, 1.0)
+        ExtractTask.objects.create(
+            resource_ids=[failed.id], dataset_id=self.dataset.id, fm=self.fm, po=self.po, status=-1,
+        )
+        user = get_user_model().objects.create_user(username="viz4", email="viz4@example.com")
+
+        result = build_selection_data(
+            user, [self.fc.id], [self.feature.id], [{"datasetName": "ds1", "extractTypes": ["mean"]}]
+        )
+
+        self.assertEqual(result["progress"], {"total": 3, "done": 1, "failed": 1, "pending": 1})
+
+    def test_compute_selection_queues_the_missing_tasks_without_a_request(self):
+        from visualize.tasks import compute_selection
+
+        self._make_public()
+        done = DatasetResource.objects.create(dataset=self.dataset, name="ds1-q1", path="a.tif")
+        todo = DatasetResource.objects.create(dataset=self.dataset, name="ds1-q2", path="b.tif")
+        self._task(self.fm, done, 1.0)
+        user = get_user_model().objects.create_user(username="viz5", email="viz5@example.com")
+
+        compute_selection(user.pk, [self.feature.id], [{"datasetName": "ds1", "extractTypes": ["mean"]}])
+
+        queued = ExtractTask.objects.get(dataset_id=self.dataset.id, resource_ids=[todo.id])
+        self.assertEqual((queued.status, queued.priority), (0, 1))
+        self.assertEqual(ExtractTask.objects.filter(dataset_id=self.dataset.id).count(), 2)
+        self.assertFalse(Request.objects.exists())
 
     # --- explore available: dataset/po grouping ------------------------------
 

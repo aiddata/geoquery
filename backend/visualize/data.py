@@ -19,7 +19,7 @@ from django.db.models import Q
 from features.models import Feature, FeatMap
 from analytics.changes import only_valid
 from analytics.models import ExtractTask, ExtractTaskBuildProgress, ProcessingOption
-from analytics.services import requested_resource_ids
+from analytics.services import RequestPlan, plan_progress, requested_resource_ids, resolve_request_plan
 from datasets.models import Dataset
 
 # Every read here is of finished extraction results and the boundaries and
@@ -227,6 +227,14 @@ _EXPLORE_EXTRACT_DATA_SQL = """
 # resources, and only the requested positions should survive.
 _EXPLORE_RESOURCE_FILTER_SQL = "    AND u.resource_id = ANY(%s)\n"
 
+# Narrowing for the visualize step (build_selection_data): only the features
+# picked on the map, and only results computed with a dataset's own options.
+# A request's custom options (a feature dataset's filters) produce tasks with
+# kwargs under the same processing option, and those values must not stand in
+# for the defaults the selection asked for.
+_EXPLORE_FEATURE_FILTER_SQL = "    AND fm.geom_id = ANY(%s)\n"
+_EXPLORE_DEFAULT_KWARGS_SQL = "    AND et.kwargs IS NULL\n"
+
 
 def _aggregate_data_rows(data_rows: list[dict], features: dict[str, dict]):
     """Shared aggregation for build_request_data/build_explore_data.
@@ -416,7 +424,11 @@ def build_request_data(request) -> dict:
 
 
 def build_explore_data(
-    fc_ids: list[int], po_ids: list[int], resource_ids: list[int] | None = None
+    fc_ids: list[int],
+    po_ids: list[int],
+    resource_ids: list[int] | None = None,
+    geom_ids: list[int] | None = None,
+    default_kwargs_only: bool = False,
 ) -> dict:
     """Build the visualization payload for the explore page.
 
@@ -427,6 +439,11 @@ def build_explore_data(
     ``resource_ids`` is an optional extra narrowing to particular
     DatasetResources (i.e. particular years). ``None`` means every resource,
     which is what the explore page passes -- its behaviour is unchanged.
+
+    ``geom_ids`` narrows to particular features of those collections (the
+    visualize step's selection can be part of a boundary set), and
+    ``default_kwargs_only`` drops results computed with custom options; see
+    build_selection_data.
     """
     dataset_ids = _dataset_ids_for(po_ids)
     sql = _EXPLORE_EXTRACT_DATA_SQL
@@ -434,12 +451,20 @@ def build_explore_data(
     if resource_ids is not None:
         sql += _EXPLORE_RESOURCE_FILTER_SQL
         params.append(resource_ids)
+    if geom_ids is not None:
+        sql += _EXPLORE_FEATURE_FILTER_SQL
+        params.append(geom_ids)
+    if default_kwargs_only:
+        sql += _EXPLORE_DEFAULT_KWARGS_SQL
     # Singleton rows first, so a current pair's grouped value for the same
     # cell is applied after them and kept.
     sql += "    ORDER BY preferred\n"
 
     with _one_snapshot():
-        features, fc_names_set = _feature_rows(fc_id__in=fc_ids)
+        feature_filter = {"fc_id__in": fc_ids}
+        if geom_ids is not None:
+            feature_filter["geom_id__in"] = geom_ids
+        features, fc_names_set = _feature_rows(**feature_filter)
         with connections[_DB].cursor() as cursor:
             cursor.execute(sql, params)
             data_rows = _dictfetchall(cursor)
@@ -474,6 +499,56 @@ def build_explore_data(
         "features": features,
         "bbox": bbox,
     }
+
+
+def build_selection_data(user, fc_ids: list[int], feature_ids: list[int], datasets: list[dict]) -> dict:
+    """The visualize step's payload: the values already computed for a
+    selection and cart that haven't been submitted as a request.
+
+    ``datasets`` is the cart in the shape ``POST /api/analytics/requests/``
+    takes, resolved by the same ``resolve_request_plan`` a submission uses, so
+    the map shows the same processing options and resources (years) the
+    request would. Nothing is created here: whatever hasn't been computed yet
+    is absent, ``progress`` counts it, and the view queues it
+    (``visualize.tasks.compute_selection``) so the map fills in as it lands.
+
+    A dataset with custom options (a feature dataset's filters) is listed in
+    ``unavailable`` instead: its values are computed for the request that asks
+    for them, so there is nothing to show before submitting.
+
+    The caller narrows ``fc_ids`` to collections the user may see;
+    ``resolve_request_plan`` applies the same rule to datasets and features.
+    """
+    plan = resolve_request_plan(user, feature_ids, datasets)
+    po_ids: set[int] = set()
+    resource_ids: set[int] = set()
+    unavailable: list[str] = []
+    for resolved in plan.resolved:
+        if resolved.task_kwargs is not None:
+            unavailable.append(resolved.spec.get("name") or resolved.dataset.title or resolved.dataset.name)
+            continue
+        po_ids.update(po.id for po in resolved.pos)
+        resource_ids.update(r.id for r in resolved.resources)
+
+    payload = build_explore_data(
+        fc_ids,
+        sorted(po_ids),
+        sorted(resource_ids),
+        geom_ids=feature_ids,
+        default_kwargs_only=True,
+    )
+    computable = RequestPlan(resolved=[r for r in plan.resolved if r.task_kwargs is None])
+    progress = plan_progress(computable)
+
+    payload["progress"] = {
+        "total": progress.total,
+        "done": progress.done,
+        "failed": progress.failed,
+        "pending": progress.pending,
+    }
+    payload["unavailable"] = unavailable
+    payload["warnings"] = plan.warnings
+    return payload
 
 
 def build_explore_available(fc_ids: list[int], po_ids: list[int]) -> list[dict]:

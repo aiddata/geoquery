@@ -25,6 +25,7 @@
 	import { ChevronRight, ChevronDown, Pencil, Trash2, Send, CheckCircle, CircleAlert, TriangleAlert } from '@lucide/svelte';
 	import { cleanVersionName, entryColumns, invalidVersionNames } from '#lib/utils/outputColumns.js';
 	import DatasetEntryDetails from '#lib/components/datasets/DatasetEntryDetails.svelte';
+	import { requestDatasets } from '#lib/utils/requestDatasets.js';
 
 	$effect(() => {
 		currentStep.set('review');
@@ -237,16 +238,7 @@
 				featureIds: resolvedFeatureIds,
 				fcIds: isCustomMode ? undefined : $selectionFcIds,
 				customBoundary: customBoundaryPayload,
-				datasets: $cart.map((item) => ({
-					datasetName: item.datasetName,
-					datasetType: item.datasetType,
-					extractTypes: item.extractTypes,
-					resources: item.resources,
-					resourceLabels: item.resourceLabels,
-					kwargs: item.kwargs,
-					// Feature datasets: this version's output column prefix
-					...(item.kwargs ? { name: item.customName } : {}),
-				}))
+				datasets: requestDatasets($cart)
 			});
 			submitted = result;
 			gtagEvent('request_submitted', {
