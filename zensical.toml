@@ -11,7 +11,7 @@
 # The site_name is shown in the page header and the browser window title
 #
 # Read more: https://zensical.org/docs/setup/basics/#site_name
-site_name = "GeoQuery Docs"
+site_name = "GeoQuery"
 dev_addr = "127.0.0.1:8001"
 
 # The site_description is included in the HTML head and should contain a
@@ -28,7 +28,7 @@ site_author = "Jacob Hall"
 # The site_url is the canonical URL for your site. When building online
 # documentation you should set this.
 # Read more: https://zensical.org/docs/setup/basics/#site_url
-site_url = "https://docs.geoquery.org/"
+site_url = "https://geoquery.aiddata.wm.edu/"
 # Implementation plans and design specs live beside the docs for convenience,
 # but are internal: keep them out of the published site and its sitemap.
 exclude_docs = """
@@ -54,78 +54,80 @@ Copyright &copy; 2026 AidData
 #
 # Read more: https://zensical.org/docs/setup/navigation/
 # Top-level entries are the section links in the header
-# (overrides/partials/header.html): the docs, the data documentation,
-# research that uses GeoQuery, and the Updates blog.
+# (overrides/partials/header.html), the same three as the app's header
+# (frontend/src/lib/components/layout/Header.svelte): About (the data
+# documentation, research and policies), Docs, and the Updates blog.
 nav = [
+  { "About" = [
+    { "About GeoQuery" = "about/index.md" },
+    { "Data" = [
+      { "Overview" = "about/data/index.md" },
+      { "Datasets" = "about/data/datasets/index.md" },
+      { "Boundaries" = "about/data/boundaries/index.md" },
+      { "Boundary Presets" = "about/data/boundary-presets.md" },
+      { "Map Disclaimer" = "about/data/map-disclaimer.md" },
+    ]},
+    { "Research and Use Cases" = "about/research.md" },
+    { "Privacy Policy" = "about/privacy.md" },
+    { "Terms of Use" = "about/terms.md" },
+    { "Accessibility" = "about/accessibility.md" },
+  ]},
   { "Docs" = [
-    { "Home" = "index.md" },
+    { "Home" = "docs/index.md" },
     { "Using GeoQuery" = [
-      { "Overview" = "using-geoquery/index.md" },
-      { "Getting Started" = "using-geoquery/getting-started.md" },
-      { "Multiple Boundary Sets" = "using-geoquery/multiple-boundaries.md" },
-      { "Using Your Results" = "using-geoquery/results.md" },
-      { "Accounts and History" = "using-geoquery/accounts.md" },
-      { "System Status" = "using-geoquery/system-status.md" },
-      { "API Access" = "using-geoquery/api.md" },
+      { "Overview" = "docs/using-geoquery/index.md" },
+      { "Getting Started" = "docs/using-geoquery/getting-started.md" },
+      { "Multiple Boundary Sets" = "docs/using-geoquery/multiple-boundaries.md" },
+      { "Using Your Results" = "docs/using-geoquery/results.md" },
+      { "Accounts and History" = "docs/using-geoquery/accounts.md" },
+      { "System Status" = "docs/using-geoquery/system-status.md" },
+      { "API Access" = "docs/using-geoquery/api.md" },
       { "Tutorials" = [
-        { "Overview" = "using-geoquery/tutorials/index.md" },
-        { "Nighttime Lights for Ghana" = "using-geoquery/tutorials/ghana-nighttime-lights.md" },
+        { "Overview" = "docs/using-geoquery/tutorials/index.md" },
+        { "Nighttime Lights for Ghana" = "docs/using-geoquery/tutorials/ghana-nighttime-lights.md" },
       ]},
     ]},
-    { "FAQ" = "faq.md" },
-    { "Citing GeoQuery" = "citing.md" },
+    { "FAQ" = "docs/faq.md" },
+    { "Citing GeoQuery" = "docs/citing.md" },
     { "Get Involved" = [
-      { "Overview" = "get-involved/index.md" },
+      { "Overview" = "docs/get-involved/index.md" },
       { "Contributing" = [
-        { "Overview" = "get-involved/contributing/index.md" },
+        { "Overview" = "docs/get-involved/contributing/index.md" },
         { "Developer Docs" = [
-          { "Overview" = "get-involved/contributing/dev/index.md" },
+          { "Overview" = "docs/get-involved/contributing/dev/index.md" },
           { "Getting Started" = [
-            { "Local Development" = "get-involved/contributing/dev/development.md" },
-            { "Testing" = "get-involved/contributing/dev/testing.md" },
+            { "Local Development" = "docs/get-involved/contributing/dev/development.md" },
+            { "Testing" = "docs/get-involved/contributing/dev/testing.md" },
           ]},
           { "How It Works" = [
-            { "Architecture" = "get-involved/contributing/dev/architecture.md" },
-            { "Request Lifecycle" = "get-involved/contributing/dev/request-lifecycle.md" },
-            { "Extraction Workflow" = "get-involved/contributing/dev/extraction-workflow.md" },
-            { "Database" = "get-involved/contributing/dev/database.md" },
-            { "Background Jobs" = "get-involved/contributing/dev/background-jobs.md" },
-            { "APIs" = "get-involved/contributing/dev/apis.md" },
-            { "Frontend" = "get-involved/contributing/dev/frontend.md" },
+            { "Architecture" = "docs/get-involved/contributing/dev/architecture.md" },
+            { "Request Lifecycle" = "docs/get-involved/contributing/dev/request-lifecycle.md" },
+            { "Extraction Workflow" = "docs/get-involved/contributing/dev/extraction-workflow.md" },
+            { "Database" = "docs/get-involved/contributing/dev/database.md" },
+            { "Background Jobs" = "docs/get-involved/contributing/dev/background-jobs.md" },
+            { "APIs" = "docs/get-involved/contributing/dev/apis.md" },
+            { "Frontend" = "docs/get-involved/contributing/dev/frontend.md" },
           ]},
           { "Reference" = [
-            { "Configuration" = "get-involved/contributing/dev/configuration.md" },
-            { "Management Commands" = "get-involved/contributing/dev/management-commands.md" },
+            { "Configuration" = "docs/get-involved/contributing/dev/configuration.md" },
+            { "Management Commands" = "docs/get-involved/contributing/dev/management-commands.md" },
           ]},
           { "Production" = [
-            { "Overview" = "get-involved/contributing/dev/deploying/kubernetes/index.md" },
-            { "Deploying with Flux" = "get-involved/contributing/dev/deploying/kubernetes/flux.md" },
-            { "Container Images" = "get-involved/contributing/dev/deploying/kubernetes/container.md" },
-            { "Helm Chart" = "get-involved/contributing/dev/deploying/kubernetes/helm-chart.md" },
-            { "Cluster Operations" = "get-involved/contributing/dev/deploying/kubernetes/development.md" },
-            { "Ingest Data" = "get-involved/contributing/dev/deploying/kubernetes/ingest-data.md" },
-            { "Monitoring" = "get-involved/contributing/dev/services/grafana/index.md" },
-            { "Viewing the Dashboard" = "get-involved/contributing/dev/services/grafana/installation.md" },
-            { "GitHub Deploy Token" = "get-involved/contributing/dev/gh_deploy_setup.md" },
+            { "Overview" = "docs/get-involved/contributing/dev/deploying/kubernetes/index.md" },
+            { "Deploying with Flux" = "docs/get-involved/contributing/dev/deploying/kubernetes/flux.md" },
+            { "Container Images" = "docs/get-involved/contributing/dev/deploying/kubernetes/container.md" },
+            { "Helm Chart" = "docs/get-involved/contributing/dev/deploying/kubernetes/helm-chart.md" },
+            { "Cluster Operations" = "docs/get-involved/contributing/dev/deploying/kubernetes/development.md" },
+            { "Ingest Data" = "docs/get-involved/contributing/dev/deploying/kubernetes/ingest-data.md" },
+            { "Monitoring" = "docs/get-involved/contributing/dev/services/grafana/index.md" },
+            { "Viewing the Dashboard" = "docs/get-involved/contributing/dev/services/grafana/installation.md" },
+            { "GitHub Deploy Token" = "docs/get-involved/contributing/dev/gh_deploy_setup.md" },
           ]},
         ]},
       ]},
-      { "Partner with Us" = "get-involved/partner-with-us.md" },
-    ]},
-    { "About" = [
-      { "Privacy Policy" = "privacy.md" },
-      { "Terms of Use" = "terms.md" },
-      { "Accessibility" = "accessibility.md" },
+      { "Partner with Us" = "docs/get-involved/partner-with-us.md" },
     ]},
   ]},
-  { "Data" = [
-    { "Overview" = "data_documentation/index.md" },
-    { "Datasets" = "data_documentation/datasets/index.md" },
-    { "Boundaries" = "data_documentation/boundaries/index.md" },
-    { "Boundary Presets" = "data_documentation/boundary-presets.md" },
-    { "Map Disclaimer" = "data_documentation/map-disclaimer.md" },
-  ]},
-  { "Research" = "using-geoquery/research-and-use-cases.md" },
   { "Updates" = "updates/index.md" },
 ]
 
@@ -137,7 +139,7 @@ nav = [
 #
 # Read more: https://zensical.org/docs/customization/#additional-css
 #
-extra_css = ["stylesheets/geoquery.css"]
+extra_css = ["assets/stylesheets/geoquery.css"]
 
 # With the `extra_javascript` option you can add your own JavaScript to your
 # project to customize the behavior according to your needs.
@@ -145,7 +147,7 @@ extra_css = ["stylesheets/geoquery.css"]
 # The path provided should be relative to the "docs_dir".
 #
 # Read more: https://zensical.org/docs/customization/#additional-javascript
-extra_javascript = ["javascripts/header.js", "javascripts/table-filter.js", "javascripts/a11y.js"]
+extra_javascript = ["assets/javascripts/header.js", "assets/javascripts/table-filter.js", "assets/javascripts/a11y.js"]
 
 # ----------------------------------------------------------------------------
 # Section for configuring theme options
@@ -341,6 +343,14 @@ features = [
 # Read more:
 # - https://zensical.org/docs/setup/colors/
 # ----------------------------------------------------------------------------
+# System first, as in the app's Account menu: the default, following the
+# device's setting. The three are chosen from the Account menu in the header
+# (overrides/partials/header.html), so the toggle icons aren't shown.
+[[project.theme.palette]]
+media = "(prefers-color-scheme)"
+toggle.icon = "lucide/monitor"
+toggle.name = "System"
+
 [[project.theme.palette]]
 media = "(prefers-color-scheme: light)"
 scheme = "default"
@@ -392,11 +402,12 @@ code = "JetBrains Mono"
 # The "extra" section contains miscellaneous settings.
 # ----------------------------------------------------------------------------
 [project.extra]
-# The GeoQuery app the docs link to (the "Open GeoQuery" link above each
-# page's table of contents). The docs workflow replaces this line with the
-# GEOQUERY_APP_URL Actions variable when one is set, so a domain change or a
-# staging build needs no edit here.
-app_url = "https://geoquery.aiddata.wm.edu"
+# The GeoQuery app the docs link to (Home, the wordmark, the Account menu and
+# "Open GeoQuery"). The docs are served from the app's own origin, under
+# /about/, /docs/ and /updates/, so this is the app's root. The docs workflow
+# replaces this line with the GEOQUERY_APP_URL Actions variable when one is
+# set.
+app_url = "/"
 
 [[project.extra.social]]
 icon = "fontawesome/brands/github"

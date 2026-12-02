@@ -155,6 +155,11 @@ class BundleUrlTests(unittest.TestCase):
         config.write_text('[project.extra]\napp_url = "https://app.example/"\n')
         self.assertEqual(f.bundle_url(config), "https://app.example/requests/docs/data-docs.tar.gz")
 
+    def test_relative_app_url_is_the_site_origin(self):
+        config = Path(tempfile.mkdtemp()) / "zensical.toml"
+        config.write_text('[project]\nsite_url = "https://app.example/"\n[project.extra]\napp_url = "/"\n')
+        self.assertEqual(f.bundle_url(config), "https://app.example/requests/docs/data-docs.tar.gz")
+
 
 if __name__ == "__main__":
     unittest.main()

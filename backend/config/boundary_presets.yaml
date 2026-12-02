@@ -26,7 +26,7 @@
 # "Central America" or "NA ADM1".
 #
 # Each list preset follows a published source (UN M49, the World Bank, the EU),
-# documented with its members in docs/data_documentation/boundary-presets.md.
+# documented with its members in docs/about/data/boundary-presets.md.
 # Update that page when you add or change a preset. Members include
 # territories when the source lists them; areas with no geoBoundaries set at a
 # level are left out of that level and named in a comment.

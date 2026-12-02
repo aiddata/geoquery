@@ -19,10 +19,10 @@ Coming soon. You'll be able to upload your own boundaries as a GeoJSON file (`.g
 Yes. You can select as many boundary sets as you like, such as Ghana ADM1, Ghana ADM2 and Tanzania ADM1, and **Bulk select** lets you tick whole levels at once. Selecting individual features on the map works within one boundary set at a time. Each boundary set is kept separate in your results; see [Selecting multiple boundary sets](using-geoquery/multiple-boundaries.md).
 
 ### Why don't I see a dataset I expected?
-GeoQuery only lists datasets that have data for the boundaries you've selected, so a regional dataset doesn't appear for boundaries outside its region. Each dataset's page in the [data documentation](data_documentation/datasets/index.md) describes where and when it has data. See [Dataset coverage](using-geoquery/getting-started.md#dataset-coverage).
+GeoQuery only lists datasets that have data for the boundaries you've selected, so a regional dataset doesn't appear for boundaries outside its region. Each dataset's page in the [data documentation](../about/data/datasets/index.md) describes where and when it has data. See [Dataset coverage](using-geoquery/getting-started.md#dataset-coverage).
 
 ### Do GeoQuery's boundaries reflect AidData's position on borders?
-No. Boundaries, names and labels are shown as published by their providers, such as geoBoundaries, and do not imply any opinion by AidData or William & Mary on the legal status of any area or its borders. See the [map disclaimer](data_documentation/map-disclaimer.md).
+No. Boundaries, names and labels are shown as published by their providers, such as geoBoundaries, and do not imply any opinion by AidData or William & Mary on the legal status of any area or its borders. See the [map disclaimer](../about/data/map-disclaimer.md).
 
 ### Can I edit or resubmit a previous request?
 A submitted request can't be changed, but you can build a new one from it. Open the request's page and choose **Duplicate request** › **Open in a new tab**: its boundaries, datasets and options are loaded for you to change and submit. Data that has already been processed is returned quickly. See [Starting from a past request](using-geoquery/getting-started.md#starting-from-a-past-request).
@@ -56,7 +56,7 @@ Your results stay available to download from your request's page, and from your 
 There's no limit on the number of boundaries or datasets in a request. To keep GeoQuery available to everyone, each connection can submit up to 60 requests an hour.
 
 ### Can I reuse and share the data?
-Yes, within each dataset's license. The datasets come from third-party providers, and each has its own license and citation. You'll find them in the [data documentation](data_documentation/datasets/index.md) and in the documentation file delivered with your results.
+Yes, within each dataset's license. The datasets come from third-party providers, and each has its own license and citation. You'll find them in the [data documentation](../about/data/datasets/index.md) and in the documentation file delivered with your results.
 
 ### Why are some years missing from the options for a dataset?
 The options come from the data itself, and some datasets don't have data for every year.
@@ -72,7 +72,7 @@ Yes. GeoQuery has a public API and a STAC API for finding datasets and boundarie
 ## Research and examples
 
 ### Do you have examples of analyses conducted using GeoQuery data?
-Yes. Examples of reports and publications using GeoQuery across a range of disciplines and research topics are on the [Research and Use Cases](using-geoquery/research-and-use-cases.md) page.
+Yes. Examples of reports and publications using GeoQuery across a range of disciplines and research topics are on the [Research and Use Cases](../about/research.md) page.
 
 ### Do you conduct research using this tool?
 Yes. AidData works with a wide range of organizations to analyze spatial information. See examples at [aiddata.org/geoquery](https://www.aiddata.org/geoquery) or contact us at [geo@aiddata.wm.edu](mailto:geo@aiddata.wm.edu) to learn more about specific workstreams at AidData.
@@ -91,10 +91,10 @@ We suggest first exploring the rest of the documentation, as well as the GitHub 
 You may submit specific feedback (bugs, suggested features, etc) or data requests by creating a new Issue in our [GitHub repository](https://github.com/aiddata/geoquery). For any other feedback please email us at [geo@aiddata.wm.edu](mailto:geo@aiddata.wm.edu).
 
 ### Is GeoQuery accessible?
-We aim to meet WCAG 2.2 AA, and are working through some known gaps. See the [accessibility statement](accessibility.md), and tell us at [geo@aiddata.wm.edu](mailto:geo@aiddata.wm.edu) if something is hard to use.
+We aim to meet WCAG 2.2 AA, and are working through some known gaps. See the [accessibility statement](../about/accessibility.md), and tell us at [geo@aiddata.wm.edu](mailto:geo@aiddata.wm.edu) if something is hard to use.
 
 ### How is my information used?
-See the [Privacy Policy](privacy.md) and [Terms of Use](terms.md).
+See the [Privacy Policy](../about/privacy.md) and [Terms of Use](../about/terms.md).
 
 ### How can I support GeoQuery?
 GeoQuery is a free service, but continued development and hosting depends on funding. If you are a funder or donor interested in helping us help others, please reach out to our partnerships team at [awooley@aiddata.org](mailto:awooley@aiddata.org).

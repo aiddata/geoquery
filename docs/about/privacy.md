@@ -80,7 +80,7 @@ GeoQuery is intended for researchers and practitioners, and is not directed at c
 
 ## Changes to this policy
 
-If we change this policy, we'll update the date at the top of this page, and post about significant changes on the [Updates](updates/index.md) page.
+If we change this policy, we'll update the date at the top of this page, and post about significant changes on the [Updates](../updates/index.md) page.
 
 ## Contact
 

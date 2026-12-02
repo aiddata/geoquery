@@ -16,4 +16,4 @@ GeoQuery makes it easy to extract geospatial data for any area of interest witho
 - [API Access](api.md) — GeoQuery's datasets, boundaries and usage figures from your own code
 - [Tutorials](tutorials/index.md) — step-by-step worked examples
 
-For published research that uses GeoQuery, see [Research and Use Cases](research-and-use-cases.md).
+For published research that uses GeoQuery, see [Research and Use Cases](../../about/research.md).

@@ -360,17 +360,6 @@ html {
 [data-md-color-scheme="slate"] .gq-header__wordmark {
   filter: brightness(0) invert(1);
 }
-/* "Docs" beside the wordmark, in the wordmark's colour, light against its
-   weight so the GeoQuery name leads */
-.gq-header__docs {
-  align-self: center;
-  margin-top: .3rem;
-  font-family: var(--font-heading);
-  font-size: 1.3rem;
-  font-weight: 400;
-  line-height: 1;
-  color: var(--muted-foreground);
-}
 /* Narrow screens: GeoQuery's mark stays, AidData's goes (as in the app) */
 @media screen and (max-width: 47.9375em) {
   .gq-header__aiddata,
@@ -379,10 +368,6 @@ html {
   }
   .gq-header__wordmark {
     height: calc(1.2 * var(--gq-lh));
-  }
-  .gq-header__docs {
-    margin-top: .2rem;
-    font-size: 1.05rem;
   }
 }
 
@@ -472,6 +457,170 @@ html {
   font-size: .65rem;              /* 13px */
   color: var(--muted-foreground);
   background: var(--card);
+}
+
+/* Search: the theme's button is hidden (its dialog and Ctrl+K stay); the
+   box at the top of each page opens it (assets/javascripts/header.js) */
+.gq-header .md-search {
+  display: none;
+}
+.gq-page-search {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  width: 100%;
+  height: 2rem;
+  margin: 0 0 1.2rem;
+  padding: 0 .6rem;
+  font-family: var(--font-ui);
+  font-size: .7rem;               /* 14px */
+  color: var(--muted-foreground);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-weight: 400;
+  cursor: text;
+  transition: border-color .15s;
+}
+.gq-page-search:hover {
+  color: var(--foreground);
+  border-color: var(--input);
+}
+.gq-page-search svg {
+  width: .85rem;
+  height: .85rem;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+}
+/* Scoped to the box, so the theme's kbd styles (and the blog's, which hide
+   them) don't reach it */
+.md-content .gq-page-search .gq-page-search__key {
+  display: inline-block;
+  margin-left: auto;
+  font-weight: 400;
+  line-height: 1.4;
+  padding: .05rem .35rem;
+  font-family: var(--font-ui);
+  font-size: .65rem;              /* 13px */
+  color: var(--muted-foreground);
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) - 2px);
+  box-shadow: none;
+}
+/* No keyboard on touch screens, so no shortcut */
+@media (hover: none) and (pointer: coarse) {
+  .md-content .gq-page-search .gq-page-search__key {
+    display: none;
+  }
+}
+/* The theme's own toggle is replaced by the Account menu's Theme items */
+.gq-header .md-header__option {
+  display: none;
+}
+
+/* Account: the app's menu (UserMenu.svelte), as a <details> */
+.gq-account {
+  position: relative;
+}
+.gq-account__button {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  height: 1.8rem;
+  padding: 0 .7rem;
+  border-radius: var(--radius);
+  font-family: var(--font-ui);
+  font-size: .7rem;               /* 14px */
+  font-weight: 700;
+  color: var(--foreground);
+  cursor: pointer;
+  list-style: none;
+  transition: background-color .15s;
+}
+.gq-account__button::-webkit-details-marker {
+  display: none;
+}
+.gq-account__button:hover,
+.gq-account[open] .gq-account__button {
+  background: var(--muted);
+}
+.gq-account svg {
+  width: .8rem;
+  height: .8rem;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+}
+/* As in the app: the label from tablet width up, the icon alone below */
+@media screen and (max-width: 29.9375em) {
+  .gq-account__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+}
+.gq-account__menu {
+  position: absolute;
+  top: calc(100% + .3rem);
+  right: 0;
+  z-index: 10;
+  width: 11.2rem;                 /* the app's w-56 */
+  padding: .2rem;
+  background: var(--popover, var(--card));
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 16px rgb(0 0 0 / .12);
+}
+.gq-account__menu hr {
+  margin: .2rem -.2rem;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+.gq-account__item {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  padding: .3rem .4rem;
+  border-radius: calc(var(--radius) - 2px);
+  font-family: var(--font-ui);
+  font-size: .7rem;               /* 14px */
+  color: var(--foreground);
+  text-decoration: none;
+  cursor: pointer;
+}
+.gq-account__item:hover,
+.gq-account__item:focus-visible {
+  color: var(--foreground);
+  background: var(--muted);
+}
+.gq-account__hint {
+  margin-left: auto;
+  font-size: .65rem;              /* 13px */
+  color: var(--muted-foreground);
+}
+.gq-account__heading {
+  display: block;
+  padding: .3rem .4rem .1rem;
+  font-family: var(--font-ui);
+  font-size: .65rem;              /* 13px */
+  color: var(--muted-foreground);
+}
+/* The theme in use, as the app's radio items mark it */
+.gq-account__theme::after {
+  content: "";
+  width: .35rem;
+  height: .35rem;
+  margin-left: auto;
+  border-radius: 50%;
+}
+body:has(#__palette_0:checked) .gq-account__theme[for="__palette_0"]::after,
+body:has(#__palette_1:checked) .gq-account__theme[for="__palette_1"]::after,
+body:has(#__palette_2:checked) .gq-account__theme[for="__palette_2"]::after {
+  background: currentColor;
 }
 
 /* Footer: --footer-bg with the gold rule */
@@ -724,7 +873,7 @@ html .md-footer-meta.md-typeset a:not(:focus, :hover),
 }
 
 /* Filter box above the generated Datasets and Boundaries index tables
-   (javascripts/table-filter.js). */
+   (assets/javascripts/table-filter.js). */
 .md-typeset .gq-filter {
   display: flex;
   flex-wrap: wrap;

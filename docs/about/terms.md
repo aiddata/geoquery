@@ -18,14 +18,14 @@ GeoQuery is free to use for research, policy, education and other purposes. You 
 
 ## The data
 
-The datasets and boundaries in GeoQuery come from third-party providers, and each is available under its own license. Each dataset's license and citation are listed in the [data documentation](data_documentation/datasets/index.md) and in the documentation file delivered with your results.
+The datasets and boundaries in GeoQuery come from third-party providers, and each is available under its own license. Each dataset's license and citation are listed in the [data documentation](data/datasets/index.md) and in the documentation file delivered with your results.
 
 When you use data obtained through GeoQuery, you agree to:
 
 - follow the license of each dataset you use;
-- cite each dataset as its provider requests, and cite GeoQuery as described in [Citing GeoQuery](citing.md).
+- cite each dataset as its provider requests, and cite GeoQuery as described in [Citing GeoQuery](../docs/citing.md).
 
-Boundaries are shown as published by their providers. See the [map disclaimer](data_documentation/map-disclaimer.md).
+Boundaries are shown as published by their providers. See the [map disclaimer](data/map-disclaimer.md).
 
 ## Acceptable use
 
@@ -51,7 +51,7 @@ GeoQuery's source code is available on [GitHub](https://github.com/aiddata/geoqu
 
 ## Changes
 
-We may update these terms. We'll change the date at the top of this page when we do, and post about significant changes on the [Updates](updates/index.md) page.
+We may update these terms. We'll change the date at the top of this page when we do, and post about significant changes on the [Updates](../updates/index.md) page.
 
 ## Contact
 

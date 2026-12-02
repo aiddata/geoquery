@@ -3,15 +3,22 @@
   app's header (frontend/src/lib/components/layout/Header.svelte), so moving
   between geoquery.aiddata.wm.edu and the docs doesn't feel like leaving.
 
-  AidData's logo and the GeoQuery wordmark on the left, then the docs'
-  sections as text links divided by thin rules, where the app has About,
-  Documentation and Updates. The sections replace the theme's tab bar
-  (overrides/main.html). Search and the theme toggle sit at the right; the
-  way back to the app is the "Open GeoQuery" link above each page's table of
-  contents (overrides/partials/toc.html).
+  AidData's logo and the GeoQuery wordmark on the left, then the same
+  links as the app: Home, which is the app itself, then About, Docs and
+  Updates, the docs' top-level sections (zensical.toml's nav). They replace
+  the theme's tab bar (overrides/main.html). The wordmark goes to the app
+  too, as it does there; below the width where the links show, the drawer
+  has an "Open GeoQuery" link (overrides/partials/nav.html).
+
+  At the right, the app's Account menu. Search is a box at the top of each
+  page instead (the template at the end, placed by docs/assets/javascripts/header.js);
+  the theme's search stays here, hidden, for its dialog and Ctrl+K. The docs can't tell whether you're signed
+  in to the app, which is another site, so the menu is the same either way:
+  its account links go to the app, whose account page offers sign-in when
+  you're signed out. Theme is in it, as in the app.
 
   Instant navigation swaps the page below the header, not the header, so
-  javascripts/header.js keeps its links and current section right. Styles are in stylesheets/geoquery.css, "Header".
+  docs/assets/javascripts/header.js keeps its links and current section right. Styles are in docs/assets/stylesheets/geoquery.css, "Header".
 
   Keep the drawer, palette and search parts in step with the theme's copy
   when upgrading zensical.
@@ -21,12 +28,12 @@
   {%- if item.url is not none -%}{{ item.url | url }}{%- else -%}{{ section_url(item.children | first) }}{%- endif -%}
 {%- endmacro %}
 {#- Every page in a section, by path from the site root, for
-    javascripts/header.js to tell which section a page is in -#}
+    docs/assets/javascripts/header.js to tell which section a page is in -#}
 {% macro section_pages(item) -%}
   {%- if item.url is not none %}{{ item.url }} {% endif -%}
   {%- for child in item.children or [] %}{{ section_pages(child) }}{% endfor -%}
 {%- endmacro %}
-<header class="md-header gq-header" data-md-component="header">
+<header class="md-header gq-header" data-md-component="header" data-root="{{ base_url }}/">
   <nav class="md-header__inner gq-header__inner" aria-label="Header">
     <label class="md-header__button md-icon gq-header__drawer" for="__drawer">
       {% include ".icons/lucide/menu.svg" %}
@@ -40,30 +47,68 @@
         <img class="gq-header__aiddata-dark" src="{{ 'assets/images/aiddata_logo_white.png' | url }}" alt="">
       </a>
       <span class="gq-header__divider" aria-hidden="true"></span>
-      <a class="gq-header__home" href="{{ nav.homepage.url | url }}" aria-label="GeoQuery Docs home">
+      <a class="gq-header__home" href="{{ config.extra.app_url }}" aria-label="GeoQuery home">
         <img class="gq-header__wordmark" src="{{ 'assets/images/geoquery_text.svg' | url }}" alt="">
-        <span class="gq-header__docs">Docs</span>
       </a>
     </div>
 
-    <ul class="gq-header__nav" aria-label="Sections">
+    <ul class="gq-header__nav" aria-label="Main">
+      <li>
+        <a class="gq-header__link" href="{{ config.extra.app_url }}">Home</a>
+      </li>
       {% for item in nav.items %}
         <li>
-          <a class="gq-header__link" href="{{ section_url(item) }}" data-pages="{{ section_pages(item) | trim }}"{% if item.active %} aria-current="true"{% endif %}>{{ item.title }}</a>
+          <a class="gq-header__link" href="{{ section_url(item) }}" data-pages="{{ section_pages(item) | trim }}"{% if item.title == "Docs" %} data-default{% endif %}{% if item.active %} aria-current="true"{% endif %}>{{ item.title }}</a>
         </li>
       {% endfor %}
     </ul>
 
     <div class="gq-header__tools">
+      {% include "partials/search.html" %}
       {% if config.theme.palette and not config.theme.palette is mapping %}
+        {#- The theme's own form, hidden: the Account menu's Theme items are
+            labels for its options -#}
         {% include "partials/palette.html" %}
         <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
       {% endif %}
-      <label class="md-header__button md-icon" for="__search">
-        {% include ".icons/lucide/search.svg" %}
-        <span class="md-visually-hidden">Search</span>
-      </label>
-      {% include "partials/search.html" %}
+      {% set app = config.extra.app_url | trim("/") %}
+      <details class="gq-account">
+        <summary class="gq-account__button">
+          {% include ".icons/lucide/user-round.svg" %}
+          <span class="gq-account__label">Account</span>
+        </summary>
+        <div class="gq-account__menu">
+          <a class="gq-account__item" href="{{ app }}/account">
+            {% include ".icons/lucide/user-round.svg" %} Account
+            <span class="gq-account__hint">or sign in</span>
+          </a>
+          <a class="gq-account__item" href="{{ app }}/requests">
+            {% include ".icons/lucide/history.svg" %} Past Requests
+          </a>
+          <hr>
+          <div class="gq-account__group" role="group" aria-label="Theme">
+            <span class="gq-account__heading">Theme</span>
+            {% for theme in [("System", "monitor"), ("Light", "sun"), ("Dark", "moon")] %}
+              <label class="gq-account__item gq-account__theme" for="__palette_{{ loop.index0 }}">
+                {% include ".icons/lucide/" ~ theme[1] ~ ".svg" %} {{ theme[0] }}
+              </label>
+            {% endfor %}
+          </div>
+          <hr>
+          <a class="gq-account__item" href="{{ app }}/stats">
+            {% include ".icons/lucide/chart-no-axes-column.svg" %} System Status
+          </a>
+        </div>
+      </details>
     </div>
   </nav>
+  {#- The search box at the top of each page: the blog's templates replace
+      the page container, so header.js places it rather than a block -#}
+  <template id="gq-page-search">
+    <button type="button" class="gq-page-search">
+      {% include ".icons/lucide/search.svg" %}
+      <span class="gq-page-search__text">Search the docs</span>
+      <kbd class="gq-page-search__key">Ctrl K</kbd>
+    </button>
+  </template>
 </header>

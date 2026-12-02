@@ -11,7 +11,7 @@ GeoQuery takes you through three steps, shown in the panel on the left of the [G
 1. **Select boundaries.** Open [GeoQuery](https://geoquery.aiddata.wm.edu) and search for a country or boundary set, or pick one from **Featured Boundaries**. A **feature** is one area in a boundary set, such as a single district in Ghana ADM2; your results have one row per feature.
     - **Narrow to a few features** by clicking them on the map. This works when one boundary set is selected.
     - **Pick many boundary sets at once** with **Bulk select**, under the search box. It groups every boundary set by level, from ADM0 (countries) down, so you can tick a whole level at once.
-    - **Use a preset** by typing a region or group into the search, such as "Africa ADM1" or "LMIC". See [Boundary presets](../data_documentation/boundary-presets.md).
+    - **Use a preset** by typing a region or group into the search, such as "Africa ADM1" or "LMIC". See [Boundary presets](../../about/data/boundary-presets.md).
     - **Start from an example.** The pins on the map, and **Example requests** in the panel, are ready-made requests. Open one to see what it includes, then **Start with this example** to load its boundaries and datasets, which you can change before submitting. To hide the pins, the Example requests line or the Featured Boundaries line, use **Map options** (the sliders button under the map's zoom controls).
 
     Click **Find Data**, or **Customize Datasets** in the panel, to move on.
@@ -30,7 +30,7 @@ Signed in with GitHub, you can also find all your requests in one place. See [Ac
 
 ## Dataset coverage
 
-GeoQuery only lists datasets that have data for the boundaries you've selected. A dataset that covers only some regions, such as one for Africa, doesn't appear when your boundaries are elsewhere. Each dataset's page in the [data documentation](../data_documentation/datasets/index.md) describes where and when it has data.
+GeoQuery only lists datasets that have data for the boundaries you've selected. A dataset that covers only some regions, such as one for Africa, doesn't appear when your boundaries are elsewhere. Each dataset's page in the [data documentation](../../about/data/datasets/index.md) describes where and when it has data.
 
 With several boundary sets selected, a dataset that covers some of them but not all has a partly filled circle beside it. Hover over it to see how many of your boundary sets it covers. You can also sort the list by coverage.
 
@@ -51,7 +51,7 @@ To build on an earlier request, open its page and choose **Duplicate request** â
 
 ## Boundary files
 
-GeoQuery offers administrative boundaries for countries around the world, as well as other boundary sets. See the [Boundaries](../data_documentation/boundaries/index.md) documentation for the full list, and [Selecting multiple boundary sets](multiple-boundaries.md) for how a request with several sets is laid out.
+GeoQuery offers administrative boundaries for countries around the world, as well as other boundary sets. See the [Boundaries](../../about/data/boundaries/index.md) documentation for the full list, and [Selecting multiple boundary sets](multiple-boundaries.md) for how a request with several sets is laid out.
 
 **Coming soon:** you'll also be able to use your own boundaries, by uploading a GeoJSON file (`.geojson` or `.json`, up to 50 MB) with the **Custom upload** button above the boundary search, or by dragging the file onto the page.
 

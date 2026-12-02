@@ -1,8 +1,10 @@
-"""Download the generated data docs pages into docs/data_documentation.
+"""Download the generated data docs pages into docs/about/data.
 
 The pages are generated nightly in the cluster (datasets.tasks.build_data_docs_task
 in the backend), which writes a bundle into the requests share. The app serves it
-at <app_url>/requests/docs/data-docs.tar.gz, with app_url read from zensical.toml.
+at <app_url>/requests/docs/data-docs.tar.gz, with app_url read from zensical.toml
+(resolved against site_url: the docs are served from the app's origin, so
+app_url is usually just "/").
 
 Exits 1 when the bundle is missing, unreadable or much smaller than expected,
 before touching anything, so a bad night never replaces the live docs. Warns
@@ -19,13 +21,14 @@ import sys
 import tarfile
 import time
 import tomllib
+import urllib.parse
 import urllib.request
 import zlib
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-TARGET = REPO / "docs" / "data_documentation"
+TARGET = REPO / "docs" / "about" / "data"
 MEMBERS = ("datasets", "boundaries")
 MIN_DATASETS = 40
 MIN_BOUNDARY_PAGES = 200
@@ -38,7 +41,8 @@ class BundleError(Exception):
 
 def bundle_url(config=REPO / "zensical.toml") -> str:
     with open(config, "rb") as fh:
-        app_url = tomllib.load(fh)["project"]["extra"]["app_url"]
+        project = tomllib.load(fh)["project"]
+    app_url = urllib.parse.urljoin(project.get("site_url", ""), project["extra"]["app_url"])
     return app_url.rstrip("/") + "/requests/docs/data-docs.tar.gz"
 
 

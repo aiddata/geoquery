@@ -21,7 +21,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-# One Pages site serves docs.geoquery.org, so only main publishes to it. Other
+# One Pages site serves docs.geoquery.org, which the app's proxy serves under
+# /about/, /docs/ and /updates/ (visitors to docs.geoquery.org itself are sent
+# there; overrides/main.html), so only main publishes to it. Other
 # branches build the docs as a check (broken links, bad config) and stop there;
 # before this, a push to dev or a personal branch replaced the live docs.
 concurrency:

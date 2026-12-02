@@ -3,6 +3,7 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import UserMenu from '#lib/components/layout/UserMenu.svelte';
 	import { features } from '#lib/stores/features.js';
+	import { page } from '$app/state';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { ChevronUp, Map, Menu as MenuIcon } from '@lucide/svelte';
 	import aiddataLogo from '#lib/assets/aiddata_logo.svg';
@@ -10,12 +11,22 @@
 	import geoqueryText from '#lib/assets/geoquery_text.svg';
 
 	// Shown as text links on wide screens and in the menu on narrower ones.
-	type NavLink = { label: string; href?: string; external?: boolean; onclick?: () => void };
+	// The same four links, in the same order, as the docs' header
+	// (overrides/partials/header.html), so moving between the two feels like
+	// one site. The docs are served from this origin under /about/, /docs/ and
+	// /updates/ (the chart's proxy sends those paths to them; in development,
+	// Vite's proxy with DOCS_URL set), so the links stay in this tab and the
+	// map keeps its state. `docs` marks the ones that aren't routes here: they
+	// load the page rather than go through the client router.
+	type NavLink = { label: string; href?: string; external?: boolean; docs?: boolean; onclick?: () => void };
 	const navLinks: NavLink[] = [
-		{ label: 'About', href: 'https://www.aiddata.org/geoquery', external: true },
-		{ label: 'Documentation', href: 'https://docs.geoquery.org/', external: true },
+		// The request steps: the map, then customize and review
+		{ label: 'Home', href: '/' },
+		// AidData's page, the data documentation, research and policies
+		{ label: 'About', href: '/about/', docs: true },
+		{ label: 'Docs', href: '/docs/', docs: true },
 		// The news page: markdown posts in docs/updates/posts/, published with the docs.
-		{ label: 'Updates', href: 'https://docs.geoquery.org/updates/', external: true }
+		{ label: 'Updates', href: '/updates/', docs: true }
 		// Past Requests is in the Account menu, signed in or not.
 	];
 
@@ -23,6 +34,11 @@
 	// who have them. The request steps need no bar of their own: the request
 	// panel on each step page shows where you are (GEO-149).
 	const showViz = $derived($features.has('visualize'));
+
+	// Home is underlined on the request steps, as the docs underline the
+	// section you're in
+	const onHome = $derived(['/', '/customize', '/review'].includes(page.url.pathname));
+	const current = (link: NavLink) => (link.href === '/' && onHome ? 'page' : undefined);
 
 	// Published as --header-height, so the step pages can fill the rest of the
 	// screen whatever the header's height
@@ -89,7 +105,15 @@
 						<span class="h-5 w-px bg-border" aria-hidden="true"></span>
 					{/if}
 					{#if link.href}
-						<Button variant="ghost" href={link.href} target={link.external ? '_blank' : undefined} rel={link.external ? 'noopener noreferrer' : undefined}>
+						<Button
+							variant="ghost"
+							href={link.href}
+							target={link.external ? '_blank' : undefined}
+							rel={link.external ? 'noopener noreferrer' : undefined}
+							aria-current={current(link)}
+							data-sveltekit-reload={link.docs ? '' : undefined}
+							class="aria-[current=page]:underline aria-[current=page]:decoration-gold aria-[current=page]:decoration-2 aria-[current=page]:underline-offset-[6px]"
+						>
 							{link.label}{#if link.external}{@render externalMark()}{/if}
 						</Button>
 					{:else}
@@ -126,7 +150,7 @@
 						{#if link.href}
 							<DropdownMenu.Item>
 								{#snippet child({ props })}
-									<a {...props} href={link.href} target={link.external ? '_blank' : undefined} rel={link.external ? 'noopener noreferrer' : undefined}>
+									<a {...props} href={link.href} target={link.external ? '_blank' : undefined} rel={link.external ? 'noopener noreferrer' : undefined} aria-current={current(link)} data-sveltekit-reload={link.docs ? '' : undefined}>
 										{link.label}{#if link.external}{@render externalMark()}{/if}
 									</a>
 								{/snippet}

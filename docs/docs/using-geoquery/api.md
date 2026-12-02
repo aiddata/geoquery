@@ -27,7 +27,7 @@ Datasets and boundary sets, in the same terms the application uses.
 | `POST datasets/coverage/` | The datasets with data for the features you send, as `{"featureIds": [...]}` |
 | `GET boundaries/autocomplete/?q=` | Boundary sets matching a search, such as `Ghana ADM2` |
 | `GET boundaries/{name}/` | One boundary set, with the IDs of its features |
-| `GET boundaries/presets/` | The [boundary presets](../data_documentation/boundary-presets.md), such as "Africa ADM1" |
+| `GET boundaries/presets/` | The [boundary presets](../../about/data/boundary-presets.md), such as "Africa ADM1" |
 | `GET stats/`, `stats/timeseries/`, `stats/status/` | GeoQuery's usage figures (see [Stats](#stats)) |
 
 For example, to find Ghana's boundary sets:
@@ -70,7 +70,7 @@ The [interactive docs](https://geoquery.aiddata.wm.edu/api/public/v1/docs/) desc
 
 ## AI assistants
 
-We're building a way for AI assistants to work with GeoQuery directly: finding boundaries and datasets, reading values that are already processed, and preparing requests, all from a chat. It uses the [Model Context Protocol](https://modelcontextprotocol.io/) (MCP), an open standard that assistants such as Claude support. It isn't available to the public yet. This section will cover how to connect an assistant once it is, and we'll announce it on [Updates](../updates/index.md).
+We're building a way for AI assistants to work with GeoQuery directly: finding boundaries and datasets, reading values that are already processed, and preparing requests, all from a chat. It uses the [Model Context Protocol](https://modelcontextprotocol.io/) (MCP), an open standard that assistants such as Claude support. It isn't available to the public yet. This section will cover how to connect an assistant once it is, and we'll announce it on [Updates](../../updates/index.md).
 
 ## Examples
 

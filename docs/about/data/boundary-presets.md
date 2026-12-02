@@ -4,7 +4,7 @@ description: "The boundary presets GeoQuery offers, which boundary sets each one
 
 # Boundary presets
 
-A boundary preset selects several boundary sets at once, such as the ADM1 boundaries of every country in Africa. Type a preset's name, or a short form like "LMIC", "SIDS" or "EU", in the boundary search on the Select Boundaries step, and choose it to add each of its boundary sets to your selection. Each set is then kept separate in your results, as when you select sets one by one (see [Selecting multiple boundary sets](../using-geoquery/multiple-boundaries.md)).
+A boundary preset selects several boundary sets at once, such as the ADM1 boundaries of every country in Africa. Type a preset's name, or a short form like "LMIC", "SIDS" or "EU", in the boundary search on the Select Boundaries step, and choose it to add each of its boundary sets to your selection. Each set is then kept separate in your results, as when you select sets one by one (see [Selecting multiple boundary sets](../../docs/using-geoquery/multiple-boundaries.md)).
 
 Presets are a shortcut for selecting boundaries. They don't change how data is extracted or summarized.
 

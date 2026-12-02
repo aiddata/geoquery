@@ -47,6 +47,17 @@ export default defineConfig(({ isSsrBuild }) => ({
         target: process.env.API_URL || "http://localhost:8000",
         changeOrigin: false,
       },
+      // The docs, served from this origin under /about/, /docs/ and /updates/
+      // as in production (the chart's proxy). Set DOCS_URL to a built docs
+      // site (python3 -m http.server in site/, or zensical serve) to use them.
+      ...(process.env.DOCS_URL
+        ? {
+            "^/(about|docs|updates|assets)(/|$)|^/(search\\.json|rss\\.xsl|feed_[a-z_]+\\.(xml|json))$": {
+              target: process.env.DOCS_URL,
+              changeOrigin: true,
+            },
+          }
+        : {}),
     },
   },
 }));

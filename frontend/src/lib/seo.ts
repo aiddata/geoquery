@@ -23,5 +23,5 @@ export const APP_JSON_LD = {
 	isAccessibleForFree: true,
 	offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
 	publisher: { '@type': 'Organization', name: 'AidData', url: 'https://www.aiddata.org' },
-	sameAs: ['https://www.aiddata.org/geoquery', 'https://docs.geoquery.org/']
+	sameAs: ['https://www.aiddata.org/geoquery']
 };

@@ -212,7 +212,7 @@
 	<div class="flex items-center justify-between gap-2">
 		<p class="text-sm">
 			<a
-				href="https://docs.geoquery.org/data_documentation/boundaries/"
+				href="/about/data/boundaries/"
 				target="_blank"
 				rel="noopener noreferrer"
 				class="inline-block min-h-6 py-0.5 text-link hover:text-link-hover hover:underline">What boundaries are available?</a

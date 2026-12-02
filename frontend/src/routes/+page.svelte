@@ -644,7 +644,7 @@
 		results, labelled with its boundary set. Features that overlap are included once in each set,
 		not combined or intersected.
 		<a
-			href="https://docs.geoquery.org/using-geoquery/multiple-boundaries/"
+			href="/docs/using-geoquery/multiple-boundaries/"
 			target="_blank"
 			rel="noopener noreferrer"
 			class="text-link hover:text-link-hover hover:underline"

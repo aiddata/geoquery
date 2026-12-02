@@ -6,3 +6,46 @@
 -#}
 {% extends "base.html" %}
 {% block tabs %}{% endblock %}
+
+{#- Tab titles as the app writes them (frontend/src/lib/components/layout/
+    Seo.svelte): "FAQ · GeoQuery". The home page opens the Docs section, so
+    it's "Docs · GeoQuery"; a section's "Overview" page takes the section's
+    name ("Data · GeoQuery"). -#}
+{% block htmltitle %}
+  {% if page.meta and page.meta.title %}
+    {% set tab = page.meta.title %}
+  {% elif page.url == "docs/" %}
+    {% set tab = "Docs" %}
+  {% elif page.title == "Overview" and page.ancestors %}
+    {% set tab = (page.ancestors | first).title %}
+  {% elif page.title %}
+    {% set tab = page.title | striptags %}
+  {% else %}
+    {% set tab = "Page not found" %}
+  {% endif %}
+  <title>{{ tab }} · GeoQuery</title>
+{% endblock %}
+
+{#- The docs were at docs.geoquery.org, with the Docs pages at the root. Links
+    to it keep working: on that host (the GitHub Pages site the chart's proxy
+    reads from, still reachable directly), go to the same page here, before
+    the page draws. Old paths are mapped to where those pages are now. -#}
+{% block extrahead %}
+  <script>
+    (function () {
+      if (location.hostname !== "docs.geoquery.org") return;
+      var path = location.pathname;
+      var moved = [
+        [/^\/data_documentation\//, "/about/data/"],
+        [/^\/using-geoquery\/research-and-use-cases\//, "/about/research/"],
+        [/^\/(privacy|terms|accessibility)\//, "/about/$1/"]
+      ];
+      var done = false;
+      for (var i = 0; i < moved.length && !done; i++) {
+        if (moved[i][0].test(path)) { path = path.replace(moved[i][0], moved[i][1]); done = true; }
+      }
+      if (!done && !/^\/(about|docs|updates|assets)(\/|$)/.test(path)) path = "/docs" + path;
+      location.replace("{{ config.site_url | trim('/') }}" + path + location.search + location.hash);
+    })();
+  </script>
+{% endblock %}

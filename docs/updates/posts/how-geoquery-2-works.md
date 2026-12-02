@@ -24,7 +24,7 @@ Each dataset records the area it covers. For datasets that don't cover the whole
 
 ## Documentation generated from the data
 
-The [dataset](../../data_documentation/datasets/index.md) and [boundary](../../data_documentation/boundaries/index.md) pages in these docs are generated every night from GeoQuery's own database, so each page always matches what you can request in the app, from time periods and licenses to which datasets cover which countries.
+The [dataset](../../about/data/datasets/index.md) and [boundary](../../about/data/boundaries/index.md) pages in these docs are generated every night from GeoQuery's own database, so each page always matches what you can request in the app, from time periods and licenses to which datasets cover which countries.
 
 ## Built in the open
 

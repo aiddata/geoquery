@@ -58,4 +58,4 @@ For changes to what a page shows, run the dev server and look. To check against 
 uv run --only-group docs zensical build --clean
 ```
 
-The build lists links to pages that don't exist. Links into `data_documentation/datasets/` and `boundaries/` are expected locally, since those pages are generated; anything else is a real broken link.
+The build lists links to pages that don't exist. Links into `about/data/datasets/` and `boundaries/` are expected locally, since those pages are generated; anything else is a real broken link.
