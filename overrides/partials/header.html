@@ -12,10 +12,10 @@
 
   At the right, the app's Account menu. Search is a box at the top of each
   page instead (the template at the end, placed by docs/assets/javascripts/header.js);
-  the theme's search stays here, hidden, for its dialog and Ctrl+K. The docs can't tell whether you're signed
-  in to the app, which is another site, so the menu is the same either way:
-  its account links go to the app, whose account page offers sign-in when
-  you're signed out. Theme is in it, as in the app.
+  the theme's search stays here, hidden, for its dialog and Ctrl+K. The menu
+  has the app's items, signed in or out (header.js asks the app's session),
+  and its Theme setting is the app's too. Then the drawer's menu button,
+  where the app has its own.
 
   Instant navigation swaps the page below the header, not the header, so
   docs/assets/javascripts/header.js keeps its links and current section right. Styles are in docs/assets/stylesheets/geoquery.css, "Header".
@@ -69,6 +69,10 @@
         {#- The theme's own form, hidden: the Account menu's Theme items are
             labels for its options -#}
         {% include "partials/palette.html" %}
+        {#- The app saves the theme as gq-theme (frontend/src/lib/stores/theme.ts);
+            make it the docs' choice too before first paint, so one setting
+            serves both. header.js writes it back when it changes here. -#}
+        <script>!function(){try{var t=localStorage.getItem("gq-theme"),i="light"===t?1:"dark"===t?2:0,p=__md_get("__palette"),e=document.getElementById("__palette_"+i);if(!e||(p?p.index===i:0===i))return;__md_set("__palette",{index:i,color:{media:e.getAttribute("data-md-color-media"),scheme:e.getAttribute("data-md-color-scheme"),primary:e.getAttribute("data-md-color-primary"),accent:e.getAttribute("data-md-color-accent")}})}catch(r){}}()</script>
         <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
       {% endif %}
       {% set app = config.extra.app_url | trim("/") %}
@@ -77,27 +81,56 @@
           {% include ".icons/lucide/user-round.svg" %}
           <span class="gq-account__label">Account</span>
         </summary>
+        {#- The items of the app's menu (UserMenu.svelte). Signed out until
+            header.js finds a session; then the signed-in items replace them. -#}
+        {% set themes = [("System", "monitor"), ("Light", "sun"), ("Dark", "moon")] %}
         <div class="gq-account__menu">
-          <a class="gq-account__item" href="{{ app }}/account">
-            {% include ".icons/lucide/user-round.svg" %} Account
-            <span class="gq-account__hint">or sign in</span>
-          </a>
-          <a class="gq-account__item" href="{{ app }}/requests">
-            {% include ".icons/lucide/history.svg" %} Past Requests
-          </a>
-          <hr>
-          <div class="gq-account__group" role="group" aria-label="Theme">
-            <span class="gq-account__heading">Theme</span>
-            {% for theme in [("System", "monitor"), ("Light", "sun"), ("Dark", "moon")] %}
-              <label class="gq-account__item gq-account__theme" for="__palette_{{ loop.index0 }}">
-                {% include ".icons/lucide/" ~ theme[1] ~ ".svg" %} {{ theme[0] }}
-              </label>
-            {% endfor %}
+          <div class="gq-account__signed-in" hidden>
+            <span class="gq-account__email"></span>
+            <hr>
+            <a class="gq-account__item" href="{{ app }}/account">
+              {% include ".icons/lucide/user-round.svg" %} Account
+            </a>
+            <a class="gq-account__item" href="{{ app }}/requests">
+              {% include ".icons/lucide/history.svg" %} My Requests
+            </a>
+          </div>
+          <div class="gq-account__signed-out">
+            <button type="button" class="gq-account__item" data-sign-in>
+              {% include ".icons/lucide/log-in.svg" %} Sign in
+            </button>
+            <a class="gq-account__item" href="{{ app }}/requests">
+              {% include ".icons/lucide/history.svg" %} Past Requests
+            </a>
           </div>
           <hr>
+          <div class="gq-account__sub">
+            <button type="button" class="gq-account__item gq-account__sub-trigger" aria-expanded="false">
+              {% for theme in themes %}<span class="gq-account__current" data-palette="{{ loop.index0 }}">{% include ".icons/lucide/" ~ theme[1] ~ ".svg" %}</span>{% endfor %}
+              Theme
+              {% for theme in themes %}<span class="gq-account__current gq-account__value" data-palette="{{ loop.index0 }}">{{ theme[0] }}</span>{% endfor %}
+              {% include ".icons/lucide/chevron-right.svg" %}
+            </button>
+            <div class="gq-account__submenu">
+              <div class="gq-account__panel" role="group" aria-label="Theme">
+                {% for theme in themes %}
+                  <label class="gq-account__item gq-account__theme" for="__palette_{{ loop.index0 }}">
+                    {% include ".icons/lucide/" ~ theme[1] ~ ".svg" %} {{ theme[0] }}
+                    <span class="gq-account__check">{% include ".icons/lucide/check.svg" %}</span>
+                  </label>
+                {% endfor %}
+              </div>
+            </div>
+          </div>
           <a class="gq-account__item" href="{{ app }}/stats">
             {% include ".icons/lucide/chart-no-axes-column.svg" %} System Status
           </a>
+          <div class="gq-account__signed-in" hidden>
+            <hr>
+            <button type="button" class="gq-account__item" data-sign-out>
+              {% include ".icons/lucide/log-out.svg" %} Sign out
+            </button>
+          </div>
         </div>
       </details>
     </div>

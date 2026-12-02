@@ -45,8 +45,90 @@
   // The Account menu, a <details>: closed by a click outside it, Escape, or
   // moving to another page (the header stays open across instant navigation)
   const account = header.querySelector(".gq-account");
+  const themeSub = header.querySelector(".gq-account__sub");
+  const themeTrigger = header.querySelector(".gq-account__sub-trigger");
+  function setThemeOpen(open) {
+    if (!themeSub) return;
+    themeSub.classList.toggle("is-open", open);
+    themeTrigger.setAttribute("aria-expanded", String(open));
+  }
   function closeAccount() {
     if (account) account.open = false;
+    setThemeOpen(false);
+  }
+  if (themeTrigger) {
+    themeTrigger.addEventListener("click", () => setThemeOpen(!themeSub.classList.contains("is-open")));
+  }
+
+  // A choice of theme is the app's too (its gq-theme; System is no entry),
+  // and closes the menu, as choosing one there does
+  for (const input of document.querySelectorAll("input[name=__palette]")) {
+    input.addEventListener("change", () => {
+      const theme = ["system", "light", "dark"][Number(input.id.split("_").pop())];
+      try {
+        if (theme === "light" || theme === "dark") localStorage.setItem("gq-theme", theme);
+        else localStorage.removeItem("gq-theme");
+      } catch (error) {
+        // Storage blocked: the theme still changes for this page
+      }
+      closeAccount();
+    });
+  }
+
+  // Signed in or not, from the app's session (django-allauth headless, as in
+  // frontend/src/lib/allauth.ts). Signed-out items show until it answers.
+  const API = "/api/_allauth/browser/v1";
+  function csrfCookie() {
+    const match = document.cookie.match(/(?:^|; )csrftoken=([^;]*)/);
+    return match ? decodeURIComponent(match[1]) : "";
+  }
+  async function csrfToken() {
+    if (!csrfCookie()) await fetch("/api/auth/csrf/", { credentials: "same-origin" });
+    return csrfCookie();
+  }
+  if (account) {
+    fetch(`${API}/auth/session`, { credentials: "same-origin" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((session) => {
+        const user = session && session.data && session.data.user;
+        if (!user) return;
+        account.querySelector(".gq-account__email").textContent = user.email || "";
+        for (const part of account.querySelectorAll(".gq-account__signed-in")) part.hidden = false;
+        account.querySelector(".gq-account__signed-out").hidden = true;
+      })
+      .catch(() => {});
+
+    // GitHub sign-in, back to this page after: a real form POST, since the
+    // answer is a redirect to github.com
+    account.querySelector("[data-sign-in]").addEventListener("click", async () => {
+      const form = document.createElement("form");
+      form.method = "POST";
+      form.action = `${API}/auth/provider/redirect`;
+      const fields = {
+        provider: "github",
+        process: "login",
+        callback_url: `${location.origin}/account/provider/callback?next=${encodeURIComponent(location.pathname)}`,
+        csrfmiddlewaretoken: await csrfToken(),
+      };
+      for (const [name, value] of Object.entries(fields)) {
+        const input = document.createElement("input");
+        input.type = "hidden";
+        input.name = name;
+        input.value = value;
+        form.append(input);
+      }
+      document.body.append(form);
+      form.submit();
+    });
+
+    account.querySelector("[data-sign-out]").addEventListener("click", async () => {
+      await fetch(`${API}/auth/session`, {
+        method: "DELETE",
+        credentials: "same-origin",
+        headers: { "X-CSRFToken": await csrfToken() },
+      }).catch(() => {});
+      location.reload();
+    });
   }
   document.addEventListener("click", (event) => {
     if (account && !account.contains(event.target)) closeAccount();

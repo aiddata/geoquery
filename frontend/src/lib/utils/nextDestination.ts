@@ -29,13 +29,13 @@ export function readNext(
 	return value;
 }
 
-/** True for paths Django serves, which SvelteKit's router cannot resolve. */
+/**
+ * True for paths SvelteKit's router cannot resolve: those Django serves, and
+ * the docs (/about, /docs, /updates), which the proxy fetches from their own
+ * site and whose Account menu can start a sign-in.
+ */
 export function isServerRoute(destination: string): boolean {
-	return (
-		destination.startsWith('/api/') ||
-		destination.startsWith('/admin/') ||
-		destination.startsWith('/stats/')
-	);
+	return /^\/(api|admin|stats|about|docs|updates)\//.test(destination);
 }
 
 /** Go to a post-sign-in destination, by whichever mechanism it needs. */
