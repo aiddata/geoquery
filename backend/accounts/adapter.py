@@ -6,6 +6,9 @@ from allauth.account.utils import user_email
 from allauth.headless.adapter import DefaultHeadlessAdapter
 from allauth.socialaccount.adapter import DefaultSocialAccountAdapter
 
+from django.core.exceptions import ValidationError
+
+from accounts.deletion import is_placeholder_email
 from accounts.features import is_beta_tester
 
 logger = logging.getLogger(__name__)
@@ -46,7 +49,9 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
         sociallogin.email_addresses = [
             address
             for address in sociallogin.email_addresses
-            if address.verified and not _is_noreply(address.email)
+            if address.verified
+            and not _is_noreply(address.email)
+            and not is_placeholder_email(address.email)
         ]
         super().pre_social_login(request, sociallogin)
 
@@ -109,6 +114,13 @@ class AccountAdapter(DefaultAccountAdapter):
 
     def is_open_for_signup(self, request):
         return False
+
+    def clean_email(self, email):
+        # The form a deleted account's requests carry (accounts.deletion): an
+        # account holding one would claim them
+        if is_placeholder_email(email):
+            raise ValidationError("This email address can't be used.")
+        return super().clean_email(email)
 
 
 class HeadlessAdapter(DefaultHeadlessAdapter):

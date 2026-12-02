@@ -11,6 +11,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from accounts.deletion import is_placeholder_email
 from accounts.features import CUSTOM_BOUNDARIES, has_feature
 from analytics.tasks.ingest import ingest_custom_boundary_task
 from analytics.tasks.email import GeoEmail
@@ -393,6 +394,13 @@ class RequestTokenView(APIView):
         try:
             validate_email(email)
         except ValidationError:
+            return Response(
+                {"error": "a valid email address is required"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        # A deleted account's placeholder (accounts.deletion) would list that
+        # account's anonymized requests
+        if is_placeholder_email(email):
             return Response(
                 {"error": "a valid email address is required"},
                 status=status.HTTP_400_BAD_REQUEST,

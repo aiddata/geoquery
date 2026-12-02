@@ -6,6 +6,9 @@
     import { Button } from "#lib/components/ui/button/index.js";
     import { Input } from "#lib/components/ui/input/index.js";
     import { Separator } from "#lib/components/ui/separator/index.js";
+    import * as Dialog from "#lib/components/ui/dialog/index.js";
+    import { Label } from "#lib/components/ui/label/index.js";
+    import { deleteAccount } from "#lib/api.js";
     import { auth, refreshAuth } from "#lib/stores/auth.js";
     import {
         addEmail,
@@ -18,7 +21,7 @@
         type ProviderAccount,
         loginWithGitHub
     } from "#lib/allauth.js";
-    import { ArrowLeft, CircleAlert, CircleCheck, Clock, History, LogIn, Mail, Plus } from "@lucide/svelte";
+    import { ArrowLeft, CircleAlert, CircleCheck, Clock, History, LogIn, Mail, Plus, Trash2 } from "@lucide/svelte";
     import { page } from "$app/state";
     import { DEFAULT_NEXT, navigateNext, readNext } from "#lib/utils/nextDestination.js";
 
@@ -89,6 +92,41 @@
         }
     }
 
+    // Deleting the account (GEO-92): typing the account's email is the final
+    // warning. Afterwards the session is gone, so the page says so in place
+    // of the signed-out view.
+    let deleteOpen = $state(false);
+    let deleteConfirm = $state("");
+    let deleting = $state(false);
+    let deleteError = $state("");
+    let deleted = $state(false);
+    const accountEmail = $derived($auth.status === "authenticated" ? $auth.user.email : "");
+    const deleteConfirmed = $derived(
+        accountEmail !== "" && deleteConfirm.trim().toLowerCase() === accountEmail.toLowerCase()
+    );
+
+    function openDelete() {
+        deleteConfirm = "";
+        deleteError = "";
+        deleteOpen = true;
+    }
+
+    async function handleDelete() {
+        if (!deleteConfirmed) return;
+        deleting = true;
+        deleteError = "";
+        try {
+            await deleteAccount(deleteConfirm.trim());
+            deleted = true;
+            deleteOpen = false;
+            auth.set({ status: "anonymous" });
+        } catch (e: any) {
+            deleteError = e.message || "Couldn't delete the account. Please try again.";
+        } finally {
+            deleting = false;
+        }
+    }
+
     function handleAddEmail() {
         if (!isValidEmail) return;
         const email = newEmail.trim();
@@ -106,7 +144,16 @@
         <BackButton />
     </div>
 
-    {#if $auth.status === "loading"}
+    {#if deleted}
+        <div class="card-surface p-6 text-center" role="status">
+            <h1 class="mb-2 text-h2">Account deleted</h1>
+            <p class="mb-6 text-muted-foreground">
+                Your account, its email addresses and its GitHub sign-in have been deleted, and
+                you're signed out. Your past requests no longer carry your email address.
+            </p>
+            <Button href="/">Back to GeoQuery</Button>
+        </div>
+    {:else if $auth.status === "loading"}
         <div class="card-surface p-6">
             <p class="text-center text-muted-foreground">Loading…</p>
         </div>
@@ -242,5 +289,65 @@
             </div>
             <ArrowLeft class="h-4 w-4 rotate-180 text-muted-foreground" />
         </a>
+
+        <div class="card-surface mt-4 p-6">
+            <h2 class="mb-1 text-h4">Delete account</h2>
+            <p class="mb-4 text-sm text-muted-foreground">
+                Deletes your account, its email addresses and its GitHub sign-in. GeoQuery keeps
+                your requests for its usage statistics, with your email address replaced so they
+                no longer identify you, and you won't be able to see them under My Requests.
+                This can't be undone.
+            </p>
+            <Button variant="outline" class="text-destructive hover:text-destructive" onclick={openDelete}>
+                <Trash2 />
+                Delete account…
+            </Button>
+        </div>
+
+        <Dialog.Root bind:open={deleteOpen}>
+            <Dialog.Content>
+                <Dialog.Header>
+                    <Dialog.Title>Delete your account?</Dialog.Title>
+                    <Dialog.Description>
+                        Your account, its email addresses and its GitHub sign-in are deleted, and
+                        your requests stop being linked to you. This can't be undone.
+                    </Dialog.Description>
+                </Dialog.Header>
+                <form
+                    class="grid gap-4"
+                    onsubmit={(e) => {
+                        e.preventDefault();
+                        handleDelete();
+                    }}
+                >
+                    <div class="grid gap-2">
+                        <Label for="delete-confirm">
+                            <span>Type <span class="font-bold">{accountEmail}</span> to confirm</span>
+                        </Label>
+                        <Input
+                            id="delete-confirm"
+                            type="email"
+                            autocomplete="off"
+                            bind:value={deleteConfirm}
+                            disabled={deleting}
+                        />
+                    </div>
+                    {#if deleteError}
+                        <Alert.Root variant="destructive">
+                            <CircleAlert />
+                            <Alert.Description>{deleteError}</Alert.Description>
+                        </Alert.Root>
+                    {/if}
+                    <Dialog.Footer>
+                        <Button type="button" variant="outline" onclick={() => (deleteOpen = false)} disabled={deleting}>
+                            Cancel
+                        </Button>
+                        <Button type="submit" variant="destructive" disabled={!deleteConfirmed || deleting}>
+                            {deleting ? "Deleting…" : "Delete account"}
+                        </Button>
+                    </Dialog.Footer>
+                </form>
+            </Dialog.Content>
+        </Dialog.Root>
     {/if}
 </div>

@@ -41,6 +41,24 @@ export async function saveThemePreference(theme: 'system' | 'light' | 'dark'): P
 	if (!response.ok) throw new Error(`Failed to save the theme: ${response.status}`);
 }
 
+/**
+ * Delete the signed-in user's account (GEO-92). `confirm` must be the
+ * account's email address. The backend signs the session out; requests are
+ * kept, anonymized. Resolves to how many requests were anonymized.
+ */
+export async function deleteAccount(confirm: string): Promise<number> {
+	const response = await apiFetch('/api/auth/account/', {
+		method: 'DELETE',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ confirm })
+	});
+	const body = await response.json().catch(() => ({}));
+	if (!response.ok) {
+		throw new Error(body.error || `Couldn't delete the account (${response.status}). Please try again.`);
+	}
+	return body.requests_anonymized ?? 0;
+}
+
 // ── Config ──────────────────────────────────────────────────────
 
 export interface AppConfig {
