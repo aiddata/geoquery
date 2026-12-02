@@ -71,7 +71,22 @@
     content.prepend(box);
   }
 
+  // Instant navigation takes over clicks on any link listed in /sitemap.xml,
+  // and on the app's domain that is the app's sitemap (/, /stats). Swapping
+  // an app page in as if it were a docs page shows its bare HTML shell, with
+  // only "Skip to content", until a reload. A target makes the theme leave a
+  // link alone, so every link outside the docs gets one: an ordinary load.
+  const docsPage = /^(about|docs|updates)(\/|$)/;
+  function loadAppLinksNormally() {
+    for (const link of document.querySelectorAll("a[href]:not([target])")) {
+      if (link.origin !== location.origin) continue;
+      const path = link.href.startsWith(root) ? link.href.slice(root.length) : link.pathname;
+      if (!docsPage.test(path)) link.target = "_self";
+    }
+  }
+
   function onPage() {
+    loadAppLinksNormally();
     markCurrent();
     closeAccount();
     addSearch();
