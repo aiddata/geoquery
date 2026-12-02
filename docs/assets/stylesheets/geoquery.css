@@ -316,6 +316,14 @@ input {
 html {
   scroll-padding-top: var(--gq-header-height);
 }
+/* The theme raises the root size on wide windows (137.5% from 100em, 150%
+   from 125em), which would grow this header past the app's. The app's sizes
+   don't scale with the window, so the docs keep the 20px root throughout. */
+@media screen and (min-width: 100em) {
+  html {
+    font-size: 125%;
+  }
+}
 
 /* The menu button at the far right, after Account, where the app has its
    own; 8px from Account, as there */
