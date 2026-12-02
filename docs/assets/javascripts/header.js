@@ -140,17 +140,24 @@
     }
   });
 
-  // The search box at the top of each page opens the theme's search, whose
-  // own button is hidden in the header (Ctrl+K opens it too)
+  // The search boxes open the theme's search, whose own button is hidden in
+  // the header (Ctrl+K opens it too). On wide screens the box is at the top
+  // of the sidebar (overrides/partials/nav.html); narrower, where the sidebar
+  // is the menu, one at the top of the page takes its place (geoquery.css
+  // shows one or the other). Instant navigation swaps both, so they're wired
+  // up on every page.
   const searchTemplate = document.getElementById("gq-page-search");
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
   function addSearch() {
     const content = document.querySelector(".md-content__inner");
-    if (!searchTemplate || !content || content.querySelector(".gq-page-search")) return;
-    const box = searchTemplate.content.firstElementChild.cloneNode(true);
-    if (mac) box.querySelector(".gq-page-search__key").textContent = "⌘ K";
-    box.addEventListener("click", () => document.querySelector(".md-search__button").click());
-    content.prepend(box);
+    if (searchTemplate && content && !content.querySelector(".gq-page-search")) {
+      content.prepend(searchTemplate.content.firstElementChild.cloneNode(true));
+    }
+    for (const box of document.querySelectorAll(".gq-page-search:not([data-gq-wired])")) {
+      box.dataset.gqWired = "";
+      if (mac) box.querySelector(".gq-page-search__key").textContent = "⌘ K";
+      box.addEventListener("click", () => document.querySelector(".md-search__button").click());
+    }
   }
 
   // Instant navigation takes over clicks on any link listed in /sitemap.xml,

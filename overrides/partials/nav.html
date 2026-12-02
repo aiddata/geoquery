@@ -1,11 +1,19 @@
 {#-
   Override of the theme's partials/nav.html (zensical/ui src/partials/nav.html):
-  the stock template without the logo in the menu's title, and with the
-  "Open GeoQuery" link at the top of the menu (GEO-170). On tablets and phones
-  the menu is the only place it is: the one above each page's table of
-  contents (overrides/partials/toc.html) is hidden there. On wide screens this
-  menu is the sidebar, beside that link, so geoquery.css hides this one.
-  Keep the rest in step with the theme's copy when upgrading zensical.
+  the stock template, changed in three ways.
+
+  - The search box is at the top of the sidebar on wide screens (narrower,
+    it's at the top of the page instead: docs/assets/javascripts/header.js).
+  - Below the width where the sidebar shows, this is the menu panel, and it
+    matches the app's (GEO-185; frontend/src/lib/components/layout/
+    Header.svelte): from the right, headed "Menu" with a close button, and
+    the same items, Home (the app), About, Docs and Updates. The section
+    you're in opens to its pages. geoquery.css, "Menu panel", styles it.
+  - The repository link is at the bottom, after the pages.
+
+  Home is hidden on wide screens, where the sidebar shows only the section
+  you're in. Keep the rest in step with the theme's copy when upgrading
+  zensical.
 -#}
 {% import "partials/nav-item.html" as item with context %}
 {% set class = "md-nav md-nav--primary" %}
@@ -16,24 +24,33 @@
   {% set class = class ~ " md-nav--integrated" %}
 {% endif %}
 <nav class="{{ class }}" aria-label="{{ lang.t('nav') }}" data-md-level="0">
-  <label class="md-nav__title" for="__drawer">
-    {{ config.site_name }}
+  <label class="md-nav__title gq-menu__title" for="__drawer">
+    <span>Menu</span>
+    <span class="gq-menu__close" title="Close">
+      {% include ".icons/lucide/x.svg" %}
+    </span>
   </label>
-  {% if config.extra.app_url %}
-    <a class="gq-app-link gq-app-link--menu" href="{{ config.extra.app_url | e }}">
-      <span class="gq-app-link__label">Open GeoQuery</span>
-      <span class="gq-app-link__hint">Get data now</span>
-    </a>
-  {% endif %}
-  {% if config.repo_url %}
-    <div class="md-nav__source">
-      {% include "partials/source.html" %}
-    </div>
-  {% endif %}
+  <button type="button" class="gq-page-search gq-page-search--nav">
+    {% include ".icons/lucide/search.svg" %}
+    <span class="gq-page-search__text">Search the docs</span>
+    <kbd class="gq-page-search__key">Ctrl K</kbd>
+  </button>
   <ul class="md-nav__list" data-md-scrollfix>
+    {% if config.extra.app_url %}
+      <li class="md-nav__item gq-menu__home">
+        <a href="{{ config.extra.app_url | e }}" class="md-nav__link">
+          <span class="md-ellipsis">Home</span>
+        </a>
+      </li>
+    {% endif %}
     {% for nav_item in nav.items %}
       {% set path = "__nav_" ~ loop.index %}
       {{ item.render(nav_item, path, 1) }}
     {% endfor %}
   </ul>
+  {% if config.repo_url %}
+    <div class="md-nav__source">
+      {% include "partials/source.html" %}
+    </div>
+  {% endif %}
 </nav>

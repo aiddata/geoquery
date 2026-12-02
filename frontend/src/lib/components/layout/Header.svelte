@@ -2,7 +2,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import UserMenu from '#lib/components/layout/UserMenu.svelte';
 	import { page } from '$app/state';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
+	import * as Sheet from '#lib/components/ui/sheet/index.js';
 	import { ChevronUp, Menu as MenuIcon } from '@lucide/svelte';
 	import aiddataLogo from '#lib/assets/aiddata_logo.svg';
 	import aiddataLogoWhite from '#lib/assets/aiddata_logo_white.png';
@@ -38,6 +38,8 @@
 	// Published as --header-height, so the step pages can fill the rest of the
 	// screen whatever the header's height
 	let headerHeight = $state(0);
+	// The menu panel on narrower screens
+	let menuOpen = $state(false);
 	$effect(() => {
 		if (headerHeight) document.documentElement.style.setProperty('--header-height', `${headerHeight}px`);
 	});
@@ -111,31 +113,50 @@
 
 			<UserMenu />
 
-			<!-- Narrower screens: the same links in a menu -->
-			<DropdownMenu.Root>
-				<DropdownMenu.Trigger>
-					{#snippet child({ props })}
-						<Button {...props} variant="ghost" size="icon" class="xl:hidden" aria-label="Menu">
-							<MenuIcon />
-						</Button>
-					{/snippet}
-				</DropdownMenu.Trigger>
-				<DropdownMenu.Content align="end" class="w-64">
-					{#each navLinks as link}
-						{#if link.href}
-							<DropdownMenu.Item>
-								{#snippet child({ props })}
-									<a {...props} href={link.href} target={link.external ? '_blank' : undefined} rel={link.external ? 'noopener noreferrer' : undefined} aria-current={current(link)} data-sveltekit-reload={link.docs ? '' : undefined}>
-										{link.label}{#if link.external}{@render externalMark()}{/if}
-									</a>
-								{/snippet}
-							</DropdownMenu.Item>
-						{:else}
-							<DropdownMenu.Item onclick={link.onclick}>{link.label}</DropdownMenu.Item>
-						{/if}
-					{/each}
-				</DropdownMenu.Content>
-			</DropdownMenu.Root>
+			<!-- Narrower screens: the same links in a panel from the right, the
+			     same panel as the docs' menu (overrides/partials/nav.html, styled
+			     in docs/assets/stylesheets/geoquery.css, "Menu panel") -->
+			<Button variant="ghost" size="icon" class="xl:hidden" aria-label="Menu" onclick={() => (menuOpen = true)}>
+				<MenuIcon />
+			</Button>
+			<Sheet.Root bind:open={menuOpen}>
+				<Sheet.Content side="right" class="w-72 max-w-[85vw] gap-0 border-l p-0">
+					<div class="flex h-14 shrink-0 items-center border-b px-4">
+						<Sheet.Title class="font-heading text-field font-bold text-foreground">Menu</Sheet.Title>
+					</div>
+					<Sheet.Description class="sr-only">GeoQuery's main pages</Sheet.Description>
+					<nav aria-label="Main menu" class="overflow-y-auto py-2">
+						<ul>
+							{#each navLinks as link}
+								<li>
+									{#if link.href}
+										<a
+											href={link.href}
+											target={link.external ? '_blank' : undefined}
+											rel={link.external ? 'noopener noreferrer' : undefined}
+											aria-current={current(link)}
+											data-sveltekit-reload={link.docs ? '' : undefined}
+											onclick={() => (menuOpen = false)}
+											class="flex h-11 items-center px-4 font-ui text-sm font-bold text-foreground hover:bg-muted aria-[current=page]:underline aria-[current=page]:decoration-gold aria-[current=page]:decoration-2 aria-[current=page]:underline-offset-[6px]"
+										>
+											{link.label}{#if link.external}{@render externalMark()}{/if}
+										</a>
+									{:else}
+										<button
+											type="button"
+											onclick={() => {
+												menuOpen = false;
+												link.onclick?.();
+											}}
+											class="flex h-11 w-full items-center px-4 font-ui text-sm font-bold text-foreground hover:bg-muted"
+										>{link.label}</button>
+									{/if}
+								</li>
+							{/each}
+						</ul>
+					</nav>
+				</Sheet.Content>
+			</Sheet.Root>
 		</div>
 	</div>
 </header>

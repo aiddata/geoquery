@@ -472,8 +472,10 @@ html {
   background: var(--card);
 }
 
-/* Search: the theme's button is hidden (its dialog and Ctrl+K stay); the
-   box at the top of each page opens it (assets/javascripts/header.js) */
+/* Search: the theme's button is hidden (its dialog and Ctrl+K stay); a box
+   opens it (assets/javascripts/header.js). On wide screens it's at the top
+   of the sidebar (overrides/partials/nav.html); narrower, where the sidebar
+   is the menu, it's at the top of the page. */
 .gq-header .md-search {
   display: none;
 }
@@ -506,9 +508,36 @@ html {
   fill: none;
   stroke: currentColor;
 }
+.gq-page-search__text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gq-page-search .gq-page-search__key {
+  white-space: nowrap;
+}
+/* In the sidebar, the theme's nav styles (bold, centered) would reach it */
+.gq-page-search--nav {
+  display: none;
+  font-weight: 400;
+  line-height: normal;
+}
+@media screen and (min-width: 76.25em) {
+  .gq-page-search--nav {
+    display: flex;
+    width: auto;
+    margin: 0 .6rem .8rem;
+  }
+  .md-content .gq-page-search {
+    display: none;
+  }
+}
 /* Scoped to the box, so the theme's kbd styles (and the blog's, which hide
    them) don't reach it */
-.md-content .gq-page-search .gq-page-search__key {
+.gq-page-search .gq-page-search__key {
   display: inline-block;
   margin-left: auto;
   font-weight: 400;
@@ -524,7 +553,7 @@ html {
 }
 /* No keyboard on touch screens, so no shortcut */
 @media (hover: none) and (pointer: coarse) {
-  .md-content .gq-page-search .gq-page-search__key {
+  .gq-page-search .gq-page-search__key {
     display: none;
   }
 }
@@ -940,15 +969,6 @@ html .md-footer-meta.md-typeset a:not(:focus, :hover),
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
-.gq-app-link--menu {
-  margin: .6rem .6rem .4rem;
-}
-/* Wide screens: the menu is the sidebar, beside the table of contents' link */
-@media screen and (min-width: 76.25em) {
-  .gq-app-link--menu {
-    display: none;
-  }
-}
 .gq-app-link__label {
   font-family: "Noto Sans", sans-serif;
   font-weight: 700;
@@ -993,4 +1013,130 @@ html .md-footer-meta.md-typeset a:not(:focus, :hover),
   color: var(--muted-foreground);
   font-size: .7rem;
   font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------------------------
+   Menu panel (GEO-185): below the width where the sidebar shows, the drawer
+   is the app's menu panel (frontend/src/lib/components/layout/Header.svelte):
+   288px from the right, on the card colour, headed "Menu" with a close
+   button, with Home, About, Docs and Updates in the app's link style and the
+   page dimmed behind it. overrides/partials/nav.html has the markup.
+   ------------------------------------------------------------------------ */
+.gq-menu__title,
+.gq-menu__home {
+  display: none;
+}
+@media screen and (max-width: 76.234375em) {
+  [dir] .md-sidebar--primary {
+    top: 0;
+    left: auto;
+    right: -14.4rem;
+    width: 14.4rem;
+    max-width: 85vw;
+    height: 100%;
+    background-color: var(--card);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-radius: 0;
+    border-left: 1px solid var(--border);
+  }
+  [dir] [data-md-toggle=drawer]:checked ~ .md-container .md-sidebar--primary {
+    transform: translateX(-14.4rem);
+    box-shadow: var(--card-shadow);
+  }
+  .md-overlay {
+    background-color: rgb(0 35 27 / .6);   /* the app's bg-forest/60 */
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .md-nav--primary .md-nav__title.gq-menu__title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 2.8rem;                        /* 56px */
+    padding: 0 .6rem 0 .8rem;
+    font-family: var(--font-heading);
+    font-size: .75rem;                     /* 15px */
+    font-weight: 700;
+    color: var(--foreground);
+    background: var(--card);
+    border-bottom: 1px solid var(--border);
+    box-shadow: none;
+  }
+  .gq-menu__close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.6rem;
+    height: 1.6rem;
+    border-radius: var(--radius);
+    color: var(--muted-foreground);
+  }
+  .gq-menu__close:hover {
+    color: var(--foreground);
+    background: var(--muted);
+  }
+  .gq-menu__close svg {
+    width: .8rem;
+    height: .8rem;
+    fill: none;
+    stroke: currentColor;
+  }
+  .md-nav--primary > .md-nav__list {
+    padding: .4rem 0;
+  }
+  .gq-menu__home {
+    display: block;
+  }
+  /* The four items: the app's links, 44px rows */
+  .md-nav--primary > .md-nav__list > .md-nav__item > .md-nav__link,
+  .md-nav--primary > .md-nav__list > .md-nav__item > .md-nav__container > a.md-nav__link {
+    display: flex;
+    align-items: center;
+    min-height: 2.2rem;
+    margin: 0;
+    padding: 0 .8rem;
+    font-family: var(--font-ui);
+    font-size: .7rem;                      /* 14px */
+    font-weight: 700;
+    color: var(--foreground);
+  }
+  .md-nav--primary > .md-nav__list > .md-nav__item > .md-nav__container {
+    margin: 0;
+    padding: 0;
+    background: none;
+  }
+  .md-nav--primary > .md-nav__list > .md-nav__item > .md-nav__link:hover,
+  .md-nav--primary > .md-nav__list > .md-nav__item > .md-nav__container:hover {
+    background: var(--muted);
+  }
+  /* The section you're in: the header's gold underline, not the theme's box */
+  [dir] .md-nav--primary > .md-nav__list > .md-nav__item--active > .md-nav__container,
+  [dir] .md-nav--primary > .md-nav__list > .md-nav__item--active > .md-nav__container > .md-nav__link {
+    background: none;
+  }
+  [dir] .md-nav--primary > .md-nav__list > .md-nav__item--active > .md-nav__container > a.md-nav__link .md-ellipsis,
+  [dir] .md-nav--primary > .md-nav__list > .md-nav__item--active > .md-nav__link .md-ellipsis {
+    text-decoration: underline;
+    text-decoration-color: var(--gold);
+    text-decoration-thickness: 2px;
+    text-underline-offset: 6px;
+    overflow: visible;                     /* or the underline is clipped */
+  }
+  /* Its pages, under it: the body face, regular (the UI face is loaded in
+     bold only) */
+  [dir] .md-nav--primary .md-nav[data-md-level] .md-nav__link,
+  [dir] .md-nav--primary .md-nav[data-md-level] .md-nav__link .md-ellipsis {
+    font-family: var(--md-text-font-family);
+    font-size: .7rem;
+    font-weight: 400;
+    color: var(--foreground);
+  }
+  /* The repository link, last */
+  .md-nav--primary .md-nav__source {
+    margin: .4rem .6rem .8rem;
+    padding-top: .6rem;
+    border-top: 1px solid var(--border);
+    background: none;
+  }
 }
