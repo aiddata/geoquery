@@ -25,14 +25,14 @@ description: "How GeoQuery's SvelteKit frontend is organised: routes, the stores
 | `/requests/[[token]]` | Past Requests (signed out, with an emailed token) or My Requests (signed in) |
 | `/legacy/[id]` | A request from the previous GeoQuery |
 | `/s/[id]` | Opens a share link, after a confirmation if a request is in progress |
-| `/stats` | System Status |
+| `/stats` | Usage and Status |
 | `/account`, `/account/…` | Account, email addresses, GitHub sign-in callbacks |
 | `/viz/…` | The map and visualize views (beta) |
 | `/health/ready`, `/maintenance` | The readiness probe, and the maintenance page ([Site notices and maintenance](#site-notices-and-maintenance)) |
 
 Keep new routes off `/requests/<id>/…`: the production proxy sends every path two or more segments under `/requests/` to the backend, which serves request downloads from there, so a page there works from an in-app link but 404s on a full page load, including one opened in a new tab ([Helm chart](deploying/kubernetes/helm-chart.md)).
 
-Account, Past Requests, a request, a legacy request and System Status have a **Back** button (`BackButton`), which returns to the page they were opened from, or to a fallback (the map, or Past Requests for one request) when they were opened directly. `lib/backNav.ts` records where from in the root layout's `afterNavigate`; arriving through a Back button records nothing, so a chain of these pages unwinds in order.
+Account, Past Requests, a request, a legacy request and Usage and Status have a **Back** button (`BackButton`), which returns to the page they were opened from, or to a fallback (the map, or Past Requests for one request) when they were opened directly. `lib/backNav.ts` records where from in the root layout's `afterNavigate`; arriving through a Back button records nothing, so a chain of these pages unwinds in order.
 
 `RequestPanel` (`lib/components/layout/`) is the left-hand panel shared by the three steps, with the step headings, the request summary and a footer with **Copy share link** and, after a request is loaded from a link or template, the notice saying so. On the first two steps the summary (features and boundary sets, columns and dataset selections) sits under **Review & Submit**; on Review it's under each step's own header. The open step is raised on the card colour and the others sit on `--band` with smaller headings; each step's badge shows its state: open, done (it has boundaries, or a dataset in the request), reachable, or not yet reachable.
 

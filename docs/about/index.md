@@ -27,6 +27,10 @@ GeoQuery has been cited in about 190 published works across economics, political
 
 If you use GeoQuery in your work, see [Citing GeoQuery](../docs/citing.md).
 
+## A public good
+
+GeoQuery is free to use, and runs on William & Mary's own computers rather than a commercial cloud, so it doesn't depend on a cloud bill or a company's goodwill. [Supporting GeoQuery](support.md) explains why that matters and how to help; [Where GeoQuery runs](where-it-runs.md) covers the university hardware and open-source software behind it.
+
 ## Working with us
 
 GeoQuery's code is open source on [GitHub](https://github.com/aiddata/geoquery). To add data or build on GeoQuery with us, see [Partner with us](../docs/get-involved/partner-with-us.md).

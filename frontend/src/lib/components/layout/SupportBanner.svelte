@@ -31,13 +31,14 @@
 
 			<div class="flex items-start gap-2 pr-6">
 				<Heart class="mt-0.5 size-4 shrink-0 text-foreground" aria-hidden="true" />
-				<p class="text-sm font-bold">GeoQuery is a free service.</p>
+				<p class="text-sm font-bold">Free to use, run by a public university.</p>
 			</div>
 			<p class="mt-1 text-sm text-muted-foreground">
-				Are you a funder or donor? Help us help others.
+				GeoQuery runs on William &amp; Mary's own computers, with no cloud bill or sponsor it depends on.
 			</p>
-			<Button size="sm" class="mt-3" href="mailto:awooley@aiddata.org?subject=Supporting GeoQuery">
-				Contact our partnerships team
+			<!-- A docs page: loaded, not routed (see Header.svelte) -->
+			<Button size="sm" class="mt-3" href="/about/support/" data-sveltekit-reload>
+				How GeoQuery is supported
 			</Button>
 		</div>
 	</aside>

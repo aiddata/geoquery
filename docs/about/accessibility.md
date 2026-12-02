@@ -20,7 +20,7 @@ What works well:
 
 - The site can be navigated with a keyboard, with a visible focus outline.
 - Text contrast meets AA in both the light and dark themes, and a high-contrast mode is supported.
-- Charts on the System Status page come with a data table.
+- Charts on the Usage and Status page come with a data table.
 - This documentation site has no known automated-test failures.
 
 ## Known limitations

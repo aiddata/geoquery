@@ -55,7 +55,7 @@
 	</DropdownMenu.Sub>
 	<DropdownMenu.Item onclick={() => goto('/stats')}>
 		<BarChart2 />
-		System Status
+		Usage and Status
 	</DropdownMenu.Item>
 {/snippet}
 

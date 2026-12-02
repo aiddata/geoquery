@@ -52,7 +52,7 @@ for collection in catalog.get_collections():
 
 ## Stats
 
-The figures on the [System Status](system-status.md) page, for showing on your own site. Pages on any website can read them directly from the browser.
+The figures on the [Usage and Status](system-status.md) page, for showing on your own site. Pages on any website can read them directly from the browser.
 
 | Endpoint | What it gives | Refreshed |
 |----------|---------------|-----------|

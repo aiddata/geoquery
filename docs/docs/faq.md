@@ -44,7 +44,7 @@ A zip file with your results as a CSV for Excel, Stata, SPSS, R and similar tool
 Each row is one feature, and each column is one value you asked for, such as a dataset's mean for a given year. An empty cell means the dataset has no data for that area. See [Using your results](using-geoquery/results.md) for the details, and for how to join the results to the boundaries in GIS software.
 
 ### How long will it take to receive my data?
-Many requests complete almost instantly, because GeoQuery keeps data it has already processed. Requests that need new processing, particularly large areas or many features, may take up to several hours. The [System Status](using-geoquery/system-status.md) page shows how busy GeoQuery is right now.
+Many requests complete almost instantly, because GeoQuery keeps data it has already processed. Requests that need new processing, particularly large areas or many features, may take up to several hours. The [Usage and Status](using-geoquery/system-status.md) page shows how busy GeoQuery is right now.
 
 ### What do the request statuses mean?
 See [Checking on a request](using-geoquery/accounts.md#checking-on-a-request).
@@ -97,4 +97,4 @@ We aim to meet WCAG 2.2 AA, and are working through some known gaps. See the [ac
 See the [Privacy Policy](../about/privacy.md) and [Terms of Use](../about/terms.md).
 
 ### How can I support GeoQuery?
-GeoQuery is a free service, but continued development and hosting depends on funding. If you are a funder or donor interested in helping us help others, please reach out to our partnerships team at [awooley@aiddata.org](mailto:awooley@aiddata.org).
+GeoQuery is free to use. It runs on William & Mary's own computers, so its running costs are already covered, and funding goes to new data, new features and support. [Supporting GeoQuery](../about/support.md) explains more. If you are a funder or donor interested in helping, please reach out to our partnerships team at [awooley@aiddata.org](mailto:awooley@aiddata.org).

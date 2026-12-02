@@ -156,7 +156,7 @@
 	);
 </script>
 
-<Seo title="Statistics" description="Usage statistics for AidData GeoQuery: requests and results extracted, turnaround times, and the datasets and boundaries most often requested." />
+<Seo title="Usage and Status" description="How AidData GeoQuery is used and how it's running: requests and results extracted, turnaround times, the datasets and boundaries most often requested, and whether requests are processing normally." />
 
 {#snippet statusBar(segments: Segment[], total: number, label: string)}
 	<div
@@ -258,7 +258,7 @@
 
 	<div class="mb-6 flex flex-wrap items-start justify-between gap-4">
 		<div>
-			<h1 class="text-h2">Statistics</h1>
+			<h1 class="text-h2">Usage and Status</h1>
 			<p class="mt-1 text-sm text-muted-foreground">How GeoQuery is being used</p>
 		</div>
 		<div class="flex items-center gap-3">

@@ -103,7 +103,7 @@
         <BackButton />
         <Button variant="ghost" size="sm" href="/stats" class="font-body text-muted-foreground">
             <BarChart2 />
-            System status
+            Usage and status
         </Button>
     </div>
 

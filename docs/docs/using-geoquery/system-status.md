@@ -1,10 +1,10 @@
 ---
-description: "GeoQuery's System Status page: whether requests are processing normally or backed up, processing history, and usage statistics."
+description: "GeoQuery's Usage and Status page: how GeoQuery is used, whether requests are processing normally or backed up, and processing history."
 ---
 
-# System status
+# Usage and status
 
-The [System Status page](https://geoquery.aiddata.wm.edu/stats) shows how GeoQuery is doing right now: whether requests are being processed normally or there's a backlog, how many are waiting, and how long they're taking.
+The [Usage and Status page](https://geoquery.aiddata.wm.edu/stats) shows how GeoQuery is doing right now: whether requests are being processed normally or there's a backlog, how many are waiting, and how long they're taking.
 
 It also shows GeoQuery's processing history and usage over time, and the most requested datasets and boundaries. These figures are aggregate counts and never identify anyone.
 

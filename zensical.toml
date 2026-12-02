@@ -68,6 +68,8 @@ nav = [
       { "Map Disclaimer" = "about/data/map-disclaimer.md" },
     ]},
     { "Research and Use Cases" = "about/research.md" },
+    { "Supporting GeoQuery" = "about/support.md" },
+    { "Where GeoQuery Runs" = "about/where-it-runs.md" },
     { "Privacy Policy" = "about/privacy.md" },
     { "Terms of Use" = "about/terms.md" },
     { "Accessibility" = "about/accessibility.md" },
@@ -80,7 +82,7 @@ nav = [
       { "Multiple Boundary Sets" = "docs/using-geoquery/multiple-boundaries.md" },
       { "Using Your Results" = "docs/using-geoquery/results.md" },
       { "Accounts and History" = "docs/using-geoquery/accounts.md" },
-      { "System Status" = "docs/using-geoquery/system-status.md" },
+      { "Usage and Status" = "docs/using-geoquery/system-status.md" },
       { "API Access" = "docs/using-geoquery/api.md" },
       { "Tutorials" = [
         { "Overview" = "docs/using-geoquery/tutorials/index.md" },

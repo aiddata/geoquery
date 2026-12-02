@@ -37,7 +37,7 @@ Each request has its own page showing its status, which datasets and boundaries 
 | **completed** | Ready to download. We've emailed you the link. |
 | **error** | Something went wrong. Email [geo@aiddata.wm.edu](mailto:geo@aiddata.wm.edu) with the request's ID (the last part of its page address) and we'll look into it. |
 
-If a request is taking longer than you expected, [System status](system-status.md) shows how busy GeoQuery is right now.
+If a request is taking longer than you expected, [Usage and status](system-status.md) shows how busy GeoQuery is right now.
 
 ## Sharing and reusing a request
 
