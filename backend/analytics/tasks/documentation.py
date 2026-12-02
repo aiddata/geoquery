@@ -3,6 +3,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
+from analytics.periods import summarize_periods
 from datasets.models import Dataset
 from datasets.docs.text import absolute_url as _absolute_url
 from django.conf import (
@@ -64,6 +65,19 @@ class DocBuilder:
 
     def _kv(self, label: str, value: str) -> str:
         return f"<tr><th>{self._esc(label)}</th><td>{value}</td></tr>"
+
+    def _periods_html(self, labels: list) -> str:
+        """The time periods as ranges, with every period listed underneath;
+        or simply listed, when they aren't years or year-months."""
+        listed = self._esc(", ".join(str(l) for l in labels))
+        summary = summarize_periods(labels)
+        if summary is None:
+            return listed
+        return (
+            f"{self._esc(summary)}"
+            f'<details class="periods"><summary>All {len(labels)} time periods</summary>'
+            f"<p>{listed}</p></details>"
+        )
 
     def _table(self, rows: list[str]) -> str:
         return f'<table class="kv">{"".join(rows)}</table>'
@@ -177,12 +191,7 @@ class DocBuilder:
 
             resource_labels = ds.get("resource_labels") or ds.get("resources") or []
             if resource_labels:
-                rows.append(
-                    self._kv(
-                        "Time periods",
-                        self._esc(", ".join(str(l) for l in resource_labels)),
-                    )
-                )
+                rows.append(self._kv("Time periods", self._periods_html(resource_labels)))
 
             # pull additional metadata from the database
             try:
@@ -389,6 +398,9 @@ class DocBuilder:
     vertical-align: top;
   }}
   table.kv td {{ padding: .4rem .7rem; border: 1px solid #d1d5db; vertical-align: top; }}
+  details.periods {{ margin-top: .3rem; color: #4b5563; }}
+  details.periods summary {{ cursor: pointer; font-size: .85rem; }}
+  details.periods p {{ margin: .3rem 0 0; font-size: .85rem; }}
   .dataset-card {{
     border: 1px solid #d1d5db;
     border-radius: 6px;

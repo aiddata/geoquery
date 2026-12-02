@@ -102,6 +102,26 @@ class DocBuilderAttributionTests(TestCase):
         self.assertNotIn("a@example.com", str(details))
         self.assertEqual(details["custom_name"], "My export")
 
+    def test_time_periods_are_summarized_with_the_full_list_kept(self):
+        labels = [f"{y}{m:02d}" for y in (2020, 2021) for m in range(1, 13)]
+        self.request.data["datasets"][0]["resource_labels"] = labels
+        self.request.save()
+
+        html = self.render()
+
+        self.assertIn("January 2020 – December 2021 (24 months)", html)
+        self.assertIn("All 24 time periods", html)
+        self.assertIn("202001, 202002", html)
+
+    def test_unrecognized_time_periods_are_listed_as_before(self):
+        self.request.data["datasets"][0]["resource_labels"] = ["Q1", "Q2"]
+        self.request.save()
+
+        html = self.render()
+
+        self.assertIn("<td>Q1, Q2</td>", html)
+        self.assertNotIn("time periods</summary>", html)
+
     def test_dataset_card_carries_a_license_row(self):
         html = self.render()
 
