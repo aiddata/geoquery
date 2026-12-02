@@ -25,8 +25,12 @@ def claim_requests_for_email(user, email: str) -> int:
     """
     from analytics.models import LegacyRequest, Request
 
+    from .deletion import is_placeholder_email
+
     email = (email or "").strip()
-    if not email:
+    # A deleted account's requests carry a placeholder address; nobody can
+    # claim them by proving one (the adapters refuse to add one anyway).
+    if not email or is_placeholder_email(email):
         return 0
 
     claimed = Request.objects.filter(

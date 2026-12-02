@@ -51,4 +51,10 @@ Requests made on earlier versions of GeoQuery are kept, and appear in your reque
 
 ## Privacy
 
+To delete your account, choose **Delete account** on your Account page and type your email address to confirm.
+
+If you submitted requests without an account and want your email address removed from them, first [sign in](#signing-in) and connect that address, so we know it's yours. Your requests then appear under **My Requests**, and deleting your account removes your email address from them.
+
+Deleting your account removes your email address from requests made on GeoQuery 2.0. Requests made on earlier versions of GeoQuery keep the email address they were submitted with.
+
 See the [Privacy Policy](../../about/privacy.md) for what we store about your account and requests, and what deleting your account removes.

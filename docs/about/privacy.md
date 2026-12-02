@@ -15,7 +15,7 @@ description: "What information AidData's GeoQuery collects, how it's used and sh
     - We collect your email address and your requests, your GitHub account details if you sign in, and usage analytics that help us improve the site.
     - We use it only to run and improve GeoQuery. We don't sell it, and we don't use it for advertising or anything unrelated to GeoQuery.
     - We share it only with the services GeoQuery runs on, such as GitHub and Google.
-    - You'll be able to delete your account from your Account page (coming soon), which removes your email address from GeoQuery.
+    - You can delete your account from your Account page, which removes your email address from your GeoQuery 2.0 requests.
 
 GeoQuery is a free service run by AidData, a research lab at William & Mary. This policy explains what information GeoQuery collects when you use the GeoQuery application and this documentation site, and what we do with it.
 
@@ -70,7 +70,8 @@ We keep your requests and their results for as long as GeoQuery operates, so tha
 
 ## Your choices
 
-- **Deleting your account** (coming soon). You'll be able to delete your account from your Account page. This removes your account and your email address from GeoQuery. Your requests are kept, without your email address, so that results can still be reused and counted in aggregate statistics.
+- **Deleting your account.** You can delete your account from your Account page. This removes your account, and removes your email address from your requests made on GeoQuery 2.0. Those requests are kept, without your email address, so that results can still be reused and counted in aggregate statistics. Requests made on earlier versions of GeoQuery are kept as they were, including the email address they were submitted with, but are no longer linked to an account.
+- **Requests made without an account.** To remove your email address from requests you submitted without an account, sign in, connect that address to your account so we know it's yours, and then delete your account.
 - **GitHub access.** You can revoke GeoQuery's access to your GitHub account at any time in your GitHub settings, under Applications.
 - **Analytics.** You can block analytics cookies in your browser.
 

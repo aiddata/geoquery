@@ -31,3 +31,21 @@ class User(AbstractUser):
 
     def __str__(self):
         return self.email or self.username
+
+
+class DeletedAccount(models.Model):
+    """A deleted account, recorded without anything that identifies it.
+
+    Its id numbers the placeholder that replaces the account's email on its
+    requests (``DELETEDUSER<id>@domain``, see ``accounts.deletion``), so the
+    number is unique to one person and never reused.
+    """
+
+    deleted_at = models.DateTimeField(auto_now_add=True)
+    requests_anonymized = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = "deleted_accounts"
+
+    def __str__(self):
+        return f"Deleted account {self.pk} ({self.deleted_at:%Y-%m-%d})"
