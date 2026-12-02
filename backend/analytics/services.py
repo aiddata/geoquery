@@ -374,6 +374,25 @@ def _new_task_fields(resolved: ResolvedDataset, fm: FeatMap, task_set: TaskSet) 
     }
 
 
+def _existing_tasks(resolved: ResolvedDataset) -> QuerySet[ExtractTask]:
+    """The tasks that already exist in a resolved dataset's requested space.
+
+    One query for this dataset x the requested (fm, resource, po) space.
+    resource_ids__overlap narrows to rows that share at least one element
+    with the requested resources; callers key the rows on
+    (fm_id, tuple(resource_ids), po_id) to enforce an exact match.
+    """
+    qs = ExtractTask.objects.filter(
+        dataset_id=resolved.dataset.id,
+        fm_id__in=[fm.id for fm in resolved.fms],
+        po_id__in=[po.id for po in resolved.pos],
+        resource_ids__overlap=[r.id for r in resolved.resources],
+    )
+    if resolved.task_kwargs is None:
+        return qs.filter(kwargs__isnull=True)
+    return qs.filter(kwargs=resolved.task_kwargs)
+
+
 def _build_tasks(plan: RequestPlan) -> tuple[dict[int, int], list[dict]]:
     """Materialize a plan's ExtractTasks.
 
@@ -404,25 +423,7 @@ def _build_tasks(plan: RequestPlan) -> tuple[dict[int, int], list[dict]]:
     valid_datasets: list[dict] = []
 
     for resolved in plan.resolved:
-        task_kwargs = resolved.task_kwargs
-        fm_ids = [fm.id for fm in resolved.fms]
-        po_ids = [po.id for po in resolved.pos]
-        all_resource_ids = [r.id for r in resolved.resources]
-
-        # One query to fetch all pre-existing tasks for this dataset × the
-        # requested (fm, resource, po) space. resource_ids__overlap narrows to
-        # rows that share at least one element with the requested resources;
-        # the dict key (fm_id, tuple(resource_ids), po_id) enforces exact match.
-        qs = ExtractTask.objects.filter(
-            dataset_id=resolved.dataset.id,
-            fm_id__in=fm_ids,
-            po_id__in=po_ids,
-            resource_ids__overlap=all_resource_ids,
-        )
-        if task_kwargs is None:
-            qs = qs.filter(kwargs__isnull=True)
-        else:
-            qs = qs.filter(kwargs=task_kwargs)
+        qs = _existing_tasks(resolved)
 
         existing: dict[tuple, int] = {}
         to_bump: list[int] = []
@@ -545,6 +546,58 @@ def _build_tasks(plan: RequestPlan) -> tuple[dict[int, int], list[dict]]:
         )
 
     return all_task_ids, valid_datasets
+
+
+def queue_plan_tasks(plan: RequestPlan) -> int:
+    """Create a plan's missing tasks at request priority, with no Request.
+
+    For the visualize step, which maps a selection before (or instead of)
+    submitting it: the same tasks a submission would build, created or
+    raised to request priority the same way, so a later submission reuses
+    them. Idle extract workers claim them like any other pending task.
+    Raises MaterializationDeferred while an input is being reset, as
+    materialize_request does. Returns how many tasks the plan covers.
+    """
+    with transaction.atomic():
+        _guard_materialization(plan)
+        task_ids, _ = _build_tasks(plan)
+    return len(task_ids)
+
+
+@dataclass(frozen=True)
+class PlanProgress:
+    """How much of a plan's work is done, counted in tasks."""
+
+    total: int
+    done: int
+    failed: int
+
+    @property
+    def pending(self) -> int:
+        """Tasks still to compute, including ones not created yet."""
+        return self.total - self.done - self.failed
+
+
+def plan_progress(plan: RequestPlan) -> PlanProgress:
+    """Count a plan's tasks by outcome, one query per dataset.
+
+    A task the plan needs but that doesn't exist yet counts as pending.
+    """
+    total = done = failed = 0
+    for resolved in plan.resolved:
+        status_of = {
+            (t.fm_id, tuple(t.resource_ids), t.po_id): t.status
+            for t in _existing_tasks(resolved).only("id", "fm_id", "resource_ids", "po_id", "status")
+        }
+        for fm in resolved.fms:
+            for task_set in resolved.task_sets:
+                total += 1
+                status = status_of.get((fm.id, task_set.resource_ids, task_set.po.id))
+                if status == 1:
+                    done += 1
+                elif status == -1:
+                    failed += 1
+    return PlanProgress(total=total, done=done, failed=failed)
 
 
 def requested_resource_ids(request: Request) -> set[int] | None:

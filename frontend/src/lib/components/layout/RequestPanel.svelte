@@ -14,8 +14,9 @@
 	import RecipeNotice from '#lib/components/layout/RecipeNotice.svelte';
 	import { recipeNotice } from '#lib/loadRecipe.js';
 	import { currentRecipe } from '#lib/recipe.js';
+	import { canVisualize, visualizeStepOffered } from '#lib/stores/visualize.js';
 
-	// The request's three steps as one docked column, the same on every step
+	// The request's steps as one docked column, the same on every step
 	// page: the current step's section is expanded (its page passes the body),
 	// the others are one-line headers that navigate to their step once it can
 	// be reached.
@@ -181,7 +182,21 @@
 			summary: [],
 			lines: summaryUnderReview ? [boundarySummary, datasetSummary] : undefined,
 			blocked: 'Add a dataset first'
-		}
+		},
+		// Beta: the selection's data on the map, before (or instead of)
+		// submitting. Reachable once there's something to show, like Review.
+		...($visualizeStepOffered
+			? [
+					{
+						id: 'visualize' as const,
+						number: 4,
+						title: 'Map & Visualize',
+						href: $canVisualize ? '/visualize' : null,
+						summary: [],
+						blocked: $customBoundary.active ? "A custom upload can't be mapped until it's submitted" : 'Add a dataset first'
+					}
+				]
+			: [])
 	]);
 
 	// Each step's state, shown by its badge (GEO-147): the open one; done, once
@@ -192,7 +207,7 @@
 	const hasBoundaries = $derived(
 		($customBoundary.saved && $customBoundary.active) || ($selection?.resolvedFeatureIds.length ?? 0) > 0
 	);
-	const done = $derived<Record<Step, boolean>>({ map: hasBoundaries, search: $cartCount > 0, review: false });
+	const done = $derived<Record<Step, boolean>>({ map: hasBoundaries, search: $cartCount > 0, review: false, visualize: false });
 	const stateOf = (s: Section): StepState =>
 		s.id === active ? 'active' : !s.href ? 'blocked' : done[s.id] ? 'done' : 'reachable';
 	// Read before the title, as the badge is hidden from screen readers
@@ -289,7 +304,7 @@
 					{@render summaryLines(s)}
 					</span>
 				</span>
-				{#if s.id === 'review'}
+				{#if s.id === 'review' || s.id === 'visualize'}
 					<!-- Moving on is the step page's own button (Continue to Review);
 					     the header goes there too, but quietly. -->
 					<ArrowRight class="size-4 shrink-0 text-muted-foreground group-hover:text-foreground" aria-hidden="true" />

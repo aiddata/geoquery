@@ -2,7 +2,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import UserMenu from '#lib/components/layout/UserMenu.svelte';
-	import { features } from '#lib/stores/features.js';
+	import { canVisualize, visualizeStepOffered } from '#lib/stores/visualize.js';
 	import { page } from '$app/state';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { ChevronUp, Map, Menu as MenuIcon } from '@lucide/svelte';
@@ -30,14 +30,18 @@
 		// Past Requests is in the Account menu, signed in or not.
 	];
 
-	// The map and visualize views (beta), first in the navigation for those
-	// who have them. The request steps need no bar of their own: the request
-	// panel on each step page shows where you are (GEO-149).
-	const showViz = $derived($features.has('visualize'));
+	// The visualize step (beta), first in the navigation for those who have
+	// it. It maps the boundaries and datasets chosen in the request steps, so
+	// like the step's own header in the request panel it opens once there's
+	// something to map. The request steps need no bar of their own: the
+	// request panel on each step page shows where you are (GEO-149).
+	const showViz = $derived($visualizeStepOffered);
+	const VIZ_BLOCKED = 'Select boundaries and add a dataset to map them';
 
 	// Home is underlined on the request steps, as the docs underline the
 	// section you're in
 	const onHome = $derived(['/', '/customize', '/review'].includes(page.url.pathname));
+	const onViz = $derived(page.url.pathname === '/visualize');
 	const current = (link: NavLink) => (link.href === '/' && onHome ? 'page' : undefined);
 
 	// Published as --header-height, so the step pages can fill the rest of the
@@ -93,11 +97,21 @@
 			<!-- Wide screens (xl+): text links divided by thin rules -->
 			<nav aria-label="Main" class="hidden items-center gap-1 xl:flex">
 				{#if showViz}
-					<Button variant="ghost" href="/viz/explore">
-						<Map />
-						Map and Visualize Data
-						<Badge variant="new">new</Badge>
-					</Button>
+					<!-- A disabled link can't be focused for its tooltip, so the
+					     title sits on a wrapper -->
+					<span title={$canVisualize ? undefined : VIZ_BLOCKED}>
+						<Button
+							variant="ghost"
+							href={$canVisualize ? '/visualize' : undefined}
+							disabled={!$canVisualize}
+							aria-current={onViz ? 'page' : undefined}
+							class="aria-[current=page]:underline aria-[current=page]:decoration-gold aria-[current=page]:decoration-2 aria-[current=page]:underline-offset-[6px]"
+						>
+							<Map />
+							Map and Visualize Data
+							<Badge variant="new">new</Badge>
+						</Button>
+					</span>
 					<span class="h-5 w-px bg-border" aria-hidden="true"></span>
 				{/if}
 				{#each navLinks as link, i}
@@ -135,9 +149,9 @@
 				</DropdownMenu.Trigger>
 				<DropdownMenu.Content align="end" class="w-64">
 					{#if showViz}
-						<DropdownMenu.Item>
+						<DropdownMenu.Item disabled={!$canVisualize} title={$canVisualize ? undefined : VIZ_BLOCKED}>
 							{#snippet child({ props })}
-								<a {...props} href="/viz/explore">
+								<a {...props} href={$canVisualize ? '/visualize' : undefined}>
 									<Map />
 									Map and Visualize Data
 									<Badge variant="new">new</Badge>

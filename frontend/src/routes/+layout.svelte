@@ -39,7 +39,7 @@
 	// transitions"): the panel's sections resize in place, and the main area
 	// fades the next step in over the last, or the last out over the previous.
 	// Browsers without view transitions just navigate.
-	const STEP_PATHS = ['/', '/customize', '/review'];
+	const STEP_PATHS = ['/', '/customize', '/review', '/visualize'];
 	onNavigate((navigation) => {
 		if (!document.startViewTransition) return;
 		const from = STEP_PATHS.indexOf(navigation.from?.url.pathname ?? '');
