@@ -330,7 +330,7 @@ class RequestViewCustomBoundaryPermissionTest(TestCase):
         self.assertEqual(resp.status_code, 403)
         self.assertFalse(Request.objects.exists())
 
-    @mock.patch("analytics.views.ingest_custom_boundary_task.delay")
+    @mock.patch("analytics.tasks.ingest.ingest_custom_boundary_task.delay")
     def test_beta_tester_is_accepted(self, delay):
         from django.contrib.auth.models import Permission
 
@@ -338,18 +338,20 @@ class RequestViewCustomBoundaryPermissionTest(TestCase):
         user.user_permissions.add(Permission.objects.get(codename="beta_tester"))
         self.client.force_login(user)
 
-        resp = self.submit()
+        with self.captureOnCommitCallbacks(execute=True):
+            resp = self.submit()
 
         self.assertEqual(resp.status_code, 201)
-        delay.assert_called_once()
+        delay.assert_called_once_with(resp.json()["id"])
 
     @mock.patch("accounts.features.BETA_FEATURES", frozenset())
-    @mock.patch("analytics.views.ingest_custom_boundary_task.delay")
+    @mock.patch("analytics.tasks.ingest.ingest_custom_boundary_task.delay")
     def test_anonymous_is_accepted_once_released(self, delay):
-        resp = self.submit()
+        with self.captureOnCommitCallbacks(execute=True):
+            resp = self.submit()
 
         self.assertEqual(resp.status_code, 201)
-        delay.assert_called_once()
+        delay.assert_called_once_with(resp.json()["id"])
 
 
 class RequestDetailVisualizationLinkTest(TestCase):

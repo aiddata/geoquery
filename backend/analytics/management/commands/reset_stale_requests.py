@@ -74,12 +74,14 @@ class Command(BaseCommand):
 
         result = _reset_stale_requests(minutes, dry_run=dry_run)
         unmaterialized = _redispatch_unmaterialized_requests(minutes, dry_run=dry_run)
+        ingests = _redispatch_stale_ingests(minutes, dry_run=dry_run)
         orphans = _clean_orphan_output_dirs(requests_dir, minutes, dry_run=dry_run)
 
         if dry_run:
             self.stdout.write(
                 f"Would reset {result['count']} stale claimed requests, "
                 f"re-dispatch {unmaterialized['count']} unmaterialized requests, "
+                f"retry or fail {ingests['count']} stalled ingests, "
                 f"remove {orphans['removed']} abandoned output paths and restore "
                 f"{orphans['restored']} displaced outputs (--dry-run)."
             )
@@ -88,7 +90,9 @@ class Command(BaseCommand):
                 self.style.SUCCESS(
                     f"Reset {result['reset']} stale claimed requests to processing, "
                     f"re-dispatched {unmaterialized['redispatched']} unmaterialized "
-                    f"requests, removed {orphans['removed']} abandoned output paths "
+                    f"requests, retried {ingests['redispatched']} and failed "
+                    f"{ingests['failed']} stalled ingests, "
+                    f"removed {orphans['removed']} abandoned output paths "
                     f"and restored {orphans['restored']} displaced outputs."
                 )
             )
@@ -227,6 +231,74 @@ def _redispatch_unmaterialized_requests(minutes: int, dry_run: bool = False) -> 
             "Re-dispatched %d stranded request(s), %d failed", redispatched, failed
         )
     return {"count": len(stuck), "redispatched": redispatched, "failed": failed}
+
+
+MAX_INGEST_ATTEMPTS = 3
+
+INGEST_GAVE_UP = (
+    "We couldn't process the uploaded boundary after {attempts} attempts. "
+    "Please submit the request again, or contact us if it keeps failing."
+)
+
+
+def _redispatch_stale_ingests(minutes: int, dry_run: bool = False) -> dict:
+    """Run custom boundary ingests again that stopped partway (GEO-188).
+
+    status=3 means "custom boundary submitted, ingest pending". The ingest
+    job turns its own failures into status=-2, so a request only stays at 3
+    when the job was lost or cut off: a rollout replacing the workers while
+    it ran, say, after Celery had already acknowledged it, so it never runs
+    again. On 2026-12-03 that stranded a 707-feature upload for good, because
+    the upload existed only in the job's message.
+
+    The upload is now saved (RequestUpload), and the ingest is safe to run
+    again (analytics.ingest), so a request whose ingest has shown no sign of
+    life for ``minutes`` is sent again -- measured from its last heartbeat,
+    which a long ingest keeps updating, so one still running isn't sent
+    twice. After MAX_INGEST_ATTEMPTS it's marked failed with a message, so
+    it doesn't sit at "ingesting" forever; likewise a request whose upload
+    was never saved (submitted before uploads were), which can't be run
+    again at all.
+    """
+    from analytics.tasks.ingest import UPLOAD_LOST, dispatch_ingest, fail_ingest
+
+    cutoff = timezone.now() - timedelta(minutes=int(minutes))
+    stuck = list(
+        Request.objects.filter(status=3, submit_time__lt=cutoff).select_related("upload")
+    )
+    result = {"count": 0, "redispatched": 0, "failed": 0}
+    for req in stuck:
+        upload = getattr(req, "upload", None)
+        if upload is not None and upload.heartbeat_at and upload.heartbeat_at >= cutoff:
+            continue  # still working
+        result["count"] += 1
+        if dry_run:
+            continue
+        if upload is None:
+            message = UPLOAD_LOST
+        elif upload.attempts >= MAX_INGEST_ATTEMPTS:
+            message = INGEST_GAVE_UP.format(attempts=upload.attempts)
+        else:
+            try:
+                dispatch_ingest(req.id)
+            except Exception as exc:
+                # An unreachable broker must not stop the rest; the next pass
+                # tries again. Left at 3 so it stays a candidate.
+                logger.error("Could not re-dispatch ingest for request %s: %s", req.id, exc)
+                continue
+            logger.warning(
+                "Re-dispatched custom boundary ingest for request %s (attempt %d)",
+                req.id, upload.attempts + 1,
+            )
+            result["redispatched"] += 1
+            continue
+        if fail_ingest(req, message):
+            logger.warning("Gave up on custom boundary ingest for request %s", req.id)
+            result["failed"] += 1
+
+    if dry_run and result["count"]:
+        logger.warning("Would retry or fail %d stalled ingest(s)", result["count"])
+    return result
 
 
 def _clean_orphan_output_dirs(requests_dir, minutes: int, dry_run: bool = False) -> dict:
