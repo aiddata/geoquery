@@ -1118,9 +1118,18 @@ html .md-footer-meta.md-typeset a:not(:focus, :hover),
   .md-nav--primary > .md-nav__list > .md-nav__item > .md-nav__container:hover {
     background: var(--muted);
   }
+  /* Updates is the one item that's a page, not a section. On that page the
+     theme puts a toggle for its "On this page" list, named like the page,
+     before the page's link; the rule above showed both, so Updates appeared
+     twice. Keep the link, as on the other items. */
+  .md-nav--primary > .md-nav__list > .md-nav__item > .md-nav__link[for="__toc"],
+  .md-nav--primary > .md-nav__list > .md-nav__item > .md-nav__link[for="__toc"] ~ .md-nav {
+    display: none;
+  }
   /* The section you're in: the header's gold underline, not the theme's box */
   [dir] .md-nav--primary > .md-nav__list > .md-nav__item--active > .md-nav__container,
-  [dir] .md-nav--primary > .md-nav__list > .md-nav__item--active > .md-nav__container > .md-nav__link {
+  [dir] .md-nav--primary > .md-nav__list > .md-nav__item--active > .md-nav__container > .md-nav__link,
+  [dir] .md-nav--primary > .md-nav__list > .md-nav__item--active > .md-nav__link {
     background: none;
   }
   [dir] .md-nav--primary > .md-nav__list > .md-nav__item--active > .md-nav__container > a.md-nav__link .md-ellipsis,
