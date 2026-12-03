@@ -27,6 +27,8 @@
 
 	let { dataset, options, onOptionsChange, missing = { measure: false, periods: false } }: Props = $props();
 
+	// Shift-click selects a range from the last value clicked in the same list
+	let lastClickedExtractIndex = $state<number | null>(null);
 	let lastClickedResourceIndex = $state<number | null>(null);
 
 	let allExtractsSelected = $derived(
@@ -41,15 +43,24 @@
 		dataset.temporal_name !== 'Temporally Invariant' && dataset.resources.length > 0
 	);
 
-	function toggleExtractType(type: ExtractType) {
+	function toggleExtractType(type: ExtractType, index: number, event?: MouseEvent) {
 		const current = options.extractTypes;
-		const next = current.includes(type.short_name)
-			? current.filter((t) => t !== type.short_name)
-			: [...current, type.short_name];
+		const adding = !current.includes(type.short_name);
+		let next: string[];
+		if (event?.shiftKey && lastClickedExtractIndex !== null) {
+			const lo = Math.min(lastClickedExtractIndex, index);
+			const hi = Math.max(lastClickedExtractIndex, index);
+			const range = measures.slice(lo, hi + 1).map((m) => m.type.short_name);
+			next = adding ? [...new Set([...current, ...range])] : current.filter((t) => !range.includes(t));
+		} else {
+			next = adding ? [...current, type.short_name] : current.filter((t) => t !== type.short_name);
+		}
+		lastClickedExtractIndex = index;
 		onOptionsChange({ ...options, extractTypes: next });
 	}
 
 	function toggleAllExtracts() {
+		lastClickedExtractIndex = null;
 		if (allExtractsSelected) {
 			onOptionsChange({ ...options, extractTypes: [] });
 		} else {
@@ -142,20 +153,20 @@
 				</span>
 				<Label class="cursor-pointer text-xs font-bold">All measures</Label>
 			</div>
-			{#each measures as { type, label, detail } (type.short_name)}
+			{#each measures as { type, label, detail }, i (type.short_name)}
 				<div class="flex items-center gap-2">
 					<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-					<div class="flex cursor-pointer items-center gap-2" onclick={() => toggleExtractType(type)}>
+					<div class="flex cursor-pointer items-center gap-2" onclick={(e) => toggleExtractType(type, i, e)}>
 						<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-						<span onclick={(e) => e.stopPropagation()}>
+						<span onclick={(e) => { e.stopPropagation(); toggleExtractType(type, i, e); }}>
 							<Checkbox
 								checked={options.extractTypes.includes(type.short_name)}
-								onCheckedChange={() => toggleExtractType(type)}
+								onCheckedChange={() => {}}
 								aria-label={label}
 								value={type.short_name}
 							/>
 						</span>
-						<Label class="cursor-pointer text-xs font-normal">{label}</Label>
+						<Label class="cursor-pointer select-none text-xs font-normal">{label}</Label>
 					</div>
 					{#if detail}
 						<Tooltip.Provider>
@@ -215,7 +226,7 @@
 							<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 							<div class="flex cursor-pointer items-center gap-2" onclick={(e) => toggleResource(resource.name, i, e)}>
 								<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-								<span onclick={(e) => { e.stopPropagation(); toggleResource(resource.name, i); }}>
+								<span onclick={(e) => { e.stopPropagation(); toggleResource(resource.name, i, e); }}>
 									<Checkbox
 										checked={options.resources.includes(resource.name)}
 										onCheckedChange={() => {}}
