@@ -505,6 +505,34 @@ CELERY_TIMEZONE = TIME_ZONE
 # run_extract_worker command) claims them from extract_tasks directly.
 CELERY_TASK_DEFAULT_QUEUE = "background"
 
+# Acknowledge a job when it finishes rather than when it starts (GEO-189).
+# With the default early acknowledgement, a rollout that replaced the
+# background workers killed any job still running at the end of the pod's
+# termination grace period, and the broker had already forgotten it. Now the
+# kill closes the worker's connection with the message still unacknowledged,
+# and RabbitMQ delivers it to another worker.
+#
+# That makes every job at-least-once, so each must be safe to run twice;
+# analytics/tests/test_celery_delivery.py lists them and why. Two opt out
+# with acks_late=False on the task: run_user_outreach sends email, and
+# process_user_requests can build for hours under its own claim, heartbeat
+# and reaper, with the next tick picking up whatever a killed run left.
+#
+# task_reject_on_worker_lost stays off on purpose. A pod being killed takes
+# the parent process with it, which is what returns the message; the setting
+# only matters when a pool child dies while the parent lives, which is
+# usually the OOM killer. Requeueing then would replay a job that runs out of
+# memory every time, forever. Off, that job fails once and is acknowledged.
+#
+# A job held unacknowledged longer than RabbitMQ's consumer_timeout has its
+# channel closed and is delivered again, so the chart raises the timeout
+# well past the longest job (rabbitmq.consumerTimeoutMs).
+CELERY_TASK_ACKS_LATE = True
+# Reserve one message per pool process, not four. A reserved message waits
+# behind whatever its process is running, and with late acknowledgement a
+# long job's neighbours also count towards the consumer timeout.
+CELERY_WORKER_PREFETCH_MULTIPLIER = 1
+
 STALE_TASK_MINUTES = int(os.environ.get("STALE_TASK_MINUTES", "30"))
 
 # How many times manage_processing_task_errors will return an errored extract

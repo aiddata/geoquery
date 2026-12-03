@@ -86,11 +86,17 @@ def reset_stale_requests():
     }
 
 
-@shared_task
+@shared_task(acks_late=False)
 @tagged("requests.complete")
 @observe_job("request_sweep")
 def process_user_requests():
-    """Check request queue and advance any requests that are ready."""
+    """Check request queue and advance any requests that are ready.
+
+    Acknowledged on start, unlike other jobs (see CELERY_TASK_ACKS_LATE): a
+    build can outlast the broker's consumer timeout, and a run that is cut
+    off loses nothing. Its claim is reaped and the next tick, five minutes
+    later, builds the request again.
+    """
     from django.conf import settings
 
     from analytics.management.commands.manage_user_requests import _manage_user_requests
@@ -152,9 +158,14 @@ def sync_extract_work():
     return stats
 
 
-@shared_task
+@shared_task(acks_late=False)
 def run_user_outreach():
-    """Flag users who qualify for outreach (manual mode, default criteria)."""
+    """Flag users who qualify for outreach (manual mode, default criteria).
+
+    Acknowledged on start, unlike other jobs (see CELERY_TASK_ACKS_LATE): it
+    sends email, and a run cut off after sending would send it again. Missing
+    one week's list is better than sending it twice.
+    """
     from analytics.management.commands.run_user_outreach import _run_user_outreach
 
     _run_user_outreach(
