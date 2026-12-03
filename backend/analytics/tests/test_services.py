@@ -644,7 +644,11 @@ class GroupedDatasetRequestTests(TestCase):
         self.assertTrue(all(t.pair_id is None for t in tasks))
 
     def test_custom_kwargs_keep_single_resource_tasks(self):
-        request = self.submit(self.spec(self.y2020[:2], kwargs={"band": 2}))
+        self.dataset.other = {"filters": {"band": {"type": "categorical", "categories": [1, 2]}}}
+        self.dataset.save(update_fields=["other"])
+        request = self.submit(
+            self.spec(self.y2020[:2], kwargs={"band": {"type": "categorical", "selected": [2]}})
+        )
 
         tasks = self.linked(request)
         self.assertEqual(len(tasks), 2 * 2)

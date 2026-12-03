@@ -456,12 +456,15 @@ class VisualizeDataTestCase(ReplicaReadsTestMixin, TestCase):
         self._make_public()
         user = get_user_model().objects.create_user(username="viz2", email="viz2@example.com")
         DatasetResource.objects.create(dataset=self.dataset, name="ds1-r", path="r.tif")
+        self.dataset.other = {"filters": {"filter": {"type": "categorical", "categories": ["x"]}}}
+        self.dataset.save(update_fields=["other"])
+        x_only = {"filter": {"type": "categorical", "selected": ["x"]}}
 
         result = build_selection_data(
             user,
             [self.fc.id],
             [self.feature.id],
-            [{"datasetName": "ds1", "kwargs": {"filter": "x"}, "name": "my_version"}],
+            [{"datasetName": "ds1", "kwargs": x_only, "name": "my_version"}],
         )
 
         self.assertEqual(result["unavailable"], ["my_version"])

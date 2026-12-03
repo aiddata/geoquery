@@ -47,6 +47,7 @@ from .models import (
     Request,
     RequestMap,
 )
+from .task_options import InvalidOptions, clean_task_kwargs
 
 # Request.status as a word. Also imported by analytics.views, which exposed
 # this mapping long before the service existed.
@@ -259,6 +260,15 @@ def resolve_request_plan(user, feature_ids: list[int], datasets: list[dict]) -> 
         except Dataset.DoesNotExist:
             warnings.append(f"Dataset '{dataset_name}' not found or not available.")
             continue
+
+        # Options reach the processing function as arguments, and the
+        # filter processors' SQL: only what the dataset declares
+        if task_kwargs is not None:
+            try:
+                task_kwargs = clean_task_kwargs(dataset_obj, task_kwargs)
+            except InvalidOptions as exc:
+                warnings.append(f"Skipped dataset '{dataset_name}': {exc}.")
+                continue
 
         po_qs = visible_processing_options_for_dataset(user, dataset_obj)
         if extract_types:

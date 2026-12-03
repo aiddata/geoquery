@@ -6,31 +6,12 @@ from itertools import product
 import geopandas as gpd
 import numpy as np
 import shapely
+from analytics.processors import sql_filters
 
 
 logger = logging.getLogger(__name__)
 
 TABLE_NAME = "landmarkmap_ipcl"
-
-# filter keys are interpolated directly into SQL as column identifiers (SQLite
-# has no way to parameterize identifiers), so they're validated against this
-# pattern before use - only filter *values* are escaped by _to_sql_literal
-_IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-
-
-def _safe_identifier(key: str) -> str:
-    """Validate a filter key is safe to interpolate as a SQL column identifier."""
-    if not isinstance(key, str) or not _IDENTIFIER_RE.match(key):
-        raise ValueError(f"Unsafe or invalid filter key: {key!r}")
-    return key
-
-
-def _safe_number(value) -> float:
-    """Validate a range bound is numeric before interpolating it into SQL."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError(f"Range filter bound must be numeric, got: {value!r}")
-    return value
-
 
 def _candidate_rowids(dataset_path, feat):
     """Rowids whose R-tree box overlaps any part of feat, or None if no index.
@@ -103,29 +84,6 @@ def _safe_label(value) -> str:
     return s[:32] if len(s) > 32 else s
 
 
-def _to_sql_literal(v) -> str:
-    """Return a SQL literal for v, emitting 0/1 for Python booleans."""
-    if isinstance(v, bool):
-        return str(int(v))
-    return "'" + str(v).replace("'", "''") + "'"
-
-
-def _build_clauses(filters_agg: dict) -> list[str]:
-    """Build SQL WHERE clauses for aggregate=True filters."""
-    clauses = []
-    for key, value in filters_agg.items():
-        key = _safe_identifier(key)
-        if value["type"] == "range":
-            start, end = _safe_number(value["start"]), _safe_number(value["end"])
-            clauses.append(f'"{key}" >= {start}')
-            clauses.append(f'"{key}" <= {end}')
-        elif value["type"] == "categorical":
-            selected = value["selected"]
-            if not selected:
-                continue
-            placeholders = ", ".join(_to_sql_literal(v) for v in selected)
-            clauses.append(f'"{key}" IN ({placeholders})')
-    return clauses
 
 
 # The one measure this processor computes: the share (0-1) of each area
@@ -164,7 +122,7 @@ def landmarkmap_filter_and_agg(feat, dataset_path, name, outcome="coverage", **f
                 # than producing one column per value
                 agg_filters[key] = value
 
-    base_clauses = _build_clauses(agg_filters)
+    base_clauses = sql_filters.where_clauses(agg_filters)
     if feat is not None:
         rowids = _candidate_rowids(dataset_path, feat)
         if rowids is not None:
@@ -195,7 +153,7 @@ def landmarkmap_filter_and_agg(feat, dataset_path, name, outcome="coverage", **f
         combo_clauses = list(base_clauses)
         label_parts = []
         for key, val in zip(keys, combo):
-            combo_clauses.append(f'"{_safe_identifier(key)}" = {_to_sql_literal(val)}')
+            combo_clauses.append(sql_filters.equals_clause(key, val))
             label_parts.append(_safe_label(val))
 
         sql = f"SELECT * FROM {TABLE_NAME}"

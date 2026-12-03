@@ -13,6 +13,11 @@ from datasets.models import Dataset, DatasetResource
 from features.models import Feature, FeatMap, FeatureCollection
 
 
+
+def buffer(end):
+    """Options for the fixture dataset's one declared filter."""
+    return {"buffer": {"type": "range", "start": 0, "end": end}}
+
 class RequestViewStandardSubmissionTest(TestCase):
     """RequestView.post's standard (non-custom-boundary) submission path.
 
@@ -25,7 +30,8 @@ class RequestViewStandardSubmissionTest(TestCase):
 
     def setUp(self):
         self.dataset = Dataset.objects.create(
-            name="ds", path="/data/ds", active=True, public=True
+            name="ds", path="/data/ds", active=True, public=True,
+            other={"filters": {"buffer": {"type": "range", "min": 0, "max": 100}}},
         )
         self.resource = DatasetResource.objects.create(
             dataset=self.dataset, name="ds-r1", path="r1.tif"
@@ -95,21 +101,21 @@ class RequestViewStandardSubmissionTest(TestCase):
         self.submit()
         self.submit(
             datasets=[
-                {"datasetName": self.dataset.name, "kwargs": {"buffer": 10}}
+                {"datasetName": self.dataset.name, "kwargs": buffer(10)}
             ]
         )
 
         self.assertEqual(ExtractTask.objects.count(), 2)
         self.assertCountEqual(
-            [t.kwargs for t in ExtractTask.objects.all()], [None, {"buffer": 10}]
+            [t.kwargs for t in ExtractTask.objects.all()], [None, buffer(10)]
         )
 
     def test_feature_versions_are_stored_with_unique_cleaned_names(self):
         resp = self.submit(
             datasets=[
-                {"datasetName": self.dataset.name, "kwargs": {"buffer": 10}, "name": "My version!"},
-                {"datasetName": self.dataset.name, "kwargs": {"buffer": 20}, "name": "my version"},
-                {"datasetName": self.dataset.name, "kwargs": {"buffer": 30}},
+                {"datasetName": self.dataset.name, "kwargs": buffer(10), "name": "My version!"},
+                {"datasetName": self.dataset.name, "kwargs": buffer(20), "name": "my version"},
+                {"datasetName": self.dataset.name, "kwargs": buffer(30)},
                 {"datasetName": self.dataset.name},
             ]
         )
@@ -122,7 +128,7 @@ class RequestViewStandardSubmissionTest(TestCase):
 
     def test_resubmission_with_same_kwargs_reuses_task(self):
         ds_with_kwargs = [
-            {"datasetName": self.dataset.name, "kwargs": {"buffer": 10}}
+            {"datasetName": self.dataset.name, "kwargs": buffer(10)}
         ]
         self.submit(datasets=ds_with_kwargs)
         first_id = ExtractTask.objects.get().id

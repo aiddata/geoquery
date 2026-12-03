@@ -1,5 +1,6 @@
 import sqlite3
 import geopandas as gpd
+from analytics.processors import sql_filters
 
 
 TABLE_NAME = "gcdf_v301_dynamic"
@@ -40,21 +41,9 @@ def gcdf_v301_dynamic_filter_and_agg(feat, dataset_path, name, outcome="Commitme
         if bbox:
             clauses.append(bbox)
 
-    for key, value in filters.items():
-        if not isinstance(value, dict):
-            continue
-        if value["type"] == "range":
-            start, end = value["start"], value["end"]
-            clauses.append(f'"{key}" >= {start}')
-            clauses.append(f'"{key}" <= {end}')
-        elif value["type"] == "categorical":
-            selected = value["selected"]
-            if not selected:
-                continue
-            placeholders = ", ".join(
-                "'" + str(v).replace("'", "''") + "'" for v in selected
-            )
-            clauses.append(f'"{key}" IN ({placeholders})')
+    clauses += sql_filters.where_clauses(
+        {key: value for key, value in filters.items() if isinstance(value, dict)}
+    )
 
     sql_query = f"SELECT * FROM {TABLE_NAME}"
     if clauses:
