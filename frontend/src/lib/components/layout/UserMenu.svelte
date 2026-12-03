@@ -59,53 +59,57 @@
 	</DropdownMenu.Item>
 {/snippet}
 
-{#if $auth.status === 'authenticated' || $auth.status === 'anonymous'}
-	<DropdownMenu.Root>
-		<DropdownMenu.Trigger>
-			{#snippet child({ props })}
-				<Button {...props} variant="ghost">
-					<UserRound />
-					<span class="sr-only max-w-40 truncate sm:not-sr-only">
-						Account
-					</span>
-				</Button>
-			{/snippet}
-		</DropdownMenu.Trigger>
-		<DropdownMenu.Content align="end" class="w-56">
-			{#if $auth.status === 'authenticated'}
-				<DropdownMenu.Label class="truncate font-normal">
-					{$auth.user.email}
-				</DropdownMenu.Label>
-				<DropdownMenu.Separator />
-				<DropdownMenu.Item onclick={() => goto('/account')}>
-					<UserRound />
+<!-- Rendered from the first paint, signed in or not, so it arrives with the
+     rest of the header instead of after the session check. Only the menu's
+     contents depend on that check. -->
+<DropdownMenu.Root>
+	<DropdownMenu.Trigger>
+		{#snippet child({ props })}
+			<Button {...props} variant="ghost">
+				<UserRound />
+				<span class="sr-only max-w-40 truncate sm:not-sr-only">
 					Account
-				</DropdownMenu.Item>
-				<DropdownMenu.Item onclick={() => goto('/requests')}>
-					<History />
-					My Requests
-				</DropdownMenu.Item>
-				<DropdownMenu.Separator />
-				{@render siteLinks()}
-				<DropdownMenu.Separator />
-				<DropdownMenu.Item onclick={handleSignOut}>
-					<LogOut />
-					Sign out
-				</DropdownMenu.Item>
-			{:else}
-				<!-- Signed out: sign in, or get an emailed link to past requests,
-				     which needs no account -->
-				<DropdownMenu.Item onclick={handleSignIn} disabled={signingIn}>
-					<LogIn />
-					Sign in
-				</DropdownMenu.Item>
-				<DropdownMenu.Item onclick={() => goto('/requests')}>
-					<History />
-					Past Requests
-				</DropdownMenu.Item>
-				<DropdownMenu.Separator />
-				{@render siteLinks()}
-			{/if}
-		</DropdownMenu.Content>
-	</DropdownMenu.Root>
-{/if}
+				</span>
+			</Button>
+		{/snippet}
+	</DropdownMenu.Trigger>
+	<DropdownMenu.Content align="end" class="w-56">
+		{#if $auth.status === 'authenticated'}
+			<DropdownMenu.Label class="truncate font-normal">
+				{$auth.user.email}
+			</DropdownMenu.Label>
+			<DropdownMenu.Separator />
+			<DropdownMenu.Item onclick={() => goto('/account')}>
+				<UserRound />
+				Account
+			</DropdownMenu.Item>
+			<DropdownMenu.Item onclick={() => goto('/requests')}>
+				<History />
+				My Requests
+			</DropdownMenu.Item>
+			<DropdownMenu.Separator />
+			{@render siteLinks()}
+			<DropdownMenu.Separator />
+			<DropdownMenu.Item onclick={handleSignOut}>
+				<LogOut />
+				Sign out
+			</DropdownMenu.Item>
+		{:else if $auth.status === 'anonymous'}
+			<!-- Signed out: sign in, or get an emailed link to past requests,
+			     which needs no account -->
+			<DropdownMenu.Item onclick={handleSignIn} disabled={signingIn}>
+				<LogIn />
+				Sign in
+			</DropdownMenu.Item>
+			<DropdownMenu.Item onclick={() => goto('/requests')}>
+				<History />
+				Past Requests
+			</DropdownMenu.Item>
+			<DropdownMenu.Separator />
+			{@render siteLinks()}
+		{:else}
+			<!-- Still checking the session (a moment after a full page load) -->
+			{@render siteLinks()}
+		{/if}
+	</DropdownMenu.Content>
+</DropdownMenu.Root>
