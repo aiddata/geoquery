@@ -44,7 +44,7 @@ dependencies = [
     "loguru",
     "numpy",
     "pandas",
-    "django~=5.2.15",
+    "django~=5.2.20",
     "uvicorn[standard]==0.54",
     "psycopg[binary,pool]~=3.2",
     "djangorestframework~=3.17",
