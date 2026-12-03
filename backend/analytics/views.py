@@ -13,10 +13,10 @@ from rest_framework.views import APIView
 
 from accounts.deletion import is_placeholder_email
 from accounts.features import CUSTOM_BOUNDARIES, has_feature
-from analytics.tasks.ingest import ingest_custom_boundary_task
+from analytics.tasks.ingest import dispatch_ingest
 from analytics.tasks.email import GeoEmail
 from analytics.throttles import RequestSubmitThrottle, RequestTokenThrottle, ShareCreateThrottle
-from .models import LegacyRequest, Request, RequestToken, SharedRecipe
+from .models import LegacyRequest, Request, RequestToken, RequestUpload, SharedRecipe
 from .examples import visible_examples
 from .recipe import InvalidRecipe, check_recipe, normalize_recipe, request_recipe, share_id
 from .services import (
@@ -124,29 +124,29 @@ class RequestView(APIView):
                 "operations": custom_boundary.get("operations") or [],
             }
 
-            req = Request.objects.create(
-                contact=email,
-                custom_name=name or None,
-                user=user,
-                source="web_custom",
-                status=3,
-                data={
-                    "selection_label": selection_label,
-                    "selection_detail": selection_detail,
-                    "is_custom_boundary": True,
-                    "boundary_file_name": upload_metadata.get("fileName"),
-                    "boundary_operations": upload_metadata.get("operations") or [],
-                    "boundary_feature_count": upload_metadata.get("featureCount"),
-                    "upload_metadata": upload_metadata,
-                },
-            )
-
-            ingest_custom_boundary_task.delay(
-                str(req.id),
-                geojson_fc,
-                datasets,
-                user.id if user else None,
-            )
+            # The upload is saved with the request, not only sent in the job's
+            # message, so reset_stale_requests can run the ingest again if a
+            # worker is cut off partway (GEO-188).
+            with transaction.atomic():
+                req = Request.objects.create(
+                    contact=email,
+                    custom_name=name or None,
+                    user=user,
+                    source="web_custom",
+                    status=3,
+                    data={
+                        "selection_label": selection_label,
+                        "selection_detail": selection_detail,
+                        "is_custom_boundary": True,
+                        "boundary_file_name": upload_metadata.get("fileName"),
+                        "boundary_operations": upload_metadata.get("operations") or [],
+                        "boundary_feature_count": upload_metadata.get("featureCount"),
+                        "upload_metadata": upload_metadata,
+                    },
+                )
+                RequestUpload.objects.create(request=req, geojson=geojson_fc, datasets=datasets)
+                request_id = req.id
+                transaction.on_commit(lambda: dispatch_ingest(request_id))
 
             return Response(
                 {

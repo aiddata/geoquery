@@ -533,6 +533,7 @@ class Request(models.Model):
             models.Index(Upper("contact"), name="requests_contact_upper_idx"),
         ]
 
+
     def featmap_ids(self, using="default"):
         """FeatMap ids this request's extract tasks actually touched.
 
@@ -588,6 +589,32 @@ class Request(models.Model):
 
     def __str__(self):
         return f"Request {self.id}: {self.custom_name or 'unnamed'}"
+
+
+class RequestUpload(models.Model):
+    """A custom boundary request's upload, kept until it's ingested (GEO-188).
+
+    The ingest runs as a background job, and a job can be cut off -- a
+    rollout replacing the workers, say -- after Celery has acknowledged it,
+    so it never runs again. Keeping the upload here, rather than only in the
+    job's message, lets reset_stale_requests run it again. Not in
+    Request.data, which the public request API returns. Deleted once the
+    request leaves "ingesting" (status 3).
+    """
+
+    request = models.OneToOneField(
+        Request, on_delete=models.CASCADE, primary_key=True, related_name="upload"
+    )
+    geojson = models.JSONField()
+    datasets = models.JSONField()
+    # Times the ingest has been sent to a worker, and when an attempt last
+    # showed signs of life: set when sent, and as the ingest works through
+    # its stages, so a long ingest that is still running isn't sent again.
+    attempts = models.PositiveIntegerField(default=0)
+    heartbeat_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "request_uploads"
 
 
 class RequestMap(models.Model):
