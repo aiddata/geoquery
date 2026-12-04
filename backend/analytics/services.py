@@ -778,14 +778,16 @@ class MaterializationClaimLost(Exception):
     """Another run took this request over; stop without touching it further."""
 
 
-def materialize_request(request: Request) -> bool:
+def materialize_request(request: Request, *, rerun: bool = False) -> bool:
     """The deferred half of create_request: build ExtractTasks, link them to the
     request with RequestMap rows, and move it from status=4 (materializing) to
     status=-1 (queued) -- the transition that makes it visible to the
     completion sweep for the first time.
 
-    Returns False, doing nothing, when another live run is materializing the
-    request (see the claim below), and True once it is queued.
+    Returns False, doing nothing, when the request is not at status 4 or
+    another live run is materializing it (see the claim below), and True once
+    it is queued. ``rerun=True`` also takes a request already queued (-1) and
+    materializes it again, for a manual re-trigger.
 
     Re-resolves the plan against current state (feature_ids and dataset_specs,
     both stored on the request at submission time) rather than trusting a stale
@@ -825,30 +827,34 @@ def materialize_request(request: Request) -> bool:
     and renews it. A run that stops early -- deferred, failed or interrupted --
     releases its claim, so a retry need not wait for it to go stale.
     """
-    plan = resolve_request_plan(
-        request.user, request.data["feature_ids"], request.data["dataset_specs"]
-    )
-    if not plan.resolved:
-        raise NoExtractTasksError(plan.warnings)
-
-    claim = _claim_materialization(request.id)
+    # Claimed before the plan is resolved: a copy that finds the request
+    # taken, or no longer at 4, stops before reading every feature.
+    claim = _claim_materialization(request.id, (4, -1) if rerun else (4,))
     if claim is None:
-        logger.info("Request %s is being materialized by another run", request.id)
+        logger.info("Request %s is not materializing, or another run has it", request.id)
         return False
 
     finished = False
     try:
+        plan = resolve_request_plan(
+            request.user, request.data["feature_ids"], request.data["dataset_specs"]
+        )
+        if not plan.resolved:
+            raise NoExtractTasksError(plan.warnings)
+
         valid_datasets = []
         for resolved in plan.resolved:
+            linked = 0
             for fms in _fm_batches(resolved):
                 with transaction.atomic():
                     # Kept as the claim only once the batch commits: a batch
                     # that raises rolls the renewal back with everything else.
                     renewed = _renew_claim(request.id, claim)
                     _guard_materialization([resolved.dataset.id], {fm.fc_id for fm in fms})
+                    _check_inputs_unchanged(resolved)
                     fms = _still_mapped(fms)
                     if fms:
-                        RequestMap.objects.bulk_create(
+                        links = RequestMap.objects.bulk_create(
                             [
                                 RequestMap(
                                     request=request, task_id=task_id,
@@ -857,8 +863,11 @@ def materialize_request(request: Request) -> bool:
                                 for task_id in _build_task_batch(resolved, fms)
                             ]
                         )
+                        linked += len(links)
                 claim = renewed
-            valid_datasets.append(_dataset_record(resolved))
+            # A dataset none of whose features are left contributes nothing
+            if linked:
+                valid_datasets.append(_dataset_record(resolved))
 
         with transaction.atomic():
             _renew_claim(request.id, claim)
@@ -888,17 +897,19 @@ def materialize_request(request: Request) -> bool:
             )
 
 
-def _claim_materialization(request_id):
-    """Claim a request for materializing; the claim time, or None if another
-    live run holds it.
+def _claim_materialization(request_id, statuses=(4,)):
+    """Claim a request for materializing; the claim time, or None if it is
+    not at one of ``statuses`` or another live run holds it.
 
-    A request already at -1 (queued) is moved back to 4 first, so a rerun is
-    out of the completion sweep's sight until it is queued again.
+    Only status 4 by default: a copy of the message that arrives after
+    another run queued the request (-1) must not pull it back. A rerun that
+    asks for -1 moves the request back to 4 first, so it is out of the
+    completion sweep's sight until it is queued again.
     """
     with transaction.atomic():
         row = (
             Request.objects.select_for_update()
-            .filter(id=request_id, status__in=(4, -1))
+            .filter(id=request_id, status__in=statuses)
             .values("status", "process_time")
             .first()
         )
@@ -923,6 +934,25 @@ def _renew_claim(request_id, claim):
     ):
         raise MaterializationClaimLost
     return renewed
+
+
+def _check_inputs_unchanged(resolved: ResolvedDataset) -> None:
+    """Defer if a resource or processing option the plan resolved is gone.
+
+    The guard covers only what is read after it, and the plan was resolved
+    before the first batch. Should one go between batches, after its reset
+    has also finished (so the guard sees a clean scope), later batches would
+    build tasks naming it. A retry resolves the plan afresh.
+    """
+    resource_ids = {r.id for r in resolved.resources}
+    po_ids = {po.id for po in resolved.pos}
+    if (
+        DatasetResource.objects.filter(id__in=resource_ids).count() != len(resource_ids)
+        or ProcessingOption.objects.filter(id__in=po_ids).count() != len(po_ids)
+    ):
+        raise MaterializationDeferred(
+            f"dataset {resolved.dataset.id}'s resources or options changed"
+        )
 
 
 def _still_mapped(fms: list[FeatureRef]) -> list[FeatureRef]:

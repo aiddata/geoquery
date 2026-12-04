@@ -91,6 +91,29 @@ class MaterializeRequestTasksTest(TestCase):
         self.assertEqual(created.request.status, -2)
         self.assertFalse(RequestMap.objects.filter(request=created.request).exists())
 
+    def test_a_copy_that_fails_beside_a_live_run_leaves_its_request_alone(self):
+        # Another run holds the claim and has linked some tasks; a copy that
+        # fails (here before it even claims) must not fail the request or
+        # delete the other run's links.
+        from django.utils import timezone
+
+        created = self.submit()
+        materialize_request_tasks(str(created.request.id))
+        links = RequestMap.objects.filter(request=created.request).count()
+        Request.objects.filter(id=created.request.id).update(status=4, process_time=timezone.now())
+
+        with (
+            mock.patch(
+                "analytics.tasks.requests.materialize_request", side_effect=RuntimeError("boom")
+            ),
+            self.assertRaises(RuntimeError),
+        ):
+            materialize_request_tasks(str(created.request.id))
+
+        created.request.refresh_from_db()
+        self.assertEqual(created.request.status, 4)
+        self.assertEqual(RequestMap.objects.filter(request=created.request).count(), links)
+
     def test_success_creates_tasks_and_queues_the_request(self):
         created = self.submit()
 

@@ -584,6 +584,24 @@ class WriteTaskResultsTestCase(TestCase):
         self.assertTrue(lines[3].endswith(",12"), lines[3])
         self.assertTrue(lines[1].endswith(","), "a's missing count is an empty cell")
 
+    def test_a_nan_result_is_an_empty_cell(self):
+        # Postgres double precision holds NaN; pandas wrote it as an empty
+        # cell, and so must this.
+        fm = self.feature(9)
+        task = self.task(fm, self.rasters, self.mean, self.r2020, float_value=float("nan"))
+        other = self.task(self.feature(10), self.rasters, self.mean, self.r2020, float_value=4.0)
+        _, path = self.write({task.id: self.rasters.id, other.id: self.rasters.id})
+
+        lines = path.read_text().splitlines()
+        self.assertNotIn("nan", path.read_text().lower().replace("shapename", ""))
+        self.assertTrue(lines[1].endswith(","), lines[1])
+
+    def test_non_ascii_is_written_as_utf8(self):
+        fm = self.feature(11, attr={"shapeName": "Côte d'Ivoire"})
+        task = self.task(fm, self.rasters, self.mean, self.r2020, float_value=1.0)
+        _, path = self.write({task.id: self.rasters.id})
+        self.assertIn("Côte d'Ivoire", path.read_bytes().decode("utf-8"))
+
     def test_nothing_to_write_is_empty_and_leaves_no_files(self):
         status, path = self.write({})
         self.assertEqual(status, "Empty")
@@ -723,6 +741,29 @@ class WriteTaskFeaturesTestCase(TestCase):
         big = self.build([Point(i, 1) for i in range(20)])
         with self.assertNumQueries(3):
             write_task_features(big, self.path.with_name("big.gpkg"))
+
+    def test_a_batch_whose_features_are_gone_is_skipped(self):
+        # Features deleted after they were sized: their batch has nothing to
+        # write, and the rest are still written.
+        from analytics.tasks import merge as merge_module
+
+        task_map = self.build([self.square(i) for i in range(3)])
+        gone = ExtractTask.objects.get(id=min(task_map)).fm_id
+        real = merge_module._feature_batches
+
+        def size_then_delete(fm_ids):
+            batches = real(fm_ids)
+            FeatMap.objects.filter(id=gone).delete()
+            return batches
+
+        with (
+            mock.patch.object(merge_module, "FEATURE_BATCH_BYTES", 1),
+            mock.patch.object(merge_module, "_feature_batches", side_effect=size_then_delete),
+        ):
+            self.assertEqual(merge_module.write_task_features(task_map, self.path), "Success")
+
+        info, _ = self.read()
+        self.assertEqual(info["features"], 2)
 
     def test_nothing_to_write_is_empty_and_writes_no_file(self):
         from analytics.tasks.merge import write_task_features

@@ -1,5 +1,6 @@
 import csv
 import json
+import math
 from collections import defaultdict
 from pathlib import Path
 
@@ -189,7 +190,7 @@ def write_task_features(task_map, path):
 
     One layer, named after the file, with feature_collection and geom_id. Every
     geometry is written as its multi type (see _MULTI_TYPE). Returns "Empty",
-    writing nothing, when no task has a feature; otherwise "Success".
+    writing nothing, when no task has a feature left; otherwise "Success".
     """
     fm_ids = _task_fm_ids(task_map)
     if not fm_ids:
@@ -197,13 +198,17 @@ def write_task_features(task_map, path):
 
     batches, geometry_type = _feature_batches(fm_ids)
     layer = Path(path).stem
-    for i, batch in enumerate(batches):
+    written = False
+    for batch in batches:
         rows = list(
             FeatMap.objects.filter(id__in=batch)
             .order_by("id")
             .annotate(wkb=AsWKB("geom__shape"))
             .values_list("fc__name", "geom_id", "wkb")
         )
+        if not rows:
+            # Every feature of the batch was deleted since it was sized
+            continue
         names, geom_ids, wkbs = zip(*rows)
         gdf = gpd.GeoDataFrame(
             {"feature_collection": list(names), "geom_id": list(geom_ids)},
@@ -212,10 +217,11 @@ def write_task_features(task_map, path):
         )
         del rows, wkbs
         pyogrio.write_dataframe(
-            gdf, path, layer=layer, driver="GPKG", append=i > 0,
+            gdf, path, layer=layer, driver="GPKG", append=written,
             geometry_type=geometry_type, promote_to_multi=True,
         )
-    return "Success"
+        written = True
+    return "Success" if written else "Empty"
 
 
 def merge_task_results(task_map, resource_ids=None, column_names=None):
@@ -258,18 +264,26 @@ def write_task_results(task_map, path, resource_ids=None, column_names=None):
     columns = {}
     try:
         written = 0
-        with scratch.open("w") as rows_out:
+        with scratch.open("w", encoding="utf-8") as rows_out:
             for row in _result_rows(task_map, resource_ids, column_names):
                 columns.update(dict.fromkeys(row))
                 rows_out.write(json.dumps(row) + "\n")
                 written += 1
         if not written:
             return "Empty"
-        with scratch.open() as rows_in, path.open("w", newline="") as csv_out:
+        with (
+            scratch.open(encoding="utf-8") as rows_in,
+            path.open("w", newline="", encoding="utf-8") as csv_out,
+        ):
             writer = csv.DictWriter(csv_out, fieldnames=list(columns), restval="", lineterminator="\n")
             writer.writeheader()
             for line in rows_in:
-                writer.writerow(json.loads(line))
+                writer.writerow(
+                    # NaN, which a float result can be, is an empty cell, as
+                    # pandas wrote it; csv would write "nan"
+                    {k: "" if isinstance(v, float) and math.isnan(v) else v
+                     for k, v in json.loads(line).items()}
+                )
     finally:
         scratch.unlink(missing_ok=True)
     return "Success"
