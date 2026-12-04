@@ -3,7 +3,7 @@ from unittest import mock
 
 from django.db import IntegrityError
 from django.db.models.expressions import RawSQL
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -66,6 +66,64 @@ class RequestViewStandardSubmissionTest(TestCase):
             req = Request.objects.get(id=resp.json()["id"])
             materialize_request(req)
         return resp
+
+    # --- request size limit (GEO-192, accounts.limits) ---------------------
+
+    def two_sets(self):
+        """A second feature, in a second boundary set."""
+        other_fc = FeatureCollection.objects.create(
+            name="fc2", path="/data/fc2", active=True, public=True
+        )
+        other = Feature.objects.create(shape="POINT(1 1)")
+        FeatMap.objects.create(fc=other_fc, geom=other)
+        return other
+
+    @override_settings(REQUEST_MAX_FEATURES=1)
+    def test_over_the_limit_across_sets_is_refused(self):
+        from analytics.models import Request
+
+        other = self.two_sets()
+        resp = self.submit(featureIds=[self.feature.id, other.id])
+
+        self.assertEqual(resp.status_code, 400)
+        body = resp.json()
+        self.assertEqual(body["feature_count"], 2)
+        self.assertEqual(body["max_features"], 1)
+        self.assertIn("one whole boundary set", body["error"])
+        self.assertFalse(Request.objects.exists())
+
+    @override_settings(REQUEST_MAX_FEATURES=1)
+    def test_one_whole_set_is_allowed_however_large(self):
+        second = Feature.objects.create(shape="POINT(2 2)")
+        FeatMap.objects.create(fc=self.fc, geom=second)
+
+        resp = self.submit(featureIds=[self.feature.id, second.id])
+
+        self.assertEqual(resp.status_code, 201)
+
+    @override_settings(REQUEST_MAX_FEATURES=2)
+    def test_up_to_the_limit_across_sets_is_allowed(self):
+        other = self.two_sets()
+
+        resp = self.submit(featureIds=[self.feature.id, other.id])
+
+        self.assertEqual(resp.status_code, 201)
+
+    @override_settings(REQUEST_MAX_FEATURES=1)
+    def test_the_permission_lifts_the_limit(self):
+        from django.contrib.auth import get_user_model
+        from django.contrib.auth.models import Permission
+
+        user = get_user_model().objects.create_user(
+            username="big", email="big@example.com", password="x"
+        )
+        user.user_permissions.add(Permission.objects.get(codename="large_requests"))
+        self.client.force_login(user)
+        other = self.two_sets()
+
+        resp = self.submit(email="big@example.com", featureIds=[self.feature.id, other.id])
+
+        self.assertEqual(resp.status_code, 201)
 
     def test_creates_task_with_dataset_id_and_resource_ids(self):
         resp = self.submit()

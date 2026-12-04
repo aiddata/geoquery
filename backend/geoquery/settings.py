@@ -929,6 +929,11 @@ MCP_AUTH_DISABLED = os.environ.get("MCP_AUTH_DISABLED", "False").lower() in (
 MCP_RESULTS_MAX_ROWS = int(os.environ.get("MCP_RESULTS_MAX_ROWS", "200"))
 MCP_RESULTS_MAX_COLUMNS = int(os.environ.get("MCP_RESULTS_MAX_COLUMNS", "25"))
 MCP_MAP_MAX_FEATURES = int(os.environ.get("MCP_MAP_MAX_FEATURES", "5000"))
+
+# The most features one request may hold across more than one boundary set,
+# for accounts without accounts.large_requests (see accounts.limits). A single
+# boundary set is always allowed whole, however large.
+REQUEST_MAX_FEATURES = int(os.environ.get("REQUEST_MAX_FEATURES", "100000"))
 MCP_MAP_MAX_BYTES = int(os.environ.get("MCP_MAP_MAX_BYTES", str(3 * 1024 * 1024)))
 MCP_MODEL_CONTENT_MAX_BYTES = int(
     os.environ.get("MCP_MODEL_CONTENT_MAX_BYTES", str(512 * 1024))

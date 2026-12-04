@@ -10,6 +10,8 @@
 	import { recipeNotice } from '#lib/loadRecipe.js';
 	import { openDetail } from '#lib/stepDetail.js';
 	import { customBoundary } from '#lib/stores/customBoundary.js';
+	import { requestSize } from '#lib/stores/requestLimit.js';
+	import RequestLimitNotice from '#lib/components/layout/RequestLimitNotice.svelte';
 	import { fetchDatasetDetail, fetchFeatureIds, submitRequest, type DatasetDetail, type SubmittedRequest, type CustomBoundaryPayload } from '#lib/api.js';
 	import { auth } from '#lib/stores/auth.js';
 	import { gtagEvent } from '#lib/analytics.js';
@@ -160,6 +162,9 @@
 			.catch(console.error);
 	});
 	let isCustomMode = $derived($customBoundary.saved && $customBoundary.active);
+	// Over the request size limit (#lib/stores/requestLimit): never submitted.
+	// The server refuses it too.
+	let overLimit = $derived($requestSize.over);
 	let canSubmit = $derived(
 		requestName.trim() !== '' &&
 		/^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$/.test(email) &&
@@ -167,6 +172,7 @@
 		invalidNames.size === 0 &&
 		(resolvedFeatureIds.length > 0 || isCustomMode) &&
 		(!isCustomMode || boundaryConsent) &&
+		!overLimit &&
 		!submitting
 	);
 
@@ -379,6 +385,8 @@
 									</Alert.Description>
 								</Alert.Root>
 							{/if}
+
+							<RequestLimitNotice context="review" />
 
 							{#if submitError}
 								<Alert.Root variant="destructive">

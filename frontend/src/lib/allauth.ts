@@ -14,6 +14,8 @@ export interface AllauthUser {
 	has_usable_password?: boolean;
 	/** Whether the user may use features in beta (see #lib/stores/features). */
 	is_beta_tester?: boolean;
+	/** Whether the user's requests are free of the size limit (see #lib/stores/requestLimit). */
+	can_submit_large_requests?: boolean;
 	/** The saved site theme; absent if never chosen while signed in (see stores/themeSync). */
 	theme?: 'system' | 'light' | 'dark' | null;
 }

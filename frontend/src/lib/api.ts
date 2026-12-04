@@ -65,6 +65,11 @@ export interface AppConfig {
 	protomaps_api_key: string;
 	/** Features limited to beta testers (see #lib/stores/features). */
 	beta_features: string[];
+	/**
+	 * The most features a request may hold across several boundary sets; one whole
+	 * set is always allowed (see #lib/stores/requestLimit).
+	 */
+	request_max_features: number;
 }
 
 let _configPromise: Promise<AppConfig> | null = null;
