@@ -174,18 +174,25 @@ export async function fetchBoundaryPresets(): Promise<BoundaryPreset[]> {
 }
 
 /**
- * Options for the boundary tile URLs. `shapes` asks for polygons where the selection
- * would otherwise be clusters, for a view that holds few of its features (GEO-143).
- * The server still sends clusters for a tile holding too many.
+ * Options for the boundary tile URLs (GEO-143). `shapes` asks for polygons where the
+ * selection would otherwise be clusters, for a view that holds few of its features;
+ * the server still sends clusters for a tile holding too many. `counts` asks for the
+ * selection's clusters whatever is drawn, for counting features, and an empty tile
+ * where the selection is never clusters.
  */
 export interface BoundaryTileOptions {
 	shapes?: boolean;
+	counts?: boolean;
+}
+
+function tileQuery(options: BoundaryTileOptions): string[] {
+	return [options.shapes ? 'shapes=1' : '', options.counts ? 'counts=1' : ''].filter(Boolean);
 }
 
 export function boundaryTileUrl(boundaryName: string, options: BoundaryTileOptions = {}): string {
 	const base = typeof window !== 'undefined' ? window.location.origin : '';
-	const query = options.shapes ? '?shapes=1' : '';
-	return `${base}/api/features/tiles/${boundaryName}/{z}/{x}/{y}.mvt${query}`;
+	const query = tileQuery(options);
+	return `${base}/api/features/tiles/${boundaryName}/{z}/{x}/{y}.mvt${query.length ? `?${query.join('&')}` : ''}`;
 }
 
 /** MVT layer name of the multi-collection tiles (MULTI_TILE_LAYER in backend/features/views.py). */
@@ -209,8 +216,8 @@ export const CLUSTER_MAX_ZOOM = 8;
 export function multiBoundaryTileUrl(fcIds: number[], options: BoundaryTileOptions = {}): string {
 	const base = typeof window !== 'undefined' ? window.location.origin : '';
 	const ids = [...new Set(fcIds)].sort((a, b) => a - b);
-	const shapes = options.shapes ? '&shapes=1' : '';
-	return `${base}/api/features/multitiles/{z}/{x}/{y}.mvt?fc=${ids.join(',')}${shapes}`;
+	const query = [`fc=${ids.join(',')}`, ...tileQuery(options)].join('&');
+	return `${base}/api/features/multitiles/{z}/{x}/{y}.mvt?${query}`;
 }
 
 // ── Dataset types ──────────────────────────────────────────────

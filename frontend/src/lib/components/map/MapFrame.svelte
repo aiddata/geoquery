@@ -47,6 +47,8 @@
 	// Whether the boundary source asks for polygons where the selection would be
 	// clusters, because few of its features are in view (see updateDrawMode)
 	let drawShapes = false;
+	// Tile URL the count source was built for
+	let countUrlOnMap: string | null = null;
 	let prevSelectedIds: number[] = [];
 	// Cluster ring images: see onRingImageMissing and setRingPalette
 	let ringPalette: string[] = [];
@@ -201,11 +203,15 @@
 
 	// A large selection is clusters below zoom 9 (CLUSTER_MIN_FEATURES in
 	// backend/features/views.py), however few of its features are in view. When
-	// the clusters in view hold at most SHAPES_IN_VIEW features, the map asks for
-	// polygons instead; when more than CLUSTERS_IN_VIEW are in view, it goes back.
-	// The gap keeps a view near the limit from switching back and forth.
-	const SHAPES_IN_VIEW = 2000;
-	const CLUSTERS_IN_VIEW = 3000;
+	// the tiles covering the view hold at most SHAPES_MAX_FEATURES of them, the
+	// map asks for polygons instead. Counted over whole tiles, not the view, so
+	// that every tile shown is under the server's own limit
+	// (SHAPES_TILE_MAX_FEATURES, 4000) and none comes back as clusters.
+	const SHAPES_MAX_FEATURES = 3000;
+	// The selection's clusters, whatever the boundary source draws, for counting
+	// (counts=1 tiles): drawn invisibly, so MapLibre loads them.
+	const COUNT_SOURCE = 'fc-count';
+	const COUNT_LAYER = 'fc-count-points';
 
 	// Ring arcs are whole steps of 360 / CLUSTER_RING_STEPS degrees, so the ring
 	// images (one per distinct radius and split) stay few. A boundary with any
@@ -698,40 +704,92 @@
 		setRingPalette(m, labelId, styles);
 	}
 
+	/** The count source's tile URL for a selection: the boundary tiles' own, with counts=1. */
+	function countTileUrl(styles: FcStyle[]): string {
+		return styles.length >= 2
+			? multiBoundaryTileUrl(styles.map((s) => s.id), { counts: true })
+			: boundaryTileUrl(styles[0].name, { counts: true });
+	}
+
+	// Keep the count source on the selection: rebuilt when it changes
+	$effect(() => {
+		if (!map || !mapReady) return;
+		const m = map;
+		const styles = [...fcStyles];
+		const url = styles.length ? countTileUrl(styles) : null;
+		if (url === countUrlOnMap && (url === null || m.getSource(COUNT_SOURCE))) return;
+		removeLayers(m, COUNT_LAYER);
+		if (m.getSource(COUNT_SOURCE)) m.removeSource(COUNT_SOURCE);
+		countUrlOnMap = url;
+		if (url === null) return;
+		const bounds = unionBbox(styles.map((s) => s.bbox));
+		m.addSource(COUNT_SOURCE, {
+			type: 'vector',
+			tiles: [url],
+			minzoom: 0,
+			maxzoom: CLUSTER_MAX_ZOOM,
+			...(bounds ? { bounds } : {})
+		});
+		m.addLayer({
+			id: COUNT_LAYER,
+			type: 'circle',
+			source: COUNT_SOURCE,
+			'source-layer': CLUSTER_TILE_LAYER,
+			// Not needed above CLUSTER_MAX_ZOOM, where every tile is polygons
+			maxzoom: CLUSTER_MAX_ZOOM + 1,
+			paint: { 'circle-radius': 1, 'circle-opacity': 0 }
+		});
+	});
+
+	/** [west, south, east, north] of the tiles at zoom z that cover the view. */
+	function coveringTiles(m: maplibregl.Map, z: number): [number, number, number, number] {
+		const n = 2 ** z;
+		const b = m.getBounds();
+		const clampLat = (lat: number) => Math.max(-85.0511, Math.min(85.0511, lat));
+		const tx = (lon: number) =>
+			Math.min(n - 1, Math.max(0, Math.floor(((Math.max(-180, Math.min(180, lon)) + 180) / 360) * n)));
+		const ty = (lat: number) => {
+			const r = (clampLat(lat) * Math.PI) / 180;
+			return Math.min(n - 1, Math.max(0, Math.floor(((1 - Math.asinh(Math.tan(r)) / Math.PI) / 2) * n)));
+		};
+		const lon = (x: number) => (x / n) * 360 - 180;
+		const lat = (y: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n))) * 180) / Math.PI;
+		return [lon(tx(b.getWest())), lat(ty(b.getSouth()) + 1), lon(tx(b.getEast()) + 1), lat(ty(b.getNorth()))];
+	}
+
 	/**
-	 * Ask for polygons or clusters, by how many of the selection's features are in
-	 * view (GEO-143). Run whenever the map settles.
-	 *
-	 * Showing clusters, every feature is in exactly one of them, so their counts
-	 * add up to the features in view. Showing polygons, the distinct polygons in
-	 * view are counted, plus any clusters from tiles the server kept as clusters
-	 * because they hold too many features.
+	 * Ask for polygons or clusters, by how many of the selection's features the
+	 * tiles covering the view hold (GEO-143). Counted from the count source, which
+	 * is clusters whatever the boundary source draws, so zooming in and zooming out
+	 * measure the same thing and switch at the same place. Every feature is in
+	 * exactly one cluster, so the clusters' counts add up to the features.
 	 */
 	function updateDrawMode(m: maplibregl.Map, styles: FcStyle[]) {
 		// Above CLUSTER_MAX_ZOOM every tile is polygons, whatever is asked for:
 		// changing the URL there would only reload them.
-		if (!styles.length || Math.floor(m.getZoom()) > CLUSTER_MAX_ZOOM) return;
+		const z = Math.floor(m.getZoom());
+		if (!styles.length || z > CLUSTER_MAX_ZOOM) return;
+		if (!m.getSource(COUNT_SOURCE) || !m.isSourceLoaded(COUNT_SOURCE)) return;
 		const multi = styles.length >= 2;
-		const source = multi ? MULTI_SOURCE : fcSourceId(styles[0].name);
-		const clusterLayer = multi ? MULTI_CLUSTER : fcClusterId(styles[0].name);
-		const fillLayer = multi ? MULTI_FILL : fcFillId(styles[0].name);
-		const tiles = m.getSource(source) as maplibregl.VectorTileSource | undefined;
-		if (!tiles || !m.getLayer(clusterLayer) || !m.getLayer(fillLayer)) return;
+		const tiles = m.getSource(multi ? MULTI_SOURCE : fcSourceId(styles[0].name)) as
+			| maplibregl.VectorTileSource
+			| undefined;
+		if (!tiles) return;
 
-		const clusters = m.queryRenderedFeatures({ layers: [clusterLayer] });
-		const inClusters = clusters.reduce((sum, f) => sum + Number(f.properties?.count ?? 0), 0);
-		let shapes = drawShapes;
-		if (!drawShapes) {
-			shapes = clusters.length > 0 && inClusters <= SHAPES_IN_VIEW;
-		} else {
-			// A polygon crossing tile edges is one rendered feature per tile
-			const polygons = new Set(
-				m
-					.queryRenderedFeatures({ layers: [fillLayer] })
-					.map((f) => (multi ? `${f.properties?.fc_id}:${f.properties?.id}` : String(f.id)))
-			);
-			shapes = polygons.size + inClusters <= CLUSTERS_IN_VIEW;
+		const [west, south, east, north] = coveringTiles(m, z);
+		// World copies at low zoom repeat the same tile's points
+		const seen = new Set<string>();
+		let features = 0;
+		for (const f of m.querySourceFeatures(COUNT_SOURCE, { sourceLayer: CLUSTER_TILE_LAYER })) {
+			if (f.geometry.type !== 'Point') continue;
+			const [lng, lat] = f.geometry.coordinates;
+			const count = Number(f.properties?.count ?? 0);
+			const key = `${lng},${lat},${count}`;
+			if (seen.has(key) || lng < west || lng > east || lat < south || lat > north) continue;
+			seen.add(key);
+			features += count;
 		}
+		const shapes = features <= SHAPES_MAX_FEATURES;
 		if (shapes === drawShapes) return;
 		drawShapes = shapes;
 		tiles.setTiles([
@@ -745,10 +803,17 @@
 		if (!map || !mapReady) return;
 		const m = map;
 		const styles = fcStyles;
-		const onIdle = () => updateDrawMode(m, styles);
-		m.on('idle', onIdle);
+		const update = () => updateDrawMode(m, styles);
+		// As soon as the count tiles for a new view are in, before the boundary
+		// tiles finish; and after a move whose count tiles were already loaded.
+		const onData = (e: maplibregl.MapSourceDataEvent) => {
+			if (e.sourceId === COUNT_SOURCE) update();
+		};
+		m.on('sourcedata', onData);
+		m.on('moveend', update);
 		return () => {
-			m.off('idle', onIdle);
+			m.off('sourcedata', onData);
+			m.off('moveend', update);
 		};
 	});
 
