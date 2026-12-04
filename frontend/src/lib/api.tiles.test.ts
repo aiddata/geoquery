@@ -15,4 +15,13 @@ describe('boundary tile URLs', () => {
 			'/api/features/multitiles/{z}/{x}/{y}.mvt?fc=1,3&shapes=1'
 		);
 	});
+
+	test('counts tiles carry their own flag', () => {
+		expect(boundaryTileUrl('gB_USA_ADM1', { counts: true })).toBe(
+			'/api/features/tiles/gB_USA_ADM1/{z}/{x}/{y}.mvt?counts=1'
+		);
+		expect(multiBoundaryTileUrl([2], { counts: true })).toBe(
+			'/api/features/multitiles/{z}/{x}/{y}.mvt?fc=2&counts=1'
+		);
+	});
 });

@@ -677,6 +677,32 @@ class ClusteredTileTests(ReplicaReadsTestMixin, TestCase):
         self.assertNotIn("clusters", layers)
         self.assertIn("big", layers)
 
+    def test_counts_tiles_are_clusters_whatever_is_drawn(self):
+        fcs = ",".join(str(fc.id) for fc in self.fcs)
+        url = f"/api/features/multitiles/{self._shapes_tile()}.mvt?fc={fcs}"
+        plain = decode_mvt_properties(self.client.get(url).content)
+        counts = decode_mvt_properties(self.client.get(url + "&counts=1&shapes=1").content)
+        self.assertEqual(counts, plain)
+        self.assertIn("clusters", counts)
+
+    def test_counts_tiles_are_empty_where_the_selection_is_never_clusters(self):
+        from features.clusters import CLUSTER_MAX_ZOOM
+
+        url = f"/api/features/multitiles/{self._shapes_tile()}.mvt?fc={self.small.id}&counts=1"
+        self.assertEqual(self.client.get(url).content, b"")
+        lon, lat = self._scatter(1, 1, -2, -2, 8)[0]
+        zxy = tile_at(CLUSTER_MAX_ZOOM + 1, lon + 0.005, lat + 0.005)
+        fcs = ",".join(str(fc.id) for fc in self.fcs)
+        url = f"/api/features/multitiles/{zxy}.mvt?fc={fcs}&counts=1"
+        self.assertEqual(self.client.get(url).content, b"")
+
+    def test_counts_on_the_single_collection_endpoint(self):
+        url = f"/api/features/tiles/big/{self._shapes_tile()}.mvt"
+        self.assertEqual(
+            decode_mvt_properties(self.client.get(url + "?counts=1").content),
+            decode_mvt_properties(self.client.get(url).content),
+        )
+
     def test_polygons_above_max_zoom(self):
         from features.clusters import CLUSTER_MAX_ZOOM
 
