@@ -43,6 +43,12 @@ CLUSTER_TILE_LAYER = "clusters"
 # India ADM5 (650k features) is 96 MB of polygons even at the coarsest
 # simplification tier.
 CLUSTER_MIN_FEATURES = 2000
+# A selection over CLUSTER_MIN_FEATURES is still drawn as polygons in a tile
+# requested with shapes=1, if the tile holds at most this many of its features.
+# The map asks for that when the tiles it shows hold few features between them
+# (GEO-143: MapFrame.svelte, SHAPES_MAX_FEATURES, counted from counts=1 tiles),
+# so a tile over this is a safety net, and is clusters as without shapes=1.
+SHAPES_TILE_MAX_FEATURES = 4000
 
 # Every collection in the catalog fits (719 today), and the comma-separated
 # list stays well under nginx's 8 KB request line.
@@ -156,6 +162,13 @@ def feature_collection_vector_tiles(request, fc_name, z, x, y):
     - fc_name: Name of the feature collection
     - z, x, y: Tile coordinates (zoom, x, y)
 
+    Query parameters:
+    - shapes=1: polygons rather than clusters, where the tile allows it
+      (_clusters_tile)
+    - counts=1: the selection's clusters whatever is drawn, for the map to
+      count features with; empty where the selection is never clusters
+      (_selection_clusters)
+
     Returns Mapbox Vector Tile (MVT) format for use with MapLibre GL JS.
     Standard FCs use pre-simplified matviews. User-upload FCs use per-request
     dynamic simplification to avoid rebuilding shared matviews for unknown geometry.
@@ -200,7 +213,12 @@ def feature_collection_vector_tiles(request, fc_name, z, x, y):
     # geometry read -- by far the hottest query in the app -- goes to a standby.
     with connections["replica"].cursor() as cursor:
         # User uploads have no points, so they never cluster.
-        if not fc.is_user_upload and _clusters_selection(cursor, z, [fc.id]):
+        if _wants_counts(request):
+            clustered = not fc.is_user_upload and _selection_clusters(cursor, z, [fc.id])
+            body = _cluster_layer(cursor, z, x, y, [fc.id]) if clustered else b""
+        elif not fc.is_user_upload and _clusters_tile(
+            cursor, z, x, y, [fc.id], _wants_shapes(request)
+        ):
             body = _cluster_layer(cursor, z, x, y, [fc.id])
         else:
             cursor.execute(sql, params)
@@ -221,6 +239,11 @@ def multi_feature_collection_vector_tiles(request, z, x, y):
 
     Query parameters:
     - fc: comma-separated FeatureCollection ids
+    - shapes=1: polygons rather than clusters, where the tile allows it
+      (_clusters_tile)
+    - counts=1: the selection's clusters whatever is drawn, for the map to
+      count features with; empty where the selection is never clusters
+      (_selection_clusters)
 
     All features go into a single layer, MULTI_TILE_LAYER, each carrying `id`
     (Feature.id), `fc_id` and `name`, so the map styles the selection with one
@@ -250,7 +273,10 @@ def multi_feature_collection_vector_tiles(request, z, x, y):
         sql = _mvt_sql_multi(table) if table else _mvt_sql_multi_raw()
         with connections["replica"].cursor() as cursor:
             fc_ids = [fc.id for fc in fcs]
-            if _clusters_selection(cursor, z, fc_ids):
+            if _wants_counts(request):
+                clustered = _selection_clusters(cursor, z, fc_ids)
+                body = _cluster_layer(cursor, z, x, y, fc_ids) if clustered else b""
+            elif _clusters_tile(cursor, z, x, y, fc_ids, _wants_shapes(request)):
                 body = _cluster_layer(cursor, z, x, y, fc_ids)
             else:
                 # Param order: layer_name, z/x/y (AsMVTGeom), fc_ids, z/x/y (&&), z/x/y (Intersects).
@@ -294,11 +320,19 @@ def _simplified_table_for_zoom(z):
     return None
 
 
-def _clusters_selection(cursor, z, fc_ids):
-    """Whether tiles at zoom z draw this selection as clusters.
+def _wants_shapes(request):
+    return request.GET.get("shapes") == "1"
 
-    Counted from the zoom-0 clusters: a handful of rows per collection.
-    """
+
+def _wants_counts(request):
+    return request.GET.get("counts") == "1"
+
+
+def _selection_clusters(cursor, z, fc_ids):
+    """Whether the selection is clusters at zoom z unless shapes asks otherwise:
+    up to CLUSTER_MAX_ZOOM, when the whole selection holds at least
+    CLUSTER_MIN_FEATURES, counted from the zoom-0 clusters (a handful of rows
+    per collection)."""
     if z > CLUSTER_MAX_ZOOM:
         return False
     cursor.execute(
@@ -307,6 +341,27 @@ def _clusters_selection(cursor, z, fc_ids):
         [fc_ids],
     )
     return cursor.fetchone()[0] >= CLUSTER_MIN_FEATURES
+
+
+def _clusters_tile(cursor, z, x, y, fc_ids, shapes):
+    """Whether this tile draws the selection as clusters rather than polygons.
+
+    Clusters where _selection_clusters says so. With shapes, the map has
+    counted few features in the tiles it shows, so the tile is polygons anyway
+    when it holds at most SHAPES_TILE_MAX_FEATURES, counted from the finest
+    clusters whose points fall in it.
+    """
+    if not _selection_clusters(cursor, z, fc_ids):
+        return False
+    if not shapes:
+        return True
+    cursor.execute(
+        f"SELECT coalesce(sum(n), 0) FROM {CLUSTER_POINTS_TABLE}"
+        " WHERE fc_id = ANY(%s::integer[]) AND z = %s"
+        " AND pt && ST_TileEnvelope(%s, %s, %s)",
+        [fc_ids, CLUSTER_MAX_ZOOM, z, x, y],
+    )
+    return cursor.fetchone()[0] > SHAPES_TILE_MAX_FEATURES
 
 
 def _cluster_layer(cursor, z, x, y, fc_ids):

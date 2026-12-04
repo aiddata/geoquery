@@ -65,6 +65,11 @@ export interface AppConfig {
 	protomaps_api_key: string;
 	/** Features limited to beta testers (see #lib/stores/features). */
 	beta_features: string[];
+	/**
+	 * The most features a request may hold across several boundary sets; one whole
+	 * set is always allowed (see #lib/stores/requestLimit).
+	 */
+	request_max_features: number;
 }
 
 let _configPromise: Promise<AppConfig> | null = null;
@@ -173,9 +178,26 @@ export async function fetchBoundaryPresets(): Promise<BoundaryPreset[]> {
 	return response.json();
 }
 
-export function boundaryTileUrl(boundaryName: string): string {
+/**
+ * Options for the boundary tile URLs (GEO-143). `shapes` asks for polygons where the
+ * selection would otherwise be clusters, for a view that holds few of its features;
+ * the server still sends clusters for a tile holding too many. `counts` asks for the
+ * selection's clusters whatever is drawn, for counting features, and an empty tile
+ * where the selection is never clusters.
+ */
+export interface BoundaryTileOptions {
+	shapes?: boolean;
+	counts?: boolean;
+}
+
+function tileQuery(options: BoundaryTileOptions): string[] {
+	return [options.shapes ? 'shapes=1' : '', options.counts ? 'counts=1' : ''].filter(Boolean);
+}
+
+export function boundaryTileUrl(boundaryName: string, options: BoundaryTileOptions = {}): string {
 	const base = typeof window !== 'undefined' ? window.location.origin : '';
-	return `${base}/api/features/tiles/${boundaryName}/{z}/{x}/{y}.mvt`;
+	const query = tileQuery(options);
+	return `${base}/api/features/tiles/${boundaryName}/{z}/{x}/{y}.mvt${query.length ? `?${query.join('&')}` : ''}`;
 }
 
 /** MVT layer name of the multi-collection tiles (MULTI_TILE_LAYER in backend/features/views.py). */
@@ -189,14 +211,18 @@ export const MULTI_TILE_LAYER = 'boundaries';
  */
 export const CLUSTER_TILE_LAYER = 'clusters';
 
+/** The highest zoom whose tiles can hold clusters (CLUSTER_MAX_ZOOM in backend/features/clusters.py). */
+export const CLUSTER_MAX_ZOOM = 8;
+
 /**
  * Tiles holding several boundaries in one layer, each feature tagged with its `fc_id`.
  * Ids are sorted and deduplicated so a selection always maps to the same URL.
  */
-export function multiBoundaryTileUrl(fcIds: number[]): string {
+export function multiBoundaryTileUrl(fcIds: number[], options: BoundaryTileOptions = {}): string {
 	const base = typeof window !== 'undefined' ? window.location.origin : '';
 	const ids = [...new Set(fcIds)].sort((a, b) => a - b);
-	return `${base}/api/features/multitiles/{z}/{x}/{y}.mvt?fc=${ids.join(',')}`;
+	const query = [`fc=${ids.join(',')}`, ...tileQuery(options)].join('&');
+	return `${base}/api/features/multitiles/{z}/{x}/{y}.mvt?${query}`;
 }
 
 // ── Dataset types ──────────────────────────────────────────────
