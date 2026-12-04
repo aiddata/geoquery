@@ -31,7 +31,7 @@ from analytics.models import ExtractTask, ProcessingOption, Request, RequestMap
 from analytics.services import feature_column_names, requested_resource_ids
 from analytics.tasks.documentation import DocBuilder
 from analytics.tasks.email import GeoEmail, plain_and_html
-from analytics.tasks.merge import merge_task_results, write_task_features
+from analytics.tasks.merge import write_task_features, write_task_results
 
 logger = getLogger(__name__)
 
@@ -994,8 +994,12 @@ def _build_output(request, task_map, download_server, requests_dir, assets_dir, 
         request_documentation = build_dir / f"{request_id}_documentation.html"
         request_json = build_dir / "request_details.json"
 
-        merge_status, merge_df = merge_task_results(
+        # Written straight to the file a batch of features at a time: building
+        # the table in memory first could not fit large requests
+        # (analytics.tasks.merge).
+        merge_status = write_task_results(
             task_map,
+            request_csv,
             resource_ids=requested_resource_ids(request),
             column_names=feature_column_names(request),
         )
@@ -1004,7 +1008,6 @@ def _build_output(request, task_map, download_server, requests_dir, assets_dir, 
                 f"No extracts merged for request {request_id}. Merge status: {merge_status}"
             )
         logger.info("Merge completed for request %s", request_id)
-        merge_df.to_csv(request_csv, index=False)
 
         doc = DocBuilder(request, request_documentation, download_server)
         bd_status = doc.build_doc()

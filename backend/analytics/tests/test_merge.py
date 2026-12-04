@@ -413,7 +413,9 @@ class MergeQueryCountTestCase(TestCase):
 
     def test_query_count_does_not_grow_with_task_count(self):
         small = self.build(self.dataset, 2)
-        with self.assertNumQueries(5) as ctx:
+        # Each task's feature (one per dataset), then tasks, data, featmaps,
+        # collections and resources.
+        with self.assertNumQueries(6) as ctx:
             status, df = merge_task_results(small)
         self.assertEqual(status, "Success")
         self.assertEqual(len(df), 2)
@@ -428,7 +430,9 @@ class MergeQueryCountTestCase(TestCase):
     def test_each_dataset_stays_pruned(self):
         task_map = {**self.build(self.dataset, 3), **self.build(self.other, 3, start=50)}
 
-        with self.assertNumQueries(7) as ctx:
+        # Each task's feature and the tasks and data, per dataset; featmaps,
+        # collections and resources once.
+        with self.assertNumQueries(9) as ctx:
             status, df = merge_task_results(task_map)
 
         self.assertEqual(status, "Success")
@@ -454,9 +458,10 @@ class MergeQueryCountTestCase(TestCase):
         task_map = self.build(self.dataset, 6, start=500)
 
         with mock.patch.object(merge_module, "MERGE_CHUNK_SIZE", 2):
-            # 3 chunks x (tasks + data + featmaps), plus collections and
-            # resources fetched exactly once for the whole merge.
-            with self.assertNumQueries(3 * 3 + 1 + 1) as ctx:
+            # Each task's feature once, then 3 chunks x (tasks + data +
+            # featmaps), plus collections and resources fetched exactly once
+            # for the whole merge.
+            with self.assertNumQueries(1 + 3 * 3 + 1 + 1) as ctx:
                 status, df = merge_task_results(task_map)
 
         self.assertEqual(status, "Success")
@@ -471,6 +476,118 @@ class MergeQueryCountTestCase(TestCase):
             sum(1 for q in sql if "dataset_resources" in q), 1,
             "dataset resources were re-fetched per chunk",
         )
+
+
+class WriteTaskResultsTestCase(TestCase):
+    """write_task_results writes merge_task_results' table straight to a CSV,
+    a batch of features at a time, instead of building it in memory."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.fc = FeatureCollection.objects.create(name="fc1", path="/data/fc1", active=True)
+        cls.rasters = Dataset.objects.create(name="ds1", path="/data/ds1", active=True)
+        cls.counts = Dataset.objects.create(name="ds2", path="/data/ds2", active=True)
+        cls.mean = ProcessingOption.objects.create(
+            dataset=cls.rasters, short_name="mean", function="rasterstats_default_mean", active=True,
+        )
+        cls.count = ProcessingOption.objects.create(
+            dataset=cls.counts, short_name="count", function="rasterstats_default_count", active=True,
+        )
+        cls.r2020 = DatasetResource.objects.create(dataset=cls.rasters, name="ds1_2020", path="a.tif")
+        cls.r2021 = DatasetResource.objects.create(dataset=cls.rasters, name="ds1_2021", path="b.tif")
+        cls.events = DatasetResource.objects.create(dataset=cls.counts, name="ds2_events", path="c.tif")
+
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+
+    def feature(self, i, attr=None):
+        return FeatMap.objects.create(
+            fc=self.fc, geom=Feature.objects.create(shape=Point(i, 0)), name=f"F{i}",
+            attr=attr if attr is not None else {"shapeName": f"Place {i}", "shapeISO": ""},
+        )
+
+    def task(self, fm, dataset, po, resource, **value):
+        task = ExtractTask.objects.create(
+            resource_ids=[resource.id], dataset_id=dataset.id, fm=fm, po=po, status=1,
+        )
+        ExtractData.objects.create(
+            extract_task=task, dataset_id=dataset.id, name=po.short_name, **value
+        )
+        return task
+
+    def build(self):
+        """Three features. Their tasks come dataset by dataset, as a request's
+        do, so each feature's results are spread across task_map; one feature
+        has no count, so the count column has a gap; one has no attributes."""
+        a, b, c = self.feature(1), self.feature(2), self.feature(3, attr={})
+        tasks = [
+            self.task(a, self.rasters, self.mean, self.r2020, float_value=1.5),
+            self.task(b, self.rasters, self.mean, self.r2020, float_value=2.5),
+            self.task(c, self.rasters, self.mean, self.r2020, float_value=3.5),
+            self.task(a, self.rasters, self.mean, self.r2021, float_value=10.25),
+            self.task(c, self.counts, self.count, self.events, int_value=12),
+            self.task(b, self.counts, self.count, self.events, int_value=7),
+        ]
+        # a's 2021 mean exists; b has a count; a has no count: a gap
+        ExtractTask.objects.filter(id=tasks[5].id).update(fm=b)
+        return {t.id: t.dataset_id for t in tasks}, (a, b, c)
+
+    def write(self, task_map, name="results.csv"):
+        from analytics.tasks.merge import write_task_results
+
+        path = self.dir / name
+        return write_task_results(task_map, path), path
+
+    def test_the_csv_reads_back_as_the_table_would(self):
+        task_map, _ = self.build()
+        status, path = self.write(task_map)
+        self.assertEqual(status, "Success")
+
+        _, df = merge_task_results(task_map)
+        old = self.dir / "old.csv"
+        df.to_csv(old, index=False)
+        pd.testing.assert_frame_equal(pd.read_csv(path), pd.read_csv(old))
+
+    def test_each_feature_is_one_row_in_order_of_its_first_task(self):
+        from analytics.tasks import merge as merge_module
+
+        task_map, (a, b, c) = self.build()
+        # Chunks of one task: a feature's tasks still land in one row.
+        with mock.patch.object(merge_module, "MERGE_CHUNK_SIZE", 1):
+            _, path = self.write(task_map)
+
+        df = pd.read_csv(path)
+        self.assertEqual(df["geom_id"].tolist(), [a.geom_id, b.geom_id, c.geom_id])
+        self.assertEqual(
+            list(df.columns),
+            [
+                # jsonb keeps attribute keys shortest first
+                "feature_collection", "geom_id", "boundary.shapeISO", "boundary.shapeName",
+                "ds1_2020.mean", "ds1_2021.mean", "ds2_events.count",
+            ],
+        )
+        self.assertEqual(df.loc[0, "ds1_2021.mean"], 10.25)
+        self.assertTrue(pd.isna(df.loc[0, "ds2_events.count"]))
+
+    def test_an_integer_column_with_gaps_stays_integers(self):
+        # pandas wrote these as floats ("12.0") once a gap made the column float.
+        task_map, _ = self.build()
+        _, path = self.write(task_map)
+
+        lines = path.read_text().splitlines()
+        self.assertTrue(lines[2].endswith(",7"), lines[2])
+        self.assertTrue(lines[3].endswith(",12"), lines[3])
+        self.assertTrue(lines[1].endswith(","), "a's missing count is an empty cell")
+
+    def test_nothing_to_write_is_empty_and_leaves_no_files(self):
+        status, path = self.write({})
+        self.assertEqual(status, "Empty")
+        self.assertEqual(list(self.dir.iterdir()), [])
 
 
 class WriteTaskFeaturesTestCase(TestCase):
