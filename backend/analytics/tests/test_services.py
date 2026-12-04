@@ -261,7 +261,7 @@ class CreateRequestTests(SubmissionFixture):
         Dataset.objects.filter(pk=self.dataset.pk).update(public=False)
 
         with self.assertRaises(NoExtractTasksError):
-            materialize_request(created.request)
+            materialize_request(created.request, rerun=True)
 
     def test_materialize_request_is_idempotent_on_rerun(self):
         # Broker redelivery, or someone manually re-triggering a stuck
@@ -279,7 +279,7 @@ class CreateRequestTests(SubmissionFixture):
 
         materialize_request(created.request)
         created.request.refresh_from_db()
-        materialize_request(created.request)
+        self.assertTrue(materialize_request(created.request, rerun=True))
 
         self.assertEqual(ExtractTask.objects.count(), 8)
         self.assertEqual(
@@ -393,6 +393,239 @@ class CreateRequestTests(SubmissionFixture):
             "extract_tasks statement count is scaling with task count: "
             + "\n".join(task_statements),
         )
+
+    def test_materialization_in_batches_builds_the_same_tasks(self):
+        # Batches of one task and one feature id: every statement in
+        # _build_tasks and _feature_refs runs once per item, and the result
+        # must be what one batch would give. A first request covers three of
+        # the five features, so the second both reuses and creates tasks.
+        from unittest import mock
+
+        more = [Feature.objects.create(shape="POINT(1 1)") for _ in range(3)]
+        for f in more:
+            FeatMap.objects.create(fc=self.fc, geom=f)
+        feature_ids = self.feature_ids + [f.id for f in more]
+
+        with (
+            mock.patch("analytics.services.TASK_BATCH", 1),
+            mock.patch("analytics.services.FEATURE_ID_BATCH", 1),
+        ):
+            first = self.create(feature_ids=feature_ids[:3])
+            second = self.create(feature_ids=feature_ids)
+
+        # 5 features x 2 resources x 2 options
+        self.assertEqual(second.task_count, 20)
+        self.assertEqual(ExtractTask.objects.count(), 20)
+        self.assertEqual(RequestMap.objects.filter(request=first.request).count(), 12)
+        self.assertEqual(RequestMap.objects.filter(request=second.request).count(), 20)
+        second.request.refresh_from_db()
+        self.assertEqual(second.request.status, -1)
+        self.assertEqual(second.request.data["task_count"], 20)
+
+    def test_specs_share_one_feature_list(self):
+        from unittest import mock
+
+        from analytics import services
+
+        with mock.patch.object(
+            services, "_feature_refs", wraps=services._feature_refs
+        ) as feature_refs:
+            plan = resolve_request_plan(
+                None, self.feature_ids, [self.spec(), self.spec(extractTypes=["mean"])]
+            )
+
+        feature_refs.assert_called_once()
+        self.assertIs(plan.resolved[0].fms, plan.resolved[1].fms)
+
+    def test_overlapping_specs_link_each_task_once(self):
+        # Both specs ask for 2019: its tasks are reached twice, linked once.
+        created = self.create(
+            datasets=[
+                self.spec(resources=["ds_2019"]),
+                self.spec(resources=["ds_2019", "ds_2020"]),
+            ]
+        )
+
+        self.assertEqual(ExtractTask.objects.count(), 8)
+        links = RequestMap.objects.filter(request=created.request)
+        self.assertEqual(links.count(), 8)
+        self.assertEqual(links.values("task_id").distinct().count(), 8)
+        self.assertEqual(created.request.data["task_count"], 8)
+
+    def submitted(self):
+        return create_request(
+            user=None, contact="a@example.com", name="My export",
+            feature_ids=self.feature_ids, datasets=[self.spec()],
+        ).request
+
+    def test_a_request_another_run_is_materializing_is_left_alone(self):
+        from django.utils import timezone
+
+        request = self.submitted()
+        Request.objects.filter(id=request.id).update(process_time=timezone.now())
+
+        self.assertFalse(materialize_request(request))
+
+        request.refresh_from_db()
+        self.assertEqual(request.status, 4)
+        self.assertFalse(RequestMap.objects.filter(request=request).exists())
+        self.assertEqual(ExtractTask.objects.count(), 0)
+
+    def test_a_stale_claim_is_taken_over(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from analytics.services import MATERIALIZE_CLAIM_STALE
+
+        request = self.submitted()
+        Request.objects.filter(id=request.id).update(
+            process_time=timezone.now() - MATERIALIZE_CLAIM_STALE - timedelta(minutes=1)
+        )
+
+        self.assertTrue(materialize_request(request))
+
+        request.refresh_from_db()
+        self.assertEqual(request.status, -1)
+        self.assertIsNone(request.process_time)
+        self.assertEqual(RequestMap.objects.filter(request=request).count(), 8)
+
+    def test_a_run_that_loses_its_claim_stops(self):
+        # After its first batch, another run takes the request over.
+        from datetime import timedelta
+        from unittest import mock
+
+        from django.utils import timezone
+
+        from analytics import services
+
+        request = self.submitted()
+        theirs = timezone.now() + timedelta(seconds=30)
+        real = services._build_task_batch
+        calls = []
+
+        def build_then_lose_the_claim(resolved, fms):
+            calls.append(1)
+            if len(calls) == 1:
+                Request.objects.filter(id=request.id).update(process_time=theirs)
+            return real(resolved, fms)
+
+        with (
+            mock.patch.object(services, "TASK_BATCH", 1),
+            mock.patch.object(services, "_build_task_batch", side_effect=build_then_lose_the_claim),
+        ):
+            self.assertFalse(materialize_request(request))
+
+        self.assertEqual(len(calls), 1, "no batch may run after the claim is lost")
+        request.refresh_from_db()
+        self.assertEqual(request.status, 4)
+        self.assertEqual(request.process_time, theirs, "the other run's claim is left alone")
+
+    def test_a_deferral_part_way_releases_the_claim(self):
+        from unittest import mock
+
+        from analytics import services
+        from analytics.services import MaterializationDeferred
+
+        request = self.submitted()
+        real = services._guard_materialization
+        calls = []
+
+        def defer_the_second_batch(*args):
+            calls.append(1)
+            if len(calls) == 2:
+                raise MaterializationDeferred("inputs are being reset")
+            return real(*args)
+
+        with (
+            mock.patch.object(services, "TASK_BATCH", 1),
+            mock.patch.object(services, "_guard_materialization", side_effect=defer_the_second_batch),
+            self.assertRaises(MaterializationDeferred),
+        ):
+            materialize_request(request)
+
+        request.refresh_from_db()
+        self.assertEqual(request.status, 4)
+        self.assertIsNone(request.process_time, "a retry must not wait for the claim to go stale")
+        # The first batch, one feature's 4 tasks, committed linked.
+        self.assertEqual(RequestMap.objects.filter(request=request).count(), 4)
+
+        # The retry picks up where it can, reusing what was built.
+        self.assertTrue(materialize_request(request))
+        request.refresh_from_db()
+        self.assertEqual(request.status, -1)
+        self.assertEqual(RequestMap.objects.filter(request=request).count(), 8)
+        self.assertEqual(ExtractTask.objects.count(), 8)
+
+    def test_features_gone_by_their_batch_are_dropped(self):
+        # A feature removed between resolving the plan and building its batch
+        # is reread after the batch's guard and dropped.
+        from unittest import mock
+
+        from analytics import services
+
+        request = self.submitted()
+        real = services._fm_batches
+
+        def remove_a_feature_then_batch(resolved):
+            FeatMap.objects.filter(id=self.fms[0].id).delete()
+            return real(resolved)
+
+        with mock.patch.object(services, "_fm_batches", side_effect=remove_a_feature_then_batch):
+            self.assertTrue(materialize_request(request))
+
+        self.assertEqual(
+            set(ExtractTask.objects.values_list("fm_id", flat=True)), {self.fms[1].id}
+        )
+        request.refresh_from_db()
+        self.assertEqual(request.data["task_count"], 4)
+
+    def test_a_copy_arriving_after_the_request_is_queued_leaves_it_alone(self):
+        # A redelivered copy that passed the task's status check before
+        # another run queued the request must not pull it back to 4.
+        request = self.submitted()
+        self.assertTrue(materialize_request(request))
+        links = set(RequestMap.objects.filter(request=request).values_list("id", flat=True))
+
+        self.assertFalse(materialize_request(request))
+
+        request.refresh_from_db()
+        self.assertEqual(request.status, -1)
+        self.assertEqual(
+            set(RequestMap.objects.filter(request=request).values_list("id", flat=True)), links
+        )
+
+    def test_a_resource_gone_between_batches_defers(self):
+        # Gone after the plan was resolved, with its reset already finished,
+        # so the input-state guard sees nothing (stood in for by a no-op here).
+        from unittest import mock
+
+        from analytics import services
+        from analytics.services import MaterializationDeferred
+
+        request = self.submitted()
+        real = services._build_task_batch
+        calls = []
+
+        def build_then_drop_a_resource(resolved, fms):
+            calls.append(1)
+            result = real(resolved, fms)
+            if len(calls) == 1:
+                DatasetResource.objects.filter(id=self.resources[1].id).delete()
+            return result
+
+        with (
+            mock.patch.object(services, "TASK_BATCH", 1),
+            mock.patch.object(services, "_guard_materialization"),
+            mock.patch.object(services, "_build_task_batch", side_effect=build_then_drop_a_resource),
+            self.assertRaises(MaterializationDeferred),
+        ):
+            materialize_request(request)
+
+        self.assertEqual(len(calls), 1)
+        request.refresh_from_db()
+        self.assertEqual(request.status, 4)
+        self.assertIsNone(request.process_time)
 
     def test_nothing_resolvable_raises_with_the_warnings_attached(self):
         with self.assertRaises(NoExtractTasksError) as ctx:

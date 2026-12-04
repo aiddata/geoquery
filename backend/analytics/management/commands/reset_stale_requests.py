@@ -9,6 +9,7 @@ from pathlib import Path
 from django.conf import settings
 from django.core.management.base import BaseCommand
 from django.db import connection
+from django.db.models import Q
 from django.utils import timezone
 
 from analytics.models import Request
@@ -191,10 +192,14 @@ def _redispatch_unmaterialized_requests(minutes: int, dry_run: bool = False) -> 
     from analytics.tasks.requests import materialize_request_tasks
 
     minutes = int(minutes)
+    cutoff = timezone.now() - timedelta(minutes=minutes)
+    # A request whose materialization claim was renewed within the cutoff is
+    # still being worked on, in batches (analytics.services.materialize_request);
+    # another dispatch would only find the claim held and stop.
     stuck = list(
-        Request.objects.filter(
-            status=4, submit_time__lt=timezone.now() - timedelta(minutes=minutes)
-        ).values_list("id", flat=True)
+        Request.objects.filter(status=4, submit_time__lt=cutoff)
+        .filter(Q(process_time__isnull=True) | Q(process_time__lt=cutoff))
+        .values_list("id", flat=True)
     )
 
     if dry_run:

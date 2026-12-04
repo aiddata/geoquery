@@ -318,7 +318,7 @@ class RequestViewStandardSubmissionTest(TestCase):
             resource_ids=[self.resource.id],
             task_group_period=None,
             pair_id=None,
-            fm=self.fm,
+            fm_id=self.fm.id,
             po=self.po,
             kwargs=None,
         )
@@ -329,7 +329,7 @@ class RequestViewStandardSubmissionTest(TestCase):
             "dataset_id": self.dataset.id,
             "resource_ids": [self.resource.id],
             "resource_ids_hash": expected_hash,
-            "fm": self.fm,
+            "fm_id": self.fm.id,
             "po": self.po,
             "kwargs__isnull": True,
         }
