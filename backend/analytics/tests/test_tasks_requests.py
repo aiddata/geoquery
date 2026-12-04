@@ -45,6 +45,20 @@ class MaterializeRequestTasksTest(TestCase):
         # task after the request was somehow deleted).
         materialize_request_tasks("00000000-0000-0000-0000-000000000000")
 
+    def test_a_request_no_longer_materializing_is_skipped_before_any_work(self):
+        # A copy of the message delivered after the request failed (or was
+        # materialized) must not resolve it again: for a request that failed
+        # for being too large, that is the work that ran workers out of memory.
+        created = self.submit()
+        Request.objects.filter(id=created.request.id).update(status=-2)
+
+        with mock.patch("analytics.tasks.requests.materialize_request") as materialize:
+            materialize_request_tasks(str(created.request.id))
+
+        materialize.assert_not_called()
+        created.request.refresh_from_db()
+        self.assertEqual(created.request.status, -2)
+
     def test_success_creates_tasks_and_queues_the_request(self):
         created = self.submit()
 

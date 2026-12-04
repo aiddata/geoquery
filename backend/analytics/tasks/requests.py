@@ -38,6 +38,16 @@ def materialize_request_tasks(request_id):
     except Request.DoesNotExist:
         logger.error("materialize_request_tasks: Request %s not found", request_id)
         return
+    if req.status != 4:
+        # Delivered again after another run finished or failed it (a
+        # redelivered message, or a duplicate re-dispatch). Checked before any
+        # work: a request that failed for being too large would otherwise be
+        # resolved all over again by every copy of its message.
+        logger.info(
+            "materialize_request_tasks: Request %s is at status %s, not 4; skipping",
+            request_id, req.status,
+        )
+        return
 
     try:
         materialize_request(req)

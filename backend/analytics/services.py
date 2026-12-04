@@ -15,8 +15,9 @@ The custom-boundary path deliberately stayed in the view -- it does not create
 tasks at all, it hands a GeoJSON upload to a Celery ingest task, and the MCP
 server does not offer uploads.
 
-``_build_tasks`` issues a bounded number of queries per resolved dataset --
-one SELECT, one bulk INSERT, one re-SELECT -- rather than per task.
+``_build_tasks`` issues a bounded number of queries per batch of
+TASK_BATCH tasks -- one SELECT, one bulk INSERT, one re-SELECT -- rather than
+per task, and holds only one batch's rows in memory at a time.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
@@ -84,6 +86,28 @@ class NoExtractTasksError(Exception):
         self.warnings = warnings
 
 
+# Tasks built or counted per batch: one batch's rows are in memory at a time.
+# A request for every boundary set in the catalog (255k features, one dataset
+# with custom options; 2026-12-04) built all 255k tasks in one go and ran a
+# 2 GiB worker out of memory.
+TASK_BATCH = 10_000
+# Feature ids per query when resolving a selection's features.
+FEATURE_ID_BATCH = 20_000
+
+
+def _batches(items, size):
+    for start in range(0, len(items), size):
+        yield items[start : start + size]
+
+
+class FeatureRef(NamedTuple):
+    """One requested feature in one collection: a FeatMap row's id and fc_id,
+    which is all building or counting tasks needs of it."""
+
+    id: int
+    fc_id: int
+
+
 @dataclass(frozen=True)
 class TaskSet:
     """The resources one task covers, with one processing option.
@@ -108,7 +132,7 @@ class ResolvedDataset:
     dataset: Dataset
     pos: list[ProcessingOption]
     resources: list[DatasetResource]
-    fms: list[FeatMap]
+    fms: list[FeatureRef]
     task_kwargs: dict | None
     task_sets: tuple[TaskSet, ...] = ()
     # Feature datasets only: the prefix for this spec's output columns
@@ -282,7 +306,7 @@ def resolve_request_plan(user, feature_ids: list[int], datasets: list[dict]) -> 
         resource_list = list(resource_qs)
         # Feature ids reachable only through a collection the caller
         # cannot see must not produce tasks.
-        fms = list(FeatMap.objects.filter(geom_id__in=feature_ids, fc__in=visible_fcs))
+        fms = _feature_refs(feature_ids, visible_fcs)
 
         if not pos or not resource_list or not fms:
             warnings.append(
@@ -311,7 +335,26 @@ def resolve_request_plan(user, feature_ids: list[int], datasets: list[dict]) -> 
     return RequestPlan(resolved=resolved, warnings=warnings)
 
 
-def _get_or_create_task(resolved: ResolvedDataset, fm: FeatMap, task_set: TaskSet):
+def _feature_refs(feature_ids: list[int], visible_fcs) -> list[FeatureRef]:
+    """The FeatMap rows of these features in collections the caller can see,
+    in id order, read FEATURE_ID_BATCH ids at a time."""
+    refs = set()
+    for batch in _batches(sorted(set(feature_ids)), FEATURE_ID_BATCH):
+        refs.update(
+            FeatMap.objects.filter(geom_id__in=batch, fc__in=visible_fcs).values_list(
+                "id", "fc_id"
+            )
+        )
+    return [FeatureRef(*ref) for ref in sorted(refs)]
+
+
+def _fm_batches(resolved: ResolvedDataset):
+    """A resolved dataset's features in batches of about TASK_BATCH tasks."""
+    size = max(1, TASK_BATCH // max(1, len(resolved.task_sets)))
+    return _batches(resolved.fms, size)
+
+
+def _get_or_create_task(resolved: ResolvedDataset, fm: FeatureRef, task_set: TaskSet):
     """Reuse the matching ExtractTask if there is one, else create it.
 
     The functional unique indexes (migration 0024) are:
@@ -346,7 +389,7 @@ def _get_or_create_task(resolved: ResolvedDataset, fm: FeatMap, task_set: TaskSe
         "dataset_id": resolved.dataset.id,
         "resource_ids": resource_ids,
         "resource_ids_hash": resource_ids_hash,
-        "fm": fm,
+        "fm_id": fm.id,
         "po": task_set.po,
         **kwargs_lookup,
     }
@@ -365,7 +408,7 @@ def _get_or_create_task(resolved: ResolvedDataset, fm: FeatMap, task_set: TaskSe
             return ExtractTask.objects.get(**lookup)
 
 
-def _new_task_fields(resolved: ResolvedDataset, fm: FeatMap, task_set: TaskSet) -> dict:
+def _new_task_fields(resolved: ResolvedDataset, fm: FeatureRef, task_set: TaskSet) -> dict:
     """Column values for a task this request creates.
 
     A grouped set is created exactly as its pair's lease would create it
@@ -378,14 +421,15 @@ def _new_task_fields(resolved: ResolvedDataset, fm: FeatMap, task_set: TaskSet) 
         "resource_ids": list(task_set.resource_ids),
         "task_group_period": resolved.dataset.task_group_period if grouped else None,
         "pair_id": task_set.pair_id,
-        "fm": fm,
+        "fm_id": fm.id,
         "po": task_set.po,
         "kwargs": resolved.task_kwargs,
     }
 
 
-def _existing_tasks(resolved: ResolvedDataset) -> QuerySet[ExtractTask]:
-    """The tasks that already exist in a resolved dataset's requested space.
+def _existing_tasks(resolved: ResolvedDataset, fms: list[FeatureRef]) -> QuerySet[ExtractTask]:
+    """The tasks that already exist in a resolved dataset's requested space,
+    for these of its features (one batch from _fm_batches).
 
     One query for this dataset x the requested (fm, resource, po) space.
     resource_ids__overlap narrows to rows that share at least one element
@@ -394,13 +438,122 @@ def _existing_tasks(resolved: ResolvedDataset) -> QuerySet[ExtractTask]:
     """
     qs = ExtractTask.objects.filter(
         dataset_id=resolved.dataset.id,
-        fm_id__in=[fm.id for fm in resolved.fms],
+        fm_id__in=[fm.id for fm in fms],
         po_id__in=[po.id for po in resolved.pos],
         resource_ids__overlap=[r.id for r in resolved.resources],
     )
     if resolved.task_kwargs is None:
         return qs.filter(kwargs__isnull=True)
     return qs.filter(kwargs=resolved.task_kwargs)
+
+
+def _build_task_batch(resolved: ResolvedDataset, fms: list[FeatureRef]) -> list[int]:
+    """_build_tasks for one batch of a resolved dataset's features: the ids of
+    their tasks, reused or created."""
+    qs = _existing_tasks(resolved, fms)
+
+    existing: dict[tuple, int] = {}
+    to_bump: list[int] = []
+    for t in qs.only("id", "fm_id", "resource_ids", "po_id", "priority"):
+        key = (t.fm_id, tuple(t.resource_ids), t.po_id)
+        existing[key] = t.id
+        if t.priority < 1:
+            to_bump.append(t.id)
+
+    # Single UPDATE for all low-priority existing tasks. dataset_id
+    # included (redundant with id, which is already unique) so Postgres
+    # prunes to this one partition instead of scanning all of them --
+    # extract_tasks is LIST partitioned on dataset_id, and an UPDATE
+    # filtered by id alone doesn't get the same partition-constraint
+    # propagation a SELECT does. See claim_pending_tasks' docstring in
+    # analytics/tasks/processing.py for the fully worked-out example
+    # (0.2ms pruned vs 4.1s unpruned, measured against production).
+    if to_bump:
+        ExtractTask.objects.filter(
+            id__in=to_bump, dataset_id=resolved.dataset.id
+        ).update(priority=1)
+
+    task_ids = []
+    missing: list[tuple] = []
+    for fm in fms:
+        for task_set in resolved.task_sets:
+            key = (fm.id, task_set.resource_ids, task_set.po.id)
+            if key in existing:
+                task_ids.append(existing[key])
+            else:
+                missing.append((fm, task_set))
+
+    if missing:
+        # One INSERT for every task this dataset still needs, rather than
+        # a get-or-create round trip each. The per-task version was the
+        # dominant cost of materialization, and not because the
+        # statements were slow: measured on production 2026-10-01,
+        # materializing 1,935 tasks took 11m56s while the inserts
+        # themselves consumed 691ms of database time in total (1,440
+        # calls at ~0.5ms). The remaining ~99.9% was queueing for a
+        # PgBouncer server slot behind processing-worker, which saturates
+        # its pool. Round trips, not query time -- see
+        # docs/get-involved/contributing/dev/database.md section 7.
+        #
+        # priority=1 is set here at insert time instead of by a follow-up
+        # UPDATE per task. Those updates were already partition-pruned
+        # (see the bulk bump above and its test), so each was fast, but
+        # there was still one per task; setting the value on the way in
+        # removes the statement entirely.
+        #
+        # ignore_conflicts makes this ON CONFLICT DO NOTHING, so a
+        # concurrent submission inserting the same triple is a no-op
+        # rather than an IntegrityError. The cost is that Postgres
+        # returns no ids for skipped rows and Django cannot populate
+        # pks, hence the re-read below.
+        ExtractTask.objects.bulk_create(
+            [
+                ExtractTask(**_new_task_fields(resolved, fm, task_set), priority=1)
+                for fm, task_set in missing
+            ],
+            ignore_conflicts=True,
+        )
+
+        # Re-read the same (fm, resource, po) space to pick up ids for
+        # the rows just inserted and for any a concurrent writer got in
+        # first. .only() clones the queryset, so this re-executes rather
+        # than serving the earlier evaluation's cache.
+        raced: list[int] = []
+        for t in qs.only("id", "fm_id", "resource_ids", "po_id", "priority"):
+            key = (t.fm_id, tuple(t.resource_ids), t.po_id)
+            if key in existing:
+                continue
+            existing[key] = t.id
+            if t.priority < 1:
+                # Someone else created this one at the default priority.
+                raced.append(t.id)
+
+        if raced:
+            # dataset_id rides along for partition pruning, same as the
+            # bulk bump above.
+            ExtractTask.objects.filter(
+                id__in=raced, dataset_id=resolved.dataset.id
+            ).update(priority=1)
+
+        for fm, task_set in missing:
+            key = (fm.id, task_set.resource_ids, task_set.po.id)
+            if key in existing:
+                task_ids.append(existing[key])
+            else:
+                # Only reachable if a row conflicted on the unique index
+                # without matching this key -- i.e. a resource_ids_hash
+                # collision, since the index keys on the 32-bit hash
+                # while this dict keys on the array itself. Vanishingly
+                # unlikely, but resolve it the old way rather than
+                # KeyError on it.
+                task = _get_or_create_task(resolved, fm, task_set)
+                if task.priority < 1:
+                    ExtractTask.objects.filter(
+                        id=task.id, dataset_id=task.dataset_id
+                    ).update(priority=1)
+                task_ids.append(task.id)
+
+    return task_ids
 
 
 def _build_tasks(plan: RequestPlan) -> tuple[dict[int, int], list[dict]]:
@@ -411,10 +564,11 @@ def _build_tasks(plan: RequestPlan) -> tuple[dict[int, int], list[dict]]:
     partition-key-adjacent column): it dedupes on task_id the same way the old
     set did, while still recording which dataset each task belongs to.
 
-    Bounded round trips per resolved dataset, independent of how many tasks
-    the dataset contributes: one SELECT for what already exists, one bulk
-    INSERT for what doesn't, one re-SELECT to resolve the inserted ids, and
-    up to two priority UPDATEs. Tasks are still created on demand when
+    Bounded round trips per batch of about TASK_BATCH tasks (_fm_batches),
+    however many tasks the dataset contributes: one SELECT for what already
+    exists, one bulk INSERT for what doesn't, one re-SELECT to resolve the
+    inserted ids, and up to two priority UPDATEs. Only one batch's rows are in
+    memory at a time; what is kept across batches is the task ids. Tasks are still created on demand when
     background extraction hasn't reached this (fm, resource, po) space yet, and
     concurrent submissions are still safe -- the insert is ON CONFLICT DO
     NOTHING and the re-SELECT picks up whatever the other writer created.
@@ -433,109 +587,9 @@ def _build_tasks(plan: RequestPlan) -> tuple[dict[int, int], list[dict]]:
     valid_datasets: list[dict] = []
 
     for resolved in plan.resolved:
-        qs = _existing_tasks(resolved)
-
-        existing: dict[tuple, int] = {}
-        to_bump: list[int] = []
-        for t in qs.only("id", "fm_id", "resource_ids", "po_id", "priority"):
-            key = (t.fm_id, tuple(t.resource_ids), t.po_id)
-            existing[key] = t.id
-            if t.priority < 1:
-                to_bump.append(t.id)
-
-        # Single UPDATE for all low-priority existing tasks. dataset_id
-        # included (redundant with id, which is already unique) so Postgres
-        # prunes to this one partition instead of scanning all of them --
-        # extract_tasks is LIST partitioned on dataset_id, and an UPDATE
-        # filtered by id alone doesn't get the same partition-constraint
-        # propagation a SELECT does. See claim_pending_tasks' docstring in
-        # analytics/tasks/processing.py for the fully worked-out example
-        # (0.2ms pruned vs 4.1s unpruned, measured against production).
-        if to_bump:
-            ExtractTask.objects.filter(
-                id__in=to_bump, dataset_id=resolved.dataset.id
-            ).update(priority=1)
-
         task_ids = []
-        missing: list[tuple] = []
-        for fm in resolved.fms:
-            for task_set in resolved.task_sets:
-                key = (fm.id, task_set.resource_ids, task_set.po.id)
-                if key in existing:
-                    task_ids.append(existing[key])
-                else:
-                    missing.append((fm, task_set))
-
-        if missing:
-            # One INSERT for every task this dataset still needs, rather than
-            # a get-or-create round trip each. The per-task version was the
-            # dominant cost of materialization, and not because the
-            # statements were slow: measured on production 2026-10-01,
-            # materializing 1,935 tasks took 11m56s while the inserts
-            # themselves consumed 691ms of database time in total (1,440
-            # calls at ~0.5ms). The remaining ~99.9% was queueing for a
-            # PgBouncer server slot behind processing-worker, which saturates
-            # its pool. Round trips, not query time -- see
-            # docs/get-involved/contributing/dev/database.md section 7.
-            #
-            # priority=1 is set here at insert time instead of by a follow-up
-            # UPDATE per task. Those updates were already partition-pruned
-            # (see the bulk bump above and its test), so each was fast, but
-            # there was still one per task; setting the value on the way in
-            # removes the statement entirely.
-            #
-            # ignore_conflicts makes this ON CONFLICT DO NOTHING, so a
-            # concurrent submission inserting the same triple is a no-op
-            # rather than an IntegrityError. The cost is that Postgres
-            # returns no ids for skipped rows and Django cannot populate
-            # pks, hence the re-read below.
-            ExtractTask.objects.bulk_create(
-                [
-                    ExtractTask(**_new_task_fields(resolved, fm, task_set), priority=1)
-                    for fm, task_set in missing
-                ],
-                ignore_conflicts=True,
-            )
-
-            # Re-read the same (fm, resource, po) space to pick up ids for
-            # the rows just inserted and for any a concurrent writer got in
-            # first. .only() clones the queryset, so this re-executes rather
-            # than serving the earlier evaluation's cache.
-            raced: list[int] = []
-            for t in qs.only("id", "fm_id", "resource_ids", "po_id", "priority"):
-                key = (t.fm_id, tuple(t.resource_ids), t.po_id)
-                if key in existing:
-                    continue
-                existing[key] = t.id
-                if t.priority < 1:
-                    # Someone else created this one at the default priority.
-                    raced.append(t.id)
-
-            if raced:
-                # dataset_id rides along for partition pruning, same as the
-                # bulk bump above.
-                ExtractTask.objects.filter(
-                    id__in=raced, dataset_id=resolved.dataset.id
-                ).update(priority=1)
-
-            for fm, task_set in missing:
-                key = (fm.id, task_set.resource_ids, task_set.po.id)
-                if key in existing:
-                    task_ids.append(existing[key])
-                else:
-                    # Only reachable if a row conflicted on the unique index
-                    # without matching this key -- i.e. a resource_ids_hash
-                    # collision, since the index keys on the 32-bit hash
-                    # while this dict keys on the array itself. Vanishingly
-                    # unlikely, but resolve it the old way rather than
-                    # KeyError on it.
-                    task = _get_or_create_task(resolved, fm, task_set)
-                    if task.priority < 1:
-                        ExtractTask.objects.filter(
-                            id=task.id, dataset_id=task.dataset_id
-                        ).update(priority=1)
-                    task_ids.append(task.id)
-
+        for fms in _fm_batches(resolved):
+            task_ids.extend(_build_task_batch(resolved, fms))
         all_task_ids.update({tid: resolved.dataset.id for tid in task_ids})
         ds = resolved.spec
         valid_datasets.append(
@@ -589,24 +643,27 @@ class PlanProgress:
 
 
 def plan_progress(plan: RequestPlan) -> PlanProgress:
-    """Count a plan's tasks by outcome, one query per dataset.
+    """Count a plan's tasks by outcome, one query per batch of a dataset's tasks.
 
     A task the plan needs but that doesn't exist yet counts as pending.
     """
     total = done = failed = 0
     for resolved in plan.resolved:
-        status_of = {
-            (t.fm_id, tuple(t.resource_ids), t.po_id): t.status
-            for t in _existing_tasks(resolved).only("id", "fm_id", "resource_ids", "po_id", "status")
-        }
-        for fm in resolved.fms:
-            for task_set in resolved.task_sets:
-                total += 1
-                status = status_of.get((fm.id, task_set.resource_ids, task_set.po.id))
-                if status == 1:
-                    done += 1
-                elif status == -1:
-                    failed += 1
+        for fms in _fm_batches(resolved):
+            status_of = {
+                (t.fm_id, tuple(t.resource_ids), t.po_id): t.status
+                for t in _existing_tasks(resolved, fms).only(
+                    "id", "fm_id", "resource_ids", "po_id", "status"
+                )
+            }
+            for fm in fms:
+                for task_set in resolved.task_sets:
+                    total += 1
+                    status = status_of.get((fm.id, task_set.resource_ids, task_set.po.id))
+                    if status == 1:
+                        done += 1
+                    elif status == -1:
+                        failed += 1
     return PlanProgress(total=total, done=done, failed=failed)
 
 
@@ -749,12 +806,13 @@ def materialize_request(request: Request) -> None:
             raise NoExtractTasksError(plan.warnings)
 
         RequestMap.objects.filter(request=request).delete()
-        RequestMap.objects.bulk_create(
-            [
-                RequestMap(request=request, task_id=task_id, dataset_id=dataset_id)
-                for task_id, dataset_id in all_task_ids.items()
-            ]
-        )
+        for batch in _batches(list(all_task_ids.items()), TASK_BATCH):
+            RequestMap.objects.bulk_create(
+                [
+                    RequestMap(request=request, task_id=task_id, dataset_id=dataset_id)
+                    for task_id, dataset_id in batch
+                ]
+            )
 
         request.status = -1
         # task_count lets the completion sweep tell a request whose tasks

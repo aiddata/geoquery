@@ -394,6 +394,34 @@ class CreateRequestTests(SubmissionFixture):
             + "\n".join(task_statements),
         )
 
+    def test_materialization_in_batches_builds_the_same_tasks(self):
+        # Batches of one task and one feature id: every statement in
+        # _build_tasks and _feature_refs runs once per item, and the result
+        # must be what one batch would give. A first request covers three of
+        # the five features, so the second both reuses and creates tasks.
+        from unittest import mock
+
+        more = [Feature.objects.create(shape="POINT(1 1)") for _ in range(3)]
+        for f in more:
+            FeatMap.objects.create(fc=self.fc, geom=f)
+        feature_ids = self.feature_ids + [f.id for f in more]
+
+        with (
+            mock.patch("analytics.services.TASK_BATCH", 1),
+            mock.patch("analytics.services.FEATURE_ID_BATCH", 1),
+        ):
+            first = self.create(feature_ids=feature_ids[:3])
+            second = self.create(feature_ids=feature_ids)
+
+        # 5 features x 2 resources x 2 options
+        self.assertEqual(second.task_count, 20)
+        self.assertEqual(ExtractTask.objects.count(), 20)
+        self.assertEqual(RequestMap.objects.filter(request=first.request).count(), 12)
+        self.assertEqual(RequestMap.objects.filter(request=second.request).count(), 20)
+        second.request.refresh_from_db()
+        self.assertEqual(second.request.status, -1)
+        self.assertEqual(second.request.data["task_count"], 20)
+
     def test_nothing_resolvable_raises_with_the_warnings_attached(self):
         with self.assertRaises(NoExtractTasksError) as ctx:
             self.create(datasets=[{"datasetName": "nope"}])
