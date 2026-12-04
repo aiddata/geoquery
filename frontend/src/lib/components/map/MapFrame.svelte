@@ -44,6 +44,9 @@
 	let fittedBbox: KeptBbox | null = null;
 	// Sorted ids of the selection the multi source was built for
 	let multiKeyOnMap: string | null = null;
+	// Whether the boundary source asks for polygons where the selection would be
+	// clusters, because few of its features are in view (see updateDrawMode)
+	let drawShapes = false;
 	let prevSelectedIds: number[] = [];
 	// Cluster ring images: see onRingImageMissing and setRingPalette
 	let ringPalette: string[] = [];
@@ -59,6 +62,7 @@
 	import { get } from 'svelte/store';
 	import {
 		boundaryTileUrl,
+		CLUSTER_MAX_ZOOM,
 		CLUSTER_TILE_LAYER,
 		multiBoundaryTileUrl,
 		MULTI_TILE_LAYER
@@ -194,6 +198,14 @@
 	const CLUSTER_CLICK_ZOOM = 2;
 
 	const CLUSTER_TEXT_SIZE = 14;
+
+	// A large selection is clusters below zoom 9 (CLUSTER_MIN_FEATURES in
+	// backend/features/views.py), however few of its features are in view. When
+	// the clusters in view hold at most SHAPES_IN_VIEW features, the map asks for
+	// polygons instead; when more than CLUSTERS_IN_VIEW are in view, it goes back.
+	// The gap keeps a view near the limit from switching back and forth.
+	const SHAPES_IN_VIEW = 2000;
+	const CLUSTERS_IN_VIEW = 3000;
 
 	// Ring arcs are whole steps of 360 / CLUSTER_RING_STEPS degrees, so the ring
 	// images (one per distinct radius and split) stay few. A boundary with any
@@ -451,7 +463,7 @@
 
 		m.addSource(fcSourceId(name), {
 			type: 'vector',
-			tiles: [boundaryTileUrl(name)],
+			tiles: [boundaryTileUrl(name, { shapes: drawShapes })],
 			minzoom: 0,
 			maxzoom: 12,
 			promoteId: { [name]: 'id' },
@@ -520,7 +532,7 @@
 
 		m.addSource(MULTI_SOURCE, {
 			type: 'vector',
-			tiles: [multiBoundaryTileUrl(styles.map((s) => s.id))],
+			tiles: [multiBoundaryTileUrl(styles.map((s) => s.id), { shapes: drawShapes })],
 			minzoom: 0,
 			maxzoom: 12,
 			...(bounds ? { bounds } : {})
@@ -685,6 +697,60 @@
 		m.setPaintProperty(labelId, 'text-color', tokens.foreground);
 		setRingPalette(m, labelId, styles);
 	}
+
+	/**
+	 * Ask for polygons or clusters, by how many of the selection's features are in
+	 * view (GEO-143). Run whenever the map settles.
+	 *
+	 * Showing clusters, every feature is in exactly one of them, so their counts
+	 * add up to the features in view. Showing polygons, the distinct polygons in
+	 * view are counted, plus any clusters from tiles the server kept as clusters
+	 * because they hold too many features.
+	 */
+	function updateDrawMode(m: maplibregl.Map, styles: FcStyle[]) {
+		// Above CLUSTER_MAX_ZOOM every tile is polygons, whatever is asked for:
+		// changing the URL there would only reload them.
+		if (!styles.length || Math.floor(m.getZoom()) > CLUSTER_MAX_ZOOM) return;
+		const multi = styles.length >= 2;
+		const source = multi ? MULTI_SOURCE : fcSourceId(styles[0].name);
+		const clusterLayer = multi ? MULTI_CLUSTER : fcClusterId(styles[0].name);
+		const fillLayer = multi ? MULTI_FILL : fcFillId(styles[0].name);
+		const tiles = m.getSource(source) as maplibregl.VectorTileSource | undefined;
+		if (!tiles || !m.getLayer(clusterLayer) || !m.getLayer(fillLayer)) return;
+
+		const clusters = m.queryRenderedFeatures({ layers: [clusterLayer] });
+		const inClusters = clusters.reduce((sum, f) => sum + Number(f.properties?.count ?? 0), 0);
+		let shapes = drawShapes;
+		if (!drawShapes) {
+			shapes = clusters.length > 0 && inClusters <= SHAPES_IN_VIEW;
+		} else {
+			// A polygon crossing tile edges is one rendered feature per tile
+			const polygons = new Set(
+				m
+					.queryRenderedFeatures({ layers: [fillLayer] })
+					.map((f) => (multi ? `${f.properties?.fc_id}:${f.properties?.id}` : String(f.id)))
+			);
+			shapes = polygons.size + inClusters <= CLUSTERS_IN_VIEW;
+		}
+		if (shapes === drawShapes) return;
+		drawShapes = shapes;
+		tiles.setTiles([
+			multi
+				? multiBoundaryTileUrl(styles.map((s) => s.id), { shapes })
+				: boundaryTileUrl(styles[0].name, { shapes })
+		]);
+	}
+
+	$effect(() => {
+		if (!map || !mapReady) return;
+		const m = map;
+		const styles = fcStyles;
+		const onIdle = () => updateDrawMode(m, styles);
+		m.on('idle', onIdle);
+		return () => {
+			m.off('idle', onIdle);
+		};
+	});
 
 	// A cluster stands for features too small to pick out here: hovering one lists
 	// its boundaries' counts, and clicking zooms in toward where they become polygons

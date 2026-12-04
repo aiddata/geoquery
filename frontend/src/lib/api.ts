@@ -173,9 +173,19 @@ export async function fetchBoundaryPresets(): Promise<BoundaryPreset[]> {
 	return response.json();
 }
 
-export function boundaryTileUrl(boundaryName: string): string {
+/**
+ * Options for the boundary tile URLs. `shapes` asks for polygons where the selection
+ * would otherwise be clusters, for a view that holds few of its features (GEO-143).
+ * The server still sends clusters for a tile holding too many.
+ */
+export interface BoundaryTileOptions {
+	shapes?: boolean;
+}
+
+export function boundaryTileUrl(boundaryName: string, options: BoundaryTileOptions = {}): string {
 	const base = typeof window !== 'undefined' ? window.location.origin : '';
-	return `${base}/api/features/tiles/${boundaryName}/{z}/{x}/{y}.mvt`;
+	const query = options.shapes ? '?shapes=1' : '';
+	return `${base}/api/features/tiles/${boundaryName}/{z}/{x}/{y}.mvt${query}`;
 }
 
 /** MVT layer name of the multi-collection tiles (MULTI_TILE_LAYER in backend/features/views.py). */
@@ -189,14 +199,18 @@ export const MULTI_TILE_LAYER = 'boundaries';
  */
 export const CLUSTER_TILE_LAYER = 'clusters';
 
+/** The highest zoom whose tiles can hold clusters (CLUSTER_MAX_ZOOM in backend/features/clusters.py). */
+export const CLUSTER_MAX_ZOOM = 8;
+
 /**
  * Tiles holding several boundaries in one layer, each feature tagged with its `fc_id`.
  * Ids are sorted and deduplicated so a selection always maps to the same URL.
  */
-export function multiBoundaryTileUrl(fcIds: number[]): string {
+export function multiBoundaryTileUrl(fcIds: number[], options: BoundaryTileOptions = {}): string {
 	const base = typeof window !== 'undefined' ? window.location.origin : '';
 	const ids = [...new Set(fcIds)].sort((a, b) => a - b);
-	return `${base}/api/features/multitiles/{z}/{x}/{y}.mvt?fc=${ids.join(',')}`;
+	const shapes = options.shapes ? '&shapes=1' : '';
+	return `${base}/api/features/multitiles/{z}/{x}/{y}.mvt?fc=${ids.join(',')}${shapes}`;
 }
 
 // ── Dataset types ──────────────────────────────────────────────
