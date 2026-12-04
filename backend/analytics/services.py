@@ -23,14 +23,17 @@ per task, and holds only one batch's rows in memory at a time.
 from __future__ import annotations
 
 import json
+import logging
 import re
 from dataclasses import dataclass, field
+from datetime import timedelta
 from typing import NamedTuple
 
 from django.conf import settings
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.db.models import Q, QuerySet
 from django.db.models.expressions import RawSQL
+from django.utils import timezone
 
 from accounts.features import VISUALIZE, has_feature
 from catalog.access import (
@@ -50,6 +53,8 @@ from .models import (
     RequestMap,
 )
 from .task_options import InvalidOptions, clean_task_kwargs
+
+logger = logging.getLogger(__name__)
 
 # Request.status as a word. Also imported by analytics.views, which exposed
 # this mapping long before the service existed.
@@ -261,6 +266,9 @@ def resolve_request_plan(user, feature_ids: list[int], datasets: list[dict]) -> 
     resolved: list[ResolvedDataset] = []
     warnings: list[str] = []
     visible_fcs = visible_feature_collections(user)
+    # The features don't depend on the dataset, so every spec shares one list,
+    # read the first time a spec needs it.
+    fms: list[FeatureRef] | None = None
     # Output column prefixes of feature-dataset versions, kept unique so two
     # versions of one dataset never write to the same columns.
     taken_names: set[str] = set()
@@ -306,7 +314,8 @@ def resolve_request_plan(user, feature_ids: list[int], datasets: list[dict]) -> 
         resource_list = list(resource_qs)
         # Feature ids reachable only through a collection the caller
         # cannot see must not produce tasks.
-        fms = _feature_refs(feature_ids, visible_fcs)
+        if fms is None:
+            fms = _feature_refs(feature_ids, visible_fcs)
 
         if not pos or not resource_list or not fms:
             warnings.append(
@@ -591,25 +600,29 @@ def _build_tasks(plan: RequestPlan) -> tuple[dict[int, int], list[dict]]:
         for fms in _fm_batches(resolved):
             task_ids.extend(_build_task_batch(resolved, fms))
         all_task_ids.update({tid: resolved.dataset.id for tid in task_ids})
-        ds = resolved.spec
-        valid_datasets.append(
-            {
-                "dataset_name": resolved.dataset.name,
-                "dataset_id": resolved.dataset.id,
-                # Feature datasets: the prefix of this version's output columns
-                "name": resolved.column_name,
-                "dataset_type": (ds.get("datasetType") or "").strip() or None,
-                "extract_types": ds.get("extractTypes") or [],
-                "resources": ds.get("resources") or [],
-                "resource_labels": ds.get("resourceLabels") or [],
-                "kwargs": resolved.task_kwargs,
-                # What was asked for. A grouped task covers its whole bucket,
-                # so output keeps only these positions (requested_resource_ids).
-                "resource_ids": [r.id for r in resolved.resources],
-            }
-        )
+        valid_datasets.append(_dataset_record(resolved))
 
     return all_task_ids, valid_datasets
+
+
+def _dataset_record(resolved: ResolvedDataset) -> dict:
+    """What a materialized request records about one of its datasets
+    (request.data["datasets"])."""
+    ds = resolved.spec
+    return {
+        "dataset_name": resolved.dataset.name,
+        "dataset_id": resolved.dataset.id,
+        # Feature datasets: the prefix of this version's output columns
+        "name": resolved.column_name,
+        "dataset_type": (ds.get("datasetType") or "").strip() or None,
+        "extract_types": ds.get("extractTypes") or [],
+        "resources": ds.get("resources") or [],
+        "resource_labels": ds.get("resourceLabels") or [],
+        "kwargs": resolved.task_kwargs,
+        # What was asked for. A grouped task covers its whole bucket,
+        # so output keeps only these positions (requested_resource_ids).
+        "resource_ids": [r.id for r in resolved.resources],
+    }
 
 
 def queue_plan_tasks(plan: RequestPlan) -> int:
@@ -623,7 +636,10 @@ def queue_plan_tasks(plan: RequestPlan) -> int:
     materialize_request does. Returns how many tasks the plan covers.
     """
     with transaction.atomic():
-        _guard_materialization(plan)
+        _guard_materialization(
+            [r.dataset.id for r in plan.resolved],
+            {fm.fc_id for r in plan.resolved for fm in r.fms},
+        )
         task_ids, _ = _build_tasks(plan)
     return len(task_ids)
 
@@ -752,77 +768,184 @@ def create_request(
     )
 
 
-def materialize_request(request: Request) -> None:
-    """The deferred half of create_request: build ExtractTasks, create
-    RequestMap rows, and move the request from status=4 (materializing) to
+# A materialization claim not renewed for this long is taken to be a dead run,
+# and another run may take the request over. Each batch renews it, and a batch
+# takes seconds.
+MATERIALIZE_CLAIM_STALE = timedelta(minutes=10)
+
+
+class MaterializationClaimLost(Exception):
+    """Another run took this request over; stop without touching it further."""
+
+
+def materialize_request(request: Request) -> bool:
+    """The deferred half of create_request: build ExtractTasks, link them to the
+    request with RequestMap rows, and move it from status=4 (materializing) to
     status=-1 (queued) -- the transition that makes it visible to the
     completion sweep for the first time.
 
-    Re-resolves the plan against current state (feature_ids and
-    dataset_specs, both stored on the request at submission time) rather
-    than trusting a stale snapshot: dataset/feature visibility could
-    theoretically change in the gap between submission and this running.
-    Raises NoExtractTasksError if nothing resolves anymore -- the caller
-    (materialize_request_tasks) is responsible for turning that into a
-    status=-2 error on the request, the same way create_request turns it
-    into an HTTP 400 when it happens synchronously at submission time.
+    Returns False, doing nothing, when another live run is materializing the
+    request (see the claim below), and True once it is queued.
 
-    Idempotent: deletes any RequestMap rows already attached to this request
-    before recreating them. A single background task owns materializing a
-    given request (enforced by the status=4 -> -1 gate), but Celery broker
-    redelivery -- or someone manually re-triggering a stuck request -- can
-    still run this twice for the same request_id. Without the delete, a
-    second run would duplicate every RequestMap row: there's no unique
-    constraint on (request, task), and _check_request_tasks in
-    manage_user_requests.py computes the completion total from a
-    non-deduplicated task list, so a duplicated set would permanently
-    inflate total relative to completed and the request could never finish.
+    Re-resolves the plan against current state (feature_ids and dataset_specs,
+    both stored on the request at submission time) rather than trusting a stale
+    snapshot. Raises NoExtractTasksError if nothing resolves anymore -- the
+    caller (materialize_request_tasks) turns that into a status=-2 error, the
+    same way create_request turns it into an HTTP 400 at submission time.
 
-    The delete, the bulk_create, and the status update run inside one
-    transaction.atomic() block. On a re-run, the request is already visible
-    to the periodic sweep (process_user_requests / _check_request_tasks) at
-    status=-1 from a prior successful pass, so it's watching this request
-    the whole time -- without atomicity, the gap between the delete and the
-    bulk_create would let the sweep observe zero RequestMap rows for an
-    already-visible request, read total=0/pending=0, and mark it complete
-    with zero results before the re-run's insert finishes. Wrapping all
-    three statements together means Postgres (READ COMMITTED) never exposes
-    that empty intermediate state to another transaction.
+    Works in batches of about TASK_BATCH tasks, each in its own short
+    transaction that builds its tasks and links them, so memory and lock time
+    stay the same however large the request (a 255k-feature request built
+    everything in one transaction and ran workers out of memory, 2026-12-04).
+    Each batch:
+
+    - renews the claim, and stops if another run has taken the request over;
+    - takes the input-state guards for its own dataset and collections
+      (_guard_materialization), and defers the request if any is resetting;
+    - rereads its features after the guard and drops any no longer in the
+      collection they were resolved in (a guard protects only what is read
+      after it; see analytics.changes);
+    - builds its tasks and links them in the same commit. Linking matters: a
+      reset deletes tasks no request links and returns linked ones to pending,
+      so a task committed unlinked could be deleted out from under the request.
+
+    Safe to interrupt and to rerun. The request stays at status=4 until the
+    last step, and the completion sweep never looks at 4, so it never sees a
+    half-linked request. A rerun deletes the request's links and starts over,
+    reusing every task already built. Two specs can reach the same task (one
+    dataset asked for twice, or overlapping resources), so the last step
+    removes duplicate links before counting: _check_request_tasks counts links,
+    and a duplicate would leave the request one short of done forever.
+
+    The claim. Broker redelivery or a re-dispatch can start two runs of one
+    request at once (four copies of one ran together on 2026-12-04). The first
+    writes process_time under the request's row lock; a run that finds a
+    claim renewed within MATERIALIZE_CLAIM_STALE returns False. Each batch,
+    under the same lock, checks process_time is still the value it last wrote
+    and renews it. A run that stops early -- deferred, failed or interrupted --
+    releases its claim, so a retry need not wait for it to go stale.
     """
     plan = resolve_request_plan(
         request.user, request.data["feature_ids"], request.data["dataset_specs"]
     )
+    if not plan.resolved:
+        raise NoExtractTasksError(plan.warnings)
 
-    # One transaction, under shared guards on every input scope the plan
-    # reads. A scope whose results are being reset defers the whole request:
-    # reusing a task the reset has not reached yet would hand the request a
-    # result that is about to be invalidated, and the share stops a reset
-    # from starting until these tasks and their RequestMap rows are in.
-    with transaction.atomic():
-        _guard_materialization(plan)
-        all_task_ids, valid_datasets = _build_tasks(plan)
+    claim = _claim_materialization(request.id)
+    if claim is None:
+        logger.info("Request %s is being materialized by another run", request.id)
+        return False
 
-        if not all_task_ids:
-            raise NoExtractTasksError(plan.warnings)
+    finished = False
+    try:
+        valid_datasets = []
+        for resolved in plan.resolved:
+            for fms in _fm_batches(resolved):
+                with transaction.atomic():
+                    # Kept as the claim only once the batch commits: a batch
+                    # that raises rolls the renewal back with everything else.
+                    renewed = _renew_claim(request.id, claim)
+                    _guard_materialization([resolved.dataset.id], {fm.fc_id for fm in fms})
+                    fms = _still_mapped(fms)
+                    if fms:
+                        RequestMap.objects.bulk_create(
+                            [
+                                RequestMap(
+                                    request=request, task_id=task_id,
+                                    dataset_id=resolved.dataset.id,
+                                )
+                                for task_id in _build_task_batch(resolved, fms)
+                            ]
+                        )
+                claim = renewed
+            valid_datasets.append(_dataset_record(resolved))
 
-        RequestMap.objects.filter(request=request).delete()
-        for batch in _batches(list(all_task_ids.items()), TASK_BATCH):
-            RequestMap.objects.bulk_create(
-                [
-                    RequestMap(request=request, task_id=task_id, dataset_id=dataset_id)
-                    for task_id, dataset_id in batch
-                ]
+        with transaction.atomic():
+            _renew_claim(request.id, claim)
+            task_count = _dedupe_request_links(request.id)
+            if not task_count:
+                raise NoExtractTasksError(plan.warnings)
+            request.status = -1
+            request.process_time = None
+            # task_count lets the completion sweep tell a request whose tasks
+            # were later deleted (with a boundary or resource) from a smaller one.
+            request.data = {
+                **request.data,
+                "datasets": valid_datasets,
+                "task_count": task_count,
+            }
+            request.save(update_fields=["status", "process_time", "data"])
+        finished = True
+        return True
+    except MaterializationClaimLost:
+        logger.info("Request %s was taken over by another run; stopping", request.id)
+        finished = True  # the claim is the other run's now; leave it be
+        return False
+    finally:
+        if not finished:
+            Request.objects.filter(id=request.id, status=4, process_time=claim).update(
+                process_time=None
             )
 
-        request.status = -1
-        # task_count lets the completion sweep tell a request whose tasks
-        # were later deleted (with a boundary or resource) from a smaller one.
-        request.data = {
-            **request.data,
-            "datasets": valid_datasets,
-            "task_count": len(all_task_ids),
-        }
-        request.save(update_fields=["status", "data"])
+
+def _claim_materialization(request_id):
+    """Claim a request for materializing; the claim time, or None if another
+    live run holds it.
+
+    A request already at -1 (queued) is moved back to 4 first, so a rerun is
+    out of the completion sweep's sight until it is queued again.
+    """
+    with transaction.atomic():
+        row = (
+            Request.objects.select_for_update()
+            .filter(id=request_id, status__in=(4, -1))
+            .values("status", "process_time")
+            .first()
+        )
+        if row is None:
+            return None
+        now = timezone.now()
+        held = row["status"] == 4 and row["process_time"] is not None
+        if held and now - row["process_time"] < MATERIALIZE_CLAIM_STALE:
+            return None
+        Request.objects.filter(id=request_id).update(status=4, process_time=now)
+        RequestMap.objects.filter(request_id=request_id).delete()
+        return now
+
+
+def _renew_claim(request_id, claim):
+    """Inside a transaction: lock the request, check the claim is still ours,
+    and renew it. Returns the new claim time; raises MaterializationClaimLost
+    if another run has taken the request over."""
+    renewed = timezone.now()
+    if not Request.objects.filter(id=request_id, status=4, process_time=claim).update(
+        process_time=renewed
+    ):
+        raise MaterializationClaimLost
+    return renewed
+
+
+def _still_mapped(fms: list[FeatureRef]) -> list[FeatureRef]:
+    """The features still in the collection they were resolved in."""
+    current = dict(
+        FeatMap.objects.filter(id__in=[fm.id for fm in fms]).values_list("id", "fc_id")
+    )
+    return [fm for fm in fms if current.get(fm.id) == fm.fc_id]
+
+
+_DEDUPE_REQUEST_LINKS_SQL = """
+    DELETE FROM request_map a USING request_map b
+    WHERE a.req_id = %(request)s AND b.req_id = %(request)s
+      AND a.task_id = b.task_id AND a.dataset_id = b.dataset_id AND a.id > b.id
+"""
+
+
+def _dedupe_request_links(request_id) -> int:
+    """Remove the request's duplicate links and return how many remain."""
+    with connection.cursor() as cursor:
+        cursor.execute(_DEDUPE_REQUEST_LINKS_SQL, {"request": request_id})
+        cursor.execute("SELECT count(*) FROM request_map WHERE req_id = %s", [request_id])
+        return cursor.fetchone()[0]
 
 
 # A scope materialization must wait for: being reset as a whole, still
@@ -842,8 +965,9 @@ _MATERIALIZATION_STATES_SQL = """
 """
 
 
-def _guard_materialization(plan: RequestPlan) -> None:
-    """Share-lock the plan's input states; raise MaterializationDeferred if any is resetting.
+def _guard_materialization(dataset_ids, collection_ids) -> None:
+    """Share-lock these input states for the rest of the transaction; raise
+    MaterializationDeferred if any is resetting.
 
     A state held by a writer (an ingest mid-transaction) is skipped by SKIP
     LOCKED and also defers: its outcome is unknown, and waiting for it would
@@ -851,8 +975,8 @@ def _guard_materialization(plan: RequestPlan) -> None:
     """
     from django.db import connection
 
-    dataset_ids = sorted({r.dataset.id for r in plan.resolved})
-    collection_ids = sorted({fm.fc_id for r in plan.resolved for fm in r.fms})
+    dataset_ids = sorted(set(dataset_ids))
+    collection_ids = sorted(set(collection_ids))
     with connection.cursor() as cursor:
         cursor.execute(_MATERIALIZATION_STATES_SQL, [dataset_ids, collection_ids])
         rows = cursor.fetchall()

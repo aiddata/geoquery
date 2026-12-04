@@ -4,7 +4,7 @@ from celery import shared_task
 from django.db import transaction
 
 from analytics.background_metrics import observe_job, record_request_outcome
-from analytics.models import Request
+from analytics.models import Request, RequestMap
 from analytics.query_tags import tagged
 from analytics.services import MaterializationDeferred, NoExtractTasksError, materialize_request
 
@@ -50,8 +50,10 @@ def materialize_request_tasks(request_id):
         return
 
     try:
-        materialize_request(req)
-        logger.info("Materialized tasks for request %s", request_id)
+        if materialize_request(req):
+            logger.info("Materialized tasks for request %s", request_id)
+        else:
+            logger.info("Request %s is being materialized by another run; skipping", request_id)
     except MaterializationDeferred as exc:
         # Not the user's error: leave the request at status=4 and come back.
         logger.info("Deferring materialization of request %s: %s", request_id, exc)
@@ -87,4 +89,8 @@ def materialize_request_tasks(request_id):
             )
             if updated and req.status != -2:
                 record_request_outcome(req.submit_time, "failed")
+            # Batches commit as they go, so a failure part way leaves some
+            # tasks linked. Unlinked, a failed request's unfinished tasks are
+            # left for a reset to delete instead of being computed for nothing.
+            RequestMap.objects.filter(request_id=request_id).delete()
         raise
