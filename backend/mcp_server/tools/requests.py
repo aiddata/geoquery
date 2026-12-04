@@ -27,6 +27,7 @@ from analytics.models import ExtractTask, Request
 from analytics.services import (
     STATUS_LABELS,
     NoExtractTasksError,
+    RequestTooLarge,
     create_request,
     request_links,
     request_progress,
@@ -445,6 +446,10 @@ def register(mcp, user_dep):
             raise SelectionError(
                 "No extract tasks could be created. " + " ".join(exc.warnings)
             ) from exc
+        except RequestTooLarge as exc:
+            # One boundary set is always allowed, so this only bites if MCP
+            # requests ever span several (accounts.limits).
+            raise SelectionError(str(exc)) from exc
 
         payload = {
             **_status_payload(created.request, user),

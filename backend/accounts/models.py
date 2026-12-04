@@ -25,9 +25,14 @@ class User(AbstractUser):
     theme = models.CharField(max_length=8, choices=Theme.choices, null=True, blank=True)
 
     class Meta(AbstractUser.Meta):
-        # The beta allowlist: grant to individual users or to a group in the
-        # Django admin. Superusers hold it implicitly. See accounts.features.
-        permissions = [("beta_tester", "Can use features in beta")]
+        # Granted to individual users or to a group in the Django admin;
+        # superusers hold both implicitly. beta_tester is the beta allowlist
+        # (accounts.features); large_requests lifts the request size limit
+        # (accounts.limits).
+        permissions = [
+            ("beta_tester", "Can use features in beta"),
+            ("large_requests", "Can submit requests of any size"),
+        ]
 
     def __str__(self):
         return self.email or self.username

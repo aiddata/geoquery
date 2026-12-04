@@ -31,6 +31,7 @@ from django.db.models import Q, QuerySet
 from django.db.models.expressions import RawSQL
 
 from accounts.features import VISUALIZE, has_feature
+from accounts.limits import request_feature_limit
 from catalog.access import (
     visible_datasets,
     visible_feature_collections,
@@ -82,6 +83,47 @@ class NoExtractTasksError(Exception):
     def __init__(self, warnings: list[str]):
         super().__init__("No extract tasks found for the submitted datasets.")
         self.warnings = warnings
+
+
+class RequestTooLarge(Exception):
+    """A submission over the caller's request size limit (accounts.limits)."""
+
+    def __init__(self, feature_count: int, limit: int):
+        self.feature_count = feature_count
+        self.limit = limit
+        super().__init__(
+            f"This request has {feature_count:,} features. A request may hold up to "
+            f"{limit:,} features across several boundary sets, or one whole boundary "
+            "set of any size. Ask the GeoQuery team for access to larger requests."
+        )
+
+
+# Feature ids per query when checking which boundary sets a selection spans.
+_SIZE_CHECK_BATCH = 20_000
+
+
+def check_request_size(user, feature_ids: list[int]) -> None:
+    """Raise RequestTooLarge if ``user`` may not request these features.
+
+    Within the limit, or with no limit, nothing is read. Over it, the
+    selection's boundary sets are read a batch at a time, stopping at the
+    second one: features from a single set are always allowed.
+    """
+    limit = request_feature_limit(user)
+    distinct = sorted(set(feature_ids))
+    if limit is None or len(distinct) <= limit:
+        return
+    collections = set()
+    visible_fcs = visible_feature_collections(user)
+    for start in range(0, len(distinct), _SIZE_CHECK_BATCH):
+        batch = distinct[start : start + _SIZE_CHECK_BATCH]
+        collections.update(
+            FeatMap.objects.filter(geom_id__in=batch, fc__in=visible_fcs)
+            .values_list("fc_id", flat=True)
+            .distinct()[:2]
+        )
+        if len(collections) > 1:
+            raise RequestTooLarge(len(distinct), limit)
 
 
 @dataclass(frozen=True)
@@ -667,6 +709,9 @@ def create_request(
     the only thing this function needs to do; the signal handles getting
     the background task scheduled once the transaction commits.
     """
+    # Before the plan: resolving a request for most of the catalog only to
+    # refuse it would cost the web worker its every feature.
+    check_request_size(user, feature_ids)
     plan = resolve_request_plan(user, feature_ids, datasets)
 
     if not plan.resolved:

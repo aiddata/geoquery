@@ -333,6 +333,59 @@ class BetaTesterFlagTests(TestCase):
         self.assertIs(self.flag(user), True)
 
 
+class LargeRequestsTests(TestCase):
+    """accounts.large_requests lifts the request size limit (accounts.limits)."""
+
+    url = "/api/_allauth/browser/v1/auth/session"
+
+    def flag(self, user):
+        self.client.force_login(user)
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        return response.json()["data"]["user"]["can_submit_large_requests"]
+
+    def test_flag_false_without_permission(self):
+        self.assertIs(self.flag(make_user("alice", "alice@example.com")), False)
+
+    def test_flag_true_with_permission(self):
+        user = make_user("bob", "bob@example.com")
+        user.user_permissions.add(Permission.objects.get(codename="large_requests"))
+
+        self.assertIs(self.flag(user), True)
+
+    def test_flag_true_via_group(self):
+        user = make_user("carol", "carol@example.com")
+        group = Group.objects.create(name="Large requests")
+        group.permissions.add(Permission.objects.get(codename="large_requests"))
+        user.groups.add(group)
+
+        self.assertIs(self.flag(user), True)
+
+    def test_limit_is_the_setting_unless_the_permission_lifts_it(self):
+        from django.conf import settings
+
+        from accounts.limits import request_feature_limit
+
+        user = make_user("dan", "dan@example.com")
+        self.assertEqual(request_feature_limit(None), settings.REQUEST_MAX_FEATURES)
+        self.assertEqual(request_feature_limit(AnonymousUser()), settings.REQUEST_MAX_FEATURES)
+        self.assertEqual(request_feature_limit(user), settings.REQUEST_MAX_FEATURES)
+
+        user.user_permissions.add(Permission.objects.get(codename="large_requests"))
+        user = User.objects.get(pk=user.pk)  # drop the cached permission set
+        self.assertIsNone(request_feature_limit(user))
+
+        root = User.objects.create_superuser(username="root", email="root@example.com", password="x")
+        self.assertIsNone(request_feature_limit(root))
+
+    def test_config_gives_the_limit(self):
+        from django.conf import settings
+
+        response = self.client.get("/api/config/")
+
+        self.assertEqual(response.json()["request_max_features"], settings.REQUEST_MAX_FEATURES)
+
+
 class HasFeatureTests(TestCase):
     def test_beta_feature_requires_beta_tester(self):
         user = make_user("alice", "alice@example.com")

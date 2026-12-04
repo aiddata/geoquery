@@ -8,6 +8,7 @@
 	import { searchBoundaries, type BoundaryPreset, type BoundaryResult, type BoundarySearchResult } from '#lib/api.js';
 	import { colorForIndex, lineWidthForLevel } from '#lib/utils/boundaryStyle.js';
 	import SelectionLegend, { type LegendItem } from './SelectionLegend.svelte';
+	import RequestLimitNotice from '#lib/components/layout/RequestLimitNotice.svelte';
 
 	interface Props {
 		featuredBoundaries?: BoundaryResult[];
@@ -324,6 +325,8 @@
 			collapsed={selectionCollapsed}
 			onExpand={onSelectionExpand}
 		/>
+		<!-- Said here, while the selection can still change, not first on Review -->
+		<RequestLimitNotice context="boundaries" />
 		{@render belowSelection?.()}
 	{/if}
 

@@ -10,6 +10,7 @@ from django.core.exceptions import ValidationError
 
 from accounts.deletion import is_placeholder_email
 from accounts.features import is_beta_tester
+from accounts.limits import can_submit_large_requests
 
 logger = logging.getLogger(__name__)
 
@@ -124,7 +125,8 @@ class AccountAdapter(DefaultAccountAdapter):
 
 
 class HeadlessAdapter(DefaultHeadlessAdapter):
-    """Headless adapter that adds the beta-tester flag and theme to the user payload.
+    """Headless adapter that adds the beta-tester and large-request flags and the
+    theme to the user payload.
 
     The SPA reads the user from allauth's session responses, so the flag
     reaches the frontend without a separate request. Which features are in
@@ -154,6 +156,17 @@ class HeadlessAdapter(DefaultHeadlessAdapter):
                     ),
                 ),
                 (
+                    "can_submit_large_requests",
+                    bool,
+                    dataclasses.field(
+                        default=False,
+                        metadata={
+                            "description": "Whether the user's requests are free of the size limit.",
+                            "example": False,
+                        },
+                    ),
+                ),
+                (
                     "theme",
                     str | None,
                     dataclasses.field(
@@ -171,5 +184,6 @@ class HeadlessAdapter(DefaultHeadlessAdapter):
     def user_as_dataclass(self, user):
         dc = super().user_as_dataclass(user)
         dc.is_beta_tester = bool(user.pk and is_beta_tester(user))
+        dc.can_submit_large_requests = bool(user.pk and can_submit_large_requests(user))
         dc.theme = getattr(user, "theme", None)
         return dc

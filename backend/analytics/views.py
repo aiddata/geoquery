@@ -22,6 +22,7 @@ from .recipe import InvalidRecipe, check_recipe, normalize_recipe, request_recip
 from .services import (
     STATUS_LABELS as _STATUS_LABELS,
     NoExtractTasksError,
+    RequestTooLarge,
     create_request,
     legacy_request_links,
     legacy_requests_for_user,
@@ -182,6 +183,15 @@ class RequestView(APIView):
                 selection_detail=(request.data.get("selectionDetail") or "").strip()
                 or None,
                 source="web",
+            )
+        except RequestTooLarge as exc:
+            return Response(
+                {
+                    "error": str(exc),
+                    "feature_count": exc.feature_count,
+                    "max_features": exc.limit,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
             )
         except NoExtractTasksError as exc:
             return Response(
