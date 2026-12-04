@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import yaml
@@ -14,7 +15,13 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .clusters import CLUSTER_MAX_ZOOM, WEB_MERCATOR_HALF_WIDTH, radius
+from .clusters import (
+    CLUSTER_MAX_ZOOM,
+    WEB_MERCATOR_HALF_WIDTH,
+    merge_reach,
+    merge_selection,
+    radius,
+)
 from .matviews import CLUSTER_POINTS_TABLE
 from .models import FeatMap, FeatureCollection
 from .search import collections_by_feature_name, search_collection_titles
@@ -304,129 +311,75 @@ def _clusters_selection(cursor, z, fc_ids):
 
 def _cluster_layer(cursor, z, x, y, fc_ids):
     """The CLUSTER_TILE_LAYER for one tile: the selected collections' clusters
-    at zoom z, merged across collections (_CLUSTER_TILE_SQL)."""
+    at zoom z, merged across collections (features.clusters.merge_selection).
+
+    Reads the clusters within merge_reach of the tile, so the merge here is
+    exactly the whole selection's, and keeps those drawn inside the tile."""
     w = WEB_MERCATOR_HALF_WIDTH
     size = 2 * w / 2**z
-    r = radius(z)
-    last = 2**z - 1
+    xmin, xmax = -w + x * size, -w + (x + 1) * size
+    ymin, ymax = w - (y + 1) * size, w - y * size
+    reach = merge_reach(z)
     cursor.execute(
-        _CLUSTER_TILE_SQL,
+        _CLUSTER_WINDOW_SQL,
+        {
+            "fc_ids": fc_ids,
+            "z": z,
+            "xmin": xmin - reach,
+            "ymin": ymin - reach,
+            "xmax": xmax + reach,
+            "ymax": ymax + reach,
+        },
+    )
+    # The tile owns its west and north edges; the last column and row also own
+    # the world's east and south edges.
+    last = 2**z - 1
+    drawn = [
+        (cx, cy, count, shares)
+        for cx, cy, count, shares in merge_selection(cursor.fetchall(), radius(z))
+        if xmin <= cx and (cx < xmax or x == last) and cy <= ymax and (cy > ymin or y == last)
+    ]
+    if not drawn:
+        return b""
+    cursor.execute(
+        _CLUSTER_MVT_SQL,
         {
             "layer": CLUSTER_TILE_LAYER,
-            "fc_ids": fc_ids,
             "z": z,
             "x": x,
             "y": y,
-            "r": r,
-            "r2": r * r,
-            "xmin": -w + x * size,
-            "xmax": -w + (x + 1) * size,
-            "ymin": w - (y + 1) * size,
-            "ymax": w - y * size,
-            # The tile owns its west and north edges; the last column and row
-            # also own the world's east and south edges.
-            "last_col": x == last,
-            "last_row": y == last,
+            "xs": [c[0] for c in drawn],
+            "ys": [c[1] for c in drawn],
+            "counts": [c[2] for c in drawn],
+            "shares": [json.dumps({f"fc_{fc}": n for fc, n in c[3].items()}) for c in drawn],
         },
     )
     result = cursor.fetchone()
     return bytes(result[0]) if result and result[0] else b""
 
 
-# Clusters from different collections merge; a collection's own never do.
-# Order clusters by weight, n, ties broken by id: then
-#
-#   - an anchor is a cluster with no heavier cluster of another collection
-#     within r;
-#   - every other cluster joins the heaviest anchor of another collection
-#     within r, or, with none in reach, stays on its own;
-#   - each anchor and the clusters that joined it are drawn as one, at their
-#     weighted mean, in the tile that holds that point.
-#
-# Every decision looks at most r away, and a merged cluster is within r of its
-# anchor, so reading 4r around the tile gives exactly the whole selection's
-# answer: anchors are exact within 3r of the tile, choices within 2r, and the
-# groups drawn here have anchors within r and members within 2r. No seams.
-#
-# Neighbours within r are found on a grid of r-sized cells by hash join on
-# (cx, cy), rather than ST_DWithin, which a CTE has no index for. Postgres
-# estimates one row for every CTE here, so anything it would join row by row
-# against `pairs` (134k rows for every collection at z0) is written as NOT IN,
-# which it runs as one hashed lookup however many rows it expects.
-_CLUSTER_TILE_SQL = f"""
-    WITH c AS MATERIALIZED (
-        SELECT id, fc_id, n, x, y,
-            floor(x / %(r)s)::bigint AS cx,
-            floor(y / %(r)s)::bigint AS cy,
-            x BETWEEN %(xmin)s - 3 * %(r)s AND %(xmax)s + 3 * %(r)s
-                AND y BETWEEN %(ymin)s - 3 * %(r)s AND %(ymax)s + 3 * %(r)s AS near3,
-            x BETWEEN %(xmin)s - 2 * %(r)s AND %(xmax)s + 2 * %(r)s
-                AND y BETWEEN %(ymin)s - 2 * %(r)s AND %(ymax)s + 2 * %(r)s AS near2
-        FROM (
-            SELECT id, fc_id, n, ST_X(pt) AS x, ST_Y(pt) AS y
-            FROM {CLUSTER_POINTS_TABLE}
-            -- ::integer[]: btree_gist cannot index integer = ANY(smallint[]),
-            -- which psycopg sends a list of small ints as.
-            WHERE fc_id = ANY(%(fc_ids)s::integer[]) AND z = %(z)s
-                AND pt && ST_MakeEnvelope(
-                    %(xmin)s - 4 * %(r)s, %(ymin)s - 4 * %(r)s,
-                    %(xmax)s + 4 * %(r)s, %(ymax)s + 4 * %(r)s, 3857)
-        ) window_points
-    ),
-    -- Every cluster within 3r of the tile, paired with each cluster of another
-    -- collection within r of it.
-    pairs AS MATERIALIZED (
-        SELECT a.id AS aid, a.n AS an, a.near2, b.id AS bid, b.n AS bn
-        FROM c a
-        CROSS JOIN (VALUES (-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 0),
-                           (0, 1), (1, -1), (1, 0), (1, 1)) AS o(dx, dy)
-        JOIN c b ON b.cx = a.cx + o.dx AND b.cy = a.cy + o.dy
-        WHERE a.near3 AND b.fc_id <> a.fc_id
-            AND (b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y) <= %(r2)s
-    ),
-    -- Clusters with a heavier neighbour: not anchors. Exact within 3r.
-    outranked AS MATERIALIZED (
-        SELECT DISTINCT aid FROM pairs
-        WHERE bn > an OR (bn = an AND bid > aid)
-    ),
-    -- Each cluster within 2r that joins an anchor, and which: its heaviest
-    -- neighbour that is not outranked. Those neighbours are within 3r, where
-    -- outranked is exact. An anchor never has one: of two neighbours, the
-    -- lighter is outranked.
-    joins AS MATERIALIZED (
-        SELECT DISTINCT ON (aid) aid, bid AS head
-        FROM pairs
-        WHERE near2 AND bid NOT IN (SELECT aid FROM outranked)
-        ORDER BY aid, bn DESC, bid DESC
-    ),
-    members AS (
-        SELECT coalesce(j.head, c.id) AS head, c.fc_id, c.n, c.x, c.y
-        FROM c LEFT JOIN joins j ON j.aid = c.id
-        WHERE c.near2
-    ),
-    per_fc AS (
-        SELECT head, fc_id, sum(n) AS n, sum(n * x) AS sx, sum(n * y) AS sy
-        FROM members GROUP BY head, fc_id
-    ),
-    groups AS (
-        SELECT
-            sum(sx) / sum(n) AS mx,
-            sum(sy) / sum(n) AS my,
-            sum(n)::integer AS count,
-            jsonb_object_agg('fc_' || fc_id, n) AS counts
-        FROM per_fc GROUP BY head
-    )
+_CLUSTER_WINDOW_SQL = f"""
+    SELECT id, fc_id, n, ST_X(pt), ST_Y(pt)
+    FROM {CLUSTER_POINTS_TABLE}
+    -- ::integer[]: btree_gist cannot index integer = ANY(smallint[]), which
+    -- psycopg sends a list of small ints as.
+    WHERE fc_id = ANY(%(fc_ids)s::integer[]) AND z = %(z)s
+        AND pt && ST_MakeEnvelope(%(xmin)s, %(ymin)s, %(xmax)s, %(ymax)s, 3857)
+"""
+
+# `shares` is jsonb so that ST_AsMVT writes each fc_<id> key as its own property.
+_CLUSTER_MVT_SQL = """
     SELECT ST_AsMVT(t.*, %(layer)s) FROM (
         SELECT
             ST_AsMVTGeom(
-                ST_SetSRID(ST_MakePoint(mx, my), 3857),
+                ST_SetSRID(ST_MakePoint(cx, cy), 3857),
                 ST_TileEnvelope(%(z)s, %(x)s, %(y)s), 4096, 0, false
             ) AS geom,
             count,
-            counts
-        FROM groups
-        WHERE mx >= %(xmin)s AND (mx < %(xmax)s OR %(last_col)s)
-            AND my <= %(ymax)s AND (my > %(ymin)s OR %(last_row)s)
+            shares AS counts
+        FROM unnest(
+            %(xs)s::float8[], %(ys)s::float8[], %(counts)s::integer[], %(shares)s::jsonb[]
+        ) AS c(cx, cy, count, shares)
     ) t
 """
 
