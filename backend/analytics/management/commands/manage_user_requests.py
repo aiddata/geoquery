@@ -31,7 +31,7 @@ from analytics.models import ExtractTask, ProcessingOption, Request, RequestMap
 from analytics.services import feature_column_names, requested_resource_ids
 from analytics.tasks.documentation import DocBuilder
 from analytics.tasks.email import GeoEmail, plain_and_html
-from analytics.tasks.merge import merge_task_features, merge_task_results
+from analytics.tasks.merge import merge_task_results, write_task_features
 
 logger = getLogger(__name__)
 
@@ -1026,15 +1026,10 @@ def _build_output(request, task_map, download_server, requests_dir, assets_dir, 
         pdf_dst = build_dir / "GeoQuery_Goodman2019.pdf"
         shutil.copyfile(pdf_src, pdf_dst)
 
-        features_status, features_gdf = merge_task_features(task_map)
-        if features_status == "Success":
-            features_gdf.to_file(build_dir / "request_features.gpkg", driver="GPKG")
-        elif features_status == "Empty":
+        # Written in batches straight to the file: building it in memory
+        # first could not fit large requests (analytics.tasks.merge).
+        if write_task_features(task_map, build_dir / "request_features.gpkg") == "Empty":
             logger.info("No features to merge for request %s", request_id)
-        else:
-            raise Exception(
-                f"Error merging features for request {request_id}. Status: {features_status}"
-            )
 
         make_zipfile(build_dir, build_dir)
         # The zip's *name* comes from base_name, which is now the temp

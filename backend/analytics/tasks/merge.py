@@ -1,11 +1,15 @@
 from collections import defaultdict
+from pathlib import Path
 
 import shapely
 import pandas as pd
 import geopandas as gpd
+import pyogrio
+from django.contrib.gis.db.models.functions import AsWKB
+from django.db.models import CharField, F, Func, IntegerField
 
 from datasets.models import Dataset, DatasetResource
-from features.models import Feature, FeatMap, FeatureCollection
+from features.models import FeatMap, FeatureCollection
 from analytics.models import ExtractTask, ExtractData, ProcessingOption
 
 
@@ -112,9 +116,28 @@ def _chunked(items, size):
         yield items[start : start + size]
 
 
-def merge_task_features(task_map):
-    """build a GeoDataFrame of unique features covered by the given
-    {task_id: dataset_id} mapping"""
+# Geometry written to request_features.gpkg per batch, by stored size. The
+# whole file used to be built in memory first: one request's 4.5 GB of
+# geometry needed several times that and could never finish (2026-12-04).
+FEATURE_BATCH_BYTES = 50 * 2**20
+# Feature ids per query when sizing and typing the features up front.
+FEATURE_SCAN_CHUNK = 10_000
+
+# The multi type each geometry type is written as. A layer whose features all
+# fall in one family is that type; any other mix, or a geometry collection,
+# makes a generic layer, where each feature keeps its own (multi) type.
+_MULTI_TYPE = {
+    "POINT": "MultiPoint",
+    "MULTIPOINT": "MultiPoint",
+    "LINESTRING": "MultiLineString",
+    "MULTILINESTRING": "MultiLineString",
+    "POLYGON": "MultiPolygon",
+    "MULTIPOLYGON": "MultiPolygon",
+}
+
+
+def _task_fm_ids(task_map):
+    """The FeatMap ids of the given {task_id: dataset_id} mapping's tasks, sorted."""
     fm_ids = set()
     for dataset_id, ds_task_ids in _group_by_dataset(task_map).items():
         fm_ids.update(
@@ -122,47 +145,74 @@ def merge_task_features(task_map):
             .values_list("fm_id", flat=True)
             .distinct()
         )
+    return sorted(fm_ids)
 
-    dict_list = []
-    fc_names = {}
-    # Sorted so the chunking below is deterministic; the set this replaces
-    # gave an arbitrary (if stable-per-run) order, and nothing downstream
-    # depends on which one.
-    for chunk in _chunked(sorted(fm_ids), MERGE_CHUNK_SIZE):
-        featmaps = {fm.id: fm for fm in FeatMap.objects.filter(id__in=chunk)}
 
-        missing_fcs = {fm.fc_id for fm in featmaps.values()} - fc_names.keys()
-        if missing_fcs:
-            fc_names.update(
-                FeatureCollection.objects.filter(id__in=missing_fcs).values_list(
-                    "id", "name"
-                )
+def _feature_batches(fm_ids):
+    """fm_ids in batches of about FEATURE_BATCH_BYTES of geometry, and the
+    layer's geometry type.
+
+    Sized by pg_column_size and typed by GeometryType, which both read only
+    the start of each stored geometry, so nothing is loaded whole here.
+    """
+    batches, batch, batch_bytes, types = [], [], 0, set()
+    for chunk in _chunked(fm_ids, FEATURE_SCAN_CHUNK):
+        rows = (
+            FeatMap.objects.filter(id__in=chunk)
+            .order_by("id")
+            .annotate(
+                size=Func(F("geom__shape"), function="pg_column_size", output_field=IntegerField()),
+                kind=Func(F("geom__shape"), function="GeometryType", output_field=CharField()),
             )
+            .values_list("id", "size", "kind")
+        )
+        for fm_id, size, kind in rows:
+            types.add(_MULTI_TYPE.get(kind))
+            if batch and batch_bytes + size > FEATURE_BATCH_BYTES:
+                batches.append(batch)
+                batch, batch_bytes = [], 0
+            batch.append(fm_id)
+            batch_bytes += size
+    if batch:
+        batches.append(batch)
+    geometry_type = types.pop() if len(types) == 1 and None not in types else "Unknown"
+    return batches, geometry_type
 
-        geoms = {
-            feature.id: feature
-            for feature in Feature.objects.filter(
-                id__in={fm.geom_id for fm in featmaps.values()}
-            )
-        }
 
-        for fm_id in chunk:
-            fm_item = featmaps[fm_id]
-            geom_id = fm_item.geom_id
-            dict_list.append(
-                {
-                    "feature_collection": fc_names[fm_item.fc_id],
-                    "geom_id": geom_id,
-                    "geometry": shapely.from_wkb(bytes(geoms[geom_id].shape.wkb)),
-                }
-            )
+def write_task_features(task_map, path):
+    """Write the unique features covered by the given {task_id: dataset_id}
+    mapping to a GeoPackage at path, about FEATURE_BATCH_BYTES of geometry at
+    a time, appending each batch.
 
-    if not dict_list:
-        return "Empty", None
+    One layer, named after the file, with feature_collection and geom_id. Every
+    geometry is written as its multi type (see _MULTI_TYPE). Returns "Empty",
+    writing nothing, when no task has a feature; otherwise "Success".
+    """
+    fm_ids = _task_fm_ids(task_map)
+    if not fm_ids:
+        return "Empty"
 
-    merged_gdf = gpd.GeoDataFrame(dict_list, geometry="geometry", crs="EPSG:4326")
-
-    return "Success", merged_gdf
+    batches, geometry_type = _feature_batches(fm_ids)
+    layer = Path(path).stem
+    for i, batch in enumerate(batches):
+        rows = list(
+            FeatMap.objects.filter(id__in=batch)
+            .order_by("id")
+            .annotate(wkb=AsWKB("geom__shape"))
+            .values_list("fc__name", "geom_id", "wkb")
+        )
+        names, geom_ids, wkbs = zip(*rows)
+        gdf = gpd.GeoDataFrame(
+            {"feature_collection": list(names), "geom_id": list(geom_ids)},
+            geometry=shapely.from_wkb(list(wkbs)),
+            crs="EPSG:4326",
+        )
+        del rows, wkbs
+        pyogrio.write_dataframe(
+            gdf, path, layer=layer, driver="GPKG", append=i > 0,
+            geometry_type=geometry_type, promote_to_multi=True,
+        )
+    return "Success"
 
 
 def merge_task_results(task_map, resource_ids=None, column_names=None):

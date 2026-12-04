@@ -1,7 +1,7 @@
 from unittest import mock
 
 import pandas as pd
-from django.contrib.gis.geos import Point
+from django.contrib.gis.geos import GeometryCollection, LineString, Point, Polygon
 from django.test import TestCase
 
 from analytics.models import ExtractData, ExtractTask, ProcessingOption
@@ -473,9 +473,9 @@ class MergeQueryCountTestCase(TestCase):
         )
 
 
-class MergeTaskFeaturesQueryCountTestCase(TestCase):
-    """merge_task_features ran three queries per feature (FeatMap,
-    FeatureCollection, Feature) on top of merge_task_results' five per task."""
+class WriteTaskFeaturesTestCase(TestCase):
+    """write_task_features writes request_features.gpkg in batches by stored
+    geometry size, appending each, instead of building it in memory first."""
 
     @classmethod
     def setUpTestData(cls):
@@ -491,38 +491,130 @@ class MergeTaskFeaturesQueryCountTestCase(TestCase):
             dataset=cls.dataset, name="res", path="r.tif"
         )
 
-    def build(self, n, *, start=0):
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / "request_features.gpkg"
+
+    def build(self, shapes):
         task_map = {}
-        for i in range(n):
+        for i, shape in enumerate(shapes):
             fm = FeatMap.objects.create(
-                fc=self.fc,
-                geom=Feature.objects.create(shape=Point(start + i, 0)),
-                name=f"F{start + i}",
+                fc=self.fc, geom=Feature.objects.create(shape=shape), name=f"F{i}"
             )
             task = ExtractTask.objects.create(
                 resource_ids=[self.resource.id], dataset_id=self.dataset.id,
-                fm=fm, po=self.po, status=1, kwargs={"n": start + i},
+                fm=fm, po=self.po, status=1, kwargs={"n": i},
             )
             task_map[task.id] = self.dataset.id
         return task_map
 
+    @staticmethod
+    def square(x, size=1):
+        return Polygon(((x, 0), (x + size, 0), (x + size, size), (x, size), (x, 0)))
+
+    def read(self):
+        import pyogrio
+
+        return pyogrio.read_info(self.path), pyogrio.read_dataframe(self.path)
+
+    def test_writes_every_feature_once_in_feature_order(self):
+        from analytics.tasks.merge import write_task_features
+
+        task_map = self.build([self.square(i) for i in range(5)])
+        # The same feature linked through a second task is written once.
+        first_fm = ExtractTask.objects.get(id=min(task_map)).fm
+        extra = ExtractTask.objects.create(
+            resource_ids=[self.resource.id], dataset_id=self.dataset.id,
+            fm=first_fm, po=self.po, status=1, kwargs={"n": "extra"},
+        )
+        task_map[extra.id] = self.dataset.id
+
+        self.assertEqual(write_task_features(task_map, self.path), "Success")
+
+        info, gdf = self.read()
+        self.assertEqual(pyogrio_layers(self.path), ["request_features"])
+        self.assertEqual(info["geometry_type"], "MultiPolygon")
+        self.assertEqual(info["crs"], "EPSG:4326")
+        self.assertEqual(list(info["fields"]), ["feature_collection", "geom_id"])
+        expected = list(
+            FeatMap.objects.filter(fc=self.fc).order_by("id").values_list("geom_id", flat=True)
+        )
+        self.assertEqual(gdf["geom_id"].tolist(), expected)
+        self.assertEqual(set(gdf["feature_collection"]), {"fc1"})
+        self.assertTrue(all(g.geom_type == "MultiPolygon" for g in gdf.geometry))
+
+    def test_batches_append_to_the_same_layer(self):
+        from analytics.tasks import merge as merge_module
+
+        task_map = self.build([self.square(i) for i in range(4)])
+        # A budget of one byte: every feature is a batch of its own.
+        with (
+            mock.patch.object(merge_module, "FEATURE_BATCH_BYTES", 1),
+            mock.patch.object(
+                merge_module.pyogrio, "write_dataframe",
+                wraps=merge_module.pyogrio.write_dataframe,
+            ) as write,
+        ):
+            self.assertEqual(merge_module.write_task_features(task_map, self.path), "Success")
+
+        self.assertEqual(write.call_count, 4)
+        self.assertEqual([c.kwargs["append"] for c in write.call_args_list], [False, True, True, True])
+        info, gdf = self.read()
+        self.assertEqual(info["features"], 4)
+        self.assertEqual(
+            [round(g.bounds[0]) for g in gdf.geometry], [0, 1, 2, 3],
+        )
+
+    def test_one_geometry_family_is_its_multi_type(self):
+        from analytics.tasks.merge import write_task_features
+
+        write_task_features(self.build([Point(0, 0), Point(1, 1)]), self.path)
+        info, gdf = self.read()
+        self.assertEqual(info["geometry_type"], "MultiPoint")
+        self.assertTrue(all(g.geom_type == "MultiPoint" for g in gdf.geometry))
+
+    def test_mixed_geometry_types_make_a_generic_layer(self):
+        from analytics.tasks.merge import write_task_features
+
+        shapes = [
+            self.square(0),
+            Point(5, 5),
+            LineString((0, 0), (1, 1)),
+            GeometryCollection(Point(2, 2), self.square(3)),
+        ]
+        self.assertEqual(write_task_features(self.build(shapes), self.path), "Success")
+
+        info, gdf = self.read()
+        self.assertEqual(info["geometry_type"], "Unknown")
+        self.assertEqual(
+            gdf.geometry.geom_type.tolist(),
+            ["MultiPolygon", "MultiPoint", "MultiLineString", "GeometryCollection"],
+        )
+
     def test_query_count_does_not_grow_with_feature_count(self):
-        from analytics.tasks.merge import merge_task_features
+        from analytics.tasks.merge import write_task_features
 
-        small = self.build(2)
-        with self.assertNumQueries(4) as ctx:
-            status, gdf = merge_task_features(small)
-        self.assertEqual(status, "Success")
-        self.assertEqual(len(gdf), 2)
-        baseline = len(ctx.captured_queries)
+        small = self.build([Point(i, 0) for i in range(2)])
+        # Task fm ids (one per dataset), sizes and types, one batch of geometry.
+        with self.assertNumQueries(3):
+            write_task_features(small, self.path)
 
-        big = self.build(20, start=100)
-        with self.assertNumQueries(baseline):
-            status, gdf = merge_task_features(big)
-        self.assertEqual(status, "Success")
-        self.assertEqual(len(gdf), 20)
+        big = self.build([Point(i, 1) for i in range(20)])
+        with self.assertNumQueries(3):
+            write_task_features(big, self.path.with_name("big.gpkg"))
 
-    def test_still_returns_empty_when_nothing_matches(self):
-        from analytics.tasks.merge import merge_task_features
+    def test_nothing_to_write_is_empty_and_writes_no_file(self):
+        from analytics.tasks.merge import write_task_features
 
-        self.assertEqual(merge_task_features({}), ("Empty", None))
+        self.assertEqual(write_task_features({}, self.path), "Empty")
+        self.assertFalse(self.path.exists())
+
+
+def pyogrio_layers(path):
+    import pyogrio
+
+    return [name for name, _ in pyogrio.list_layers(path)]
