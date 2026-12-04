@@ -525,10 +525,11 @@ class ClusteredTileTests(ReplicaReadsTestMixin, TestCase):
             int(key[3:]): int(value) for key, value in cluster.items() if key.startswith("fc_")
         }
 
-    def _all_tiles(self, z, fcs):
-        """Every cluster at zoom z, from every tile over lon -3..7, lat -3..7."""
-        x0, y1 = (int(v) for v in tile_at(z, -3, -3).split("/")[1:])
-        x1, y0 = (int(v) for v in tile_at(z, 7, 7).split("/")[1:])
+    def _all_tiles(self, z, fcs, west=-3, south=-3, east=7, north=7):
+        """Every cluster at zoom z, from every tile over lon -3..7, lat -3..7,
+        or the given bounds."""
+        x0, y1 = (int(v) for v in tile_at(z, west, south).split("/")[1:])
+        x1, y0 = (int(v) for v in tile_at(z, east, north).split("/")[1:])
         clusters = []
         for x in range(x0, x1 + 1):
             for y in range(y0, y1 + 1):
@@ -536,9 +537,9 @@ class ClusteredTileTests(ReplicaReadsTestMixin, TestCase):
         return clusters
 
     def _reference(self, z, fcs):
-        """The merge of the whole selection at zoom z, straight from the rule
-        in features.views, as sorted (count, shares) pairs."""
-        from features.clusters import radius
+        """The merge of the whole selection at zoom z, with nothing outside it
+        left out, as sorted (count, shares) pairs."""
+        from features.clusters import merge_selection, radius
 
         with connection.cursor() as cursor:
             cursor.execute(
@@ -547,24 +548,10 @@ class ClusteredTileTests(ReplicaReadsTestMixin, TestCase):
                 [[fc.id for fc in fcs], z],
             )
             rows = cursor.fetchall()
-        r2 = radius(z) ** 2
-
-        def near(a, b):
-            return a[1] != b[1] and (a[3] - b[3]) ** 2 + (a[4] - b[4]) ** 2 <= r2
-
-        def weight(row):
-            return (row[2], row[0])
-
-        anchors = {
-            a[0] for a in rows if not any(near(a, b) and weight(b) > weight(a) for b in rows)
-        }
-        groups = {}
-        for row in rows:
-            heads = [b for b in rows if b[0] in anchors and near(row, b)]
-            head = row[0] if row[0] in anchors or not heads else max(heads, key=weight)[0]
-            shares = groups.setdefault(head, {})
-            shares[row[1]] = shares.get(row[1], 0) + row[2]
-        return sorted((sum(s.values()), sorted(s.items())) for s in groups.values())
+        return sorted(
+            (count, sorted(shares.items()))
+            for _, _, count, shares in merge_selection(rows, radius(z))
+        )
 
     def test_tiles_match_the_whole_selection_merge(self):
         from features.clusters import CLUSTER_MAX_ZOOM
@@ -583,6 +570,53 @@ class ClusteredTileTests(ReplicaReadsTestMixin, TestCase):
         self.assertEqual(
             self._shares(cluster), {self.big.id: 60, self.mid.id: 20, self.small.id: 4}
         )
+
+    def test_clusters_left_by_one_round_merge_in_the_next(self):
+        # Along one line at lat 10, in radii at zoom 4: heavy at -0.9, heavier
+        # than next at 0; lone at 0.9 and lonelier at 0.95. heavy is the only
+        # anchor, and next joins it. lone and lonelier are both outranked,
+        # with no anchor in reach, so after one round they sit 0.05 radii
+        # apart (GEO-142). The next round merges them.
+        from features.clusters import WEB_MERCATOR_HALF_WIDTH, radius
+
+        z = 4
+        step = radius(z) / WEB_MERCATOR_HALF_WIDTH * 180
+
+        def at(offset, count):
+            return [(20 + offset * step, 10)] * count
+
+        fcs = [
+            self._collection("heavy", at(-0.9, 40)),
+            self._collection("next", at(0, 30)),
+            self._collection("lone", at(0.9, 5)),
+            self._collection("lonelier", at(0.95, 4)),
+        ]
+        heavy, nxt, lone, lonelier = (fc.id for fc in fcs)
+        drawn = sorted((sorted(self._shares(c).items()) for c in self._all_tiles(z, fcs, 15, 5, 26, 15)))
+        self.assertEqual(
+            drawn,
+            [[(heavy, 40), (nxt, 30)], [(lone, 5), (lonelier, 4)]],
+        )
+
+    def test_no_two_merged_clusters_are_within_the_radius(self):
+        from features.clusters import CLUSTER_MAX_ZOOM, merge_selection, radius
+
+        for z in range(0, CLUSTER_MAX_ZOOM + 1):
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT id, fc_id, n, ST_X(pt), ST_Y(pt) FROM features_cluster_points"
+                    " WHERE fc_id = ANY(%s::integer[]) AND z = %s",
+                    [[fc.id for fc in self.fcs], z],
+                )
+                drawn = merge_selection(cursor.fetchall(), radius(z))
+            r2 = radius(z) ** 2
+            for i, a in enumerate(drawn):
+                for b in drawn[i + 1 :]:
+                    alone = len(a[3]) == 1 and a[3].keys() == b[3].keys()
+                    with self.subTest(z=z, a=a[2], b=b[2]):
+                        self.assertTrue(
+                            alone or (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 > r2,
+                        )
 
     def test_a_collection_alone_is_drawn_as_stored(self):
         from features.clusters import CLUSTER_MAX_ZOOM

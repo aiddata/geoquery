@@ -12,14 +12,17 @@ They are built in two stages:
    split apart as the map zooms in. There is no grid, and no tiles, so no
    seams. Stored as one row per cluster per zoom in features_cluster_points.
 2. In each vector tile (features.views), the selected collections' clusters
-   are merged across collections, never within one. The rule only looks a few
-   radii away, so every tile computes exactly the merge the whole selection
-   would; see _CLUSTER_TILE_SQL there.
+   are merged across collections by merge_selection, until no two clusters
+   that may merge are within CLUSTER_RADIUS_PX. The rule only looks a bounded
+   distance away (merge_reach), so every tile computes exactly the merge the
+   whole selection would.
 
 Changing CLUSTER_MAX_ZOOM, CLUSTER_RADIUS_PX or the algorithm invalidates every
 stored row: ship a migration that runs rebuild_cluster_points (all of
 production takes seconds).
 """
+
+import math
 
 import numpy as np
 
@@ -46,9 +49,106 @@ _KEY_OFFSET = 2**28
 WEB_MERCATOR_HALF_WIDTH = 20037508.342789244
 
 
+# Rounds of merge_selection at most. With every production collection selected,
+# no zoom needed more than 5 (measured 2026-12-04); a selection that needed more
+# would keep a few close pairs, the same in every tile.
+MERGE_ROUNDS = 6
+
+
 def radius(z):
     """CLUSTER_RADIUS_PX at zoom z, in EPSG:3857 metres."""
     return CLUSTER_RADIUS_PX * 2 * WEB_MERCATOR_HALF_WIDTH / (TILE_PX * 2**z)
+
+
+def merge_reach(z):
+    """How far around a tile merge_selection must read, in EPSG:3857 metres,
+    to draw exactly what the whole selection's merge would.
+
+    In each round, a cluster's fate depends on the clusters within r of it and
+    on theirs, so within 2r; a merged cluster sits within r of its anchor, so
+    within 2r of each of its members. Each round therefore needs the previous
+    round right 4r further out.
+    """
+    return 4 * MERGE_ROUNDS * radius(z)
+
+
+def merge_selection(rows, r, rounds=MERGE_ROUNDS):
+    """Merge the selected collections' clusters at one zoom into what is drawn.
+
+    rows are (id, fc_id, n, x, y): stored clusters from features_cluster_points,
+    at radius r. Two clusters may merge unless both are stored clusters of the
+    same collection: those are already spaced by build_hierarchy, so a
+    collection drawn alone is drawn as stored. Each round, ordering clusters by
+    weight, n, ties broken by id:
+
+      - an anchor is a cluster with no heavier cluster within r that it may
+        merge with;
+      - every other cluster joins the heaviest anchor within r that it may
+        merge with, or, with none in reach, waits for the next round;
+      - each anchor and the clusters that joined it become one cluster, at
+        their weighted mean, keyed by the anchor's id.
+
+    One round leaves pairs behind: two clusters that both have heavier
+    neighbours, none of them an anchor, are each left where they are, however
+    close together. So rounds repeat until no pair within r may merge, or
+    `rounds` have run.
+
+    Returns (x, y, count, {fc_id: n}) for each cluster drawn.
+    """
+    # (key, n, x, y, fc of a stored cluster or None for a merged one, shares)
+    items = sorted((cid, n, x, y, fc, {fc: n}) for cid, fc, n, x, y in rows)
+    for _ in range(rounds):
+        near = _mergeable_neighbours(items, r)
+        if not near:
+            break
+
+        weight = [(n, key) for key, n, *_ in items]
+        anchors = {i for i, js in near.items() if all(weight[j] < weight[i] for j in js)}
+        head = {}
+        for i, js in near.items():
+            reach = [j for j in js if j in anchors]
+            if i not in anchors and reach:
+                head[i] = max(reach, key=weight.__getitem__)
+        members = {}
+        for i in range(len(items)):
+            members.setdefault(head.get(i, i), []).append(i)
+        items = sorted(_combine(items[h][0], [items[m] for m in ms]) for h, ms in members.items())
+    return [(x, y, n, shares) for _, n, x, y, _, shares in items]
+
+
+def _mergeable_neighbours(items, r):
+    """{index: [indices]}: for each item, the items within r it may merge with."""
+    cells = {}
+    for i, (_, _, x, y, _, _) in enumerate(items):
+        cells.setdefault((math.floor(x / r), math.floor(y / r)), []).append(i)
+    r2 = r * r
+    near = {}
+    for (cx, cy), here in cells.items():
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for j in cells.get((cx + dx, cy + dy), ()):
+                    _, _, xj, yj, fcj, _ = items[j]
+                    for i in here:
+                        _, _, xi, yi, fci, _ = items[i]
+                        if i == j or (fci is not None and fci == fcj):
+                            continue
+                        if (xi - xj) ** 2 + (yi - yj) ** 2 <= r2:
+                            near.setdefault(i, []).append(j)
+    return near
+
+
+def _combine(key, group):
+    """One item from a group of items, at their weighted mean."""
+    if len(group) == 1:
+        return group[0]
+    n = sum(item[1] for item in group)
+    shares = {}
+    for item in group:
+        for fc, k in item[5].items():
+            shares[fc] = shares.get(fc, 0) + k
+    x = sum(item[2] * item[1] for item in group) / n
+    y = sum(item[3] * item[1] for item in group) / n
+    return key, n, x, y, None, shares
 
 
 def build_hierarchy(x, y, max_zoom=CLUSTER_MAX_ZOOM):
