@@ -40,7 +40,7 @@ dependencies = [
     "geopandas",
     "shapely",
     "rasterio",
-    "rasterstats @ git+https://github.com/aiddata/geoquery-python-rasterstats@9ace8d4c8021561a4825035fdd791d5f9bd3e4be",
+    "rasterstats @ git+https://github.com/aiddata/geoquery-python-rasterstats@1eafcaa9abb887d58241d251ab28135cb3b0048a",
     "loguru",
     "numpy",
     "pandas",

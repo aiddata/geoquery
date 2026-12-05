@@ -1149,7 +1149,7 @@ requires-dist = [
     { name = "python-dotenv", specifier = "~=1.0" },
     { name = "pyyaml", specifier = "~=6.0" },
     { name = "rasterio" },
-    { name = "rasterstats", git = "https://github.com/aiddata/geoquery-python-rasterstats?rev=9ace8d4c8021561a4825035fdd791d5f9bd3e4be" },
+    { name = "rasterstats", git = "https://github.com/aiddata/geoquery-python-rasterstats?rev=1eafcaa9abb887d58241d251ab28135cb3b0048a" },
     { name = "shapely" },
     { name = "uvicorn", extras = ["standard"], specifier = "==0.54" },
     { name = "whitenoise", extras = ["brotli"], specifier = "~=6.12" },
@@ -2995,8 +2995,8 @@ wheels = [
 
 [[package]]
 name = "rasterstats"
-version = "0.21.0"
-source = { git = "https://github.com/aiddata/geoquery-python-rasterstats?rev=9ace8d4c8021561a4825035fdd791d5f9bd3e4be#9ace8d4c8021561a4825035fdd791d5f9bd3e4be" }
+version = "0.22.0"
+source = { git = "https://github.com/aiddata/geoquery-python-rasterstats?rev=1eafcaa9abb887d58241d251ab28135cb3b0048a#1eafcaa9abb887d58241d251ab28135cb3b0048a" }
 dependencies = [
     { name = "affine" },
     { name = "click" },
