@@ -21,7 +21,7 @@ from uuid import uuid4
 
 from datasets.models import Dataset, DatasetResource
 from django.core.management.base import BaseCommand
-from django.db import connection, transaction
+from django.db import OperationalError, connection, transaction
 from django.utils import timezone
 from features.models import FeatMap, Feature, FeatureCollection
 
@@ -362,9 +362,26 @@ def _manage_user_requests(
             # transaction. _build_output writes files (CSV, HTML, JSON, PDF,
             # GeoPackage, zip); holding a requests row lock across that is
             # what let one slow request stack every other sweep behind it.
-            missing_items, merge_map, failed_items = _check_request_tasks(
-                request_obj, dry_run=dry_run
-            )
+            try:
+                missing_items, merge_map, failed_items = _check_request_tasks(
+                    request_obj, dry_run=dry_run
+                )
+            except OperationalError as exc:
+                if not _is_query_canceled(exc):
+                    raise
+                # Timed out (CHECK_STATEMENT_TIMEOUT_MS) or cancelled: nothing
+                # is wrong with the request, so it goes back to the queue for
+                # the next sweep rather than being failed.
+                logger.warning(
+                    "Checking request (id: %s) was cancelled or timed out; "
+                    "requeued: %s", request_id, exc,
+                )
+                if not dry_run:
+                    with transaction.atomic():
+                        Request.objects.filter(
+                            id=request_id, status=2, process_time=claim.claim_time
+                        ).update(status=0)
+                continue
 
             # Tasks deleted with their feature or resource take their
             # RequestMap rows with them (the ORM cascades), so they look like
@@ -787,6 +804,16 @@ def _claim_request(request_id):
         return RequestClaim(True, original_status, claim_time, first_claim)
 
 
+# The completion check's statements, each: a 255k-task request's take about a
+# second. Past this the request is requeued, not held (_check_request_tasks).
+CHECK_STATEMENT_TIMEOUT_MS = 5 * 60 * 1000
+
+
+def _is_query_canceled(exc):
+    """Whether a database error is a statement timeout or a cancel (57014)."""
+    return getattr(exc.__cause__, "sqlstate", None) == "57014"
+
+
 def _check_request_tasks(request, dry_run=False):
     """Check entire request for completion.
 
@@ -828,26 +855,39 @@ def _check_request_tasks(request, dry_run=False):
     # to return it to pending (or fail it for a deleted input), and its old
     # values must not be merged meanwhile. only_valid excludes it in the same
     # statement that reads its status.
-    for dataset_id, ds_task_ids in tasks_by_dataset.items():
-        existing_ids.update(
-            ExtractTask.objects.filter(
-                dataset_id=dataset_id, id__in=ds_task_ids
-            ).values_list("id", flat=True)
-        )
-        # Bump priority on pending tasks so workers pick them up before
-        # background tasks
-        if not dry_run:
-            ExtractTask.objects.filter(
-                dataset_id=dataset_id, id__in=ds_task_ids, priority=0
-            ).exclude(status=1).update(priority=1)
+    #
+    # Each dataset's tasks are found through request_map, by subquery, not by
+    # sending every id in the statement: on 2026-12-04 the check for a
+    # 255k-task request, a 255k-item IN list, ran for 37 minutes on the
+    # primary, holding the request's claim, though the same query took under
+    # a second on a replica. The statement timeout bounds the check; past it,
+    # the sweep returns the request to the queue (_is_query_canceled).
+    for dataset_id in tasks_by_dataset:
+        linked = RequestMap.objects.filter(
+            request=request.id, dataset_id=dataset_id
+        ).values("task_id")
+        with transaction.atomic():
+            with connection.cursor() as cursor:
+                cursor.execute("SET LOCAL statement_timeout = %s", [CHECK_STATEMENT_TIMEOUT_MS])
+            existing_ids.update(
+                ExtractTask.objects.filter(
+                    dataset_id=dataset_id, id__in=linked
+                ).values_list("id", flat=True)
+            )
+            # Bump priority on pending tasks so workers pick them up before
+            # background tasks
+            if not dry_run:
+                ExtractTask.objects.filter(
+                    dataset_id=dataset_id, id__in=linked, priority=0
+                ).exclude(status=1).update(priority=1)
 
-        settled = only_valid(ExtractTask.objects.filter(dataset_id=dataset_id, id__in=ds_task_ids))
-        completed_task_map.update(
-            {
-                task_id: dataset_id
-                for task_id in settled.filter(status=1).values_list("id", flat=True)
-            }
-        )
+            settled = only_valid(ExtractTask.objects.filter(dataset_id=dataset_id, id__in=linked))
+            completed_task_map.update(
+                {
+                    task_id: dataset_id
+                    for task_id in settled.filter(status=1).values_list("id", flat=True)
+                }
+            )
 
         # Tasks that errored and used up their retries.
         # manage_processing_task_errors stops returning these to pending once
@@ -857,10 +897,10 @@ def _check_request_tasks(request, dry_run=False):
         # from "will never finish" (fail the request). Left out of pending
         # would silently complete a request with missing columns; left in,
         # the sweep would requeue it forever.
-        exhausted_count += settled.filter(
-            status=-1,
-            attempts__gte=max_attempts,
-        ).count()
+            exhausted_count += settled.filter(
+                status=-1,
+                attempts__gte=max_attempts,
+            ).count()
 
     missing_ids = {task_id for task_id, _ in task_rows} - existing_ids
     if missing_ids:
