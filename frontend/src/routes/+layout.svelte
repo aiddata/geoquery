@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import { afterNavigate, onNavigate } from '$app/navigation';
+	import { afterNavigate, beforeNavigate, onNavigate } from '$app/navigation';
 	import { gtagEvent } from '#lib/analytics.js';
 	import { initAuth } from '#lib/stores/auth.js';
 	import { syncThemeWithAccount } from '#lib/stores/themeSync.js';
@@ -24,7 +24,24 @@
 	if (browser) restoreTabState();
 	onMount(persistTabState);
 
+	// The page scrolls inside <main>, beneath the header, not the window
+	// (GEO-194), so SvelteKit's own scroll handling, which works on the window,
+	// does nothing here: each page's scroll position is kept by URL, restored
+	// on Back and Forward, and a new page starts at the top. A #section is left
+	// to the browser, which scrolls it into view within <main>.
+	let mainEl = $state<HTMLElement>();
+	const scrollPositions = new Map<string, number>();
+	beforeNavigate(({ from }) => {
+		if (from && mainEl) scrollPositions.set(from.url.href, mainEl.scrollTop);
+	});
+
 	afterNavigate((navigation) => {
+		const { type, to: target } = navigation;
+		if (mainEl && target && !target.url.hash) {
+			if (type === 'popstate') mainEl.scrollTop = scrollPositions.get(target.url.href) ?? 0;
+			else if (type !== 'enter') mainEl.scrollTop = 0;
+		}
+
 		// Where the Back buttons on Account, Past Requests and Status go
 		recordReturn(navigation);
 		const { to } = navigation;
@@ -70,7 +87,9 @@
 
 <TooltipProvider>
 	<!-- data-detail: a step's detail view is open on a narrow screen (lib/stepDetail.ts) -->
-	<div class="flex min-h-screen flex-col" data-detail={page.state.detail ? 'open' : 'closed'}>
+	<!-- Exactly the viewport's height: the header stays put and <main> scrolls
+	     beneath it, so the scrollbar starts under the header (GEO-194) -->
+	<div class="flex h-dvh flex-col overflow-hidden" data-detail={page.state.detail ? 'open' : 'closed'}>
 		<!-- First stop for keyboard users: past the header to the page itself -->
 		<a
 			href="#main-content"
@@ -81,7 +100,12 @@
 		<StatusBanner />
 		<Header />
 
-		<main id="main-content" tabindex="-1" class="flex-1 focus:outline-none">
+		<main
+			id="main-content"
+			tabindex="-1"
+			bind:this={mainEl}
+			class="min-h-0 flex-1 overflow-y-auto focus:outline-none"
+		>
 			{@render children()}
 		</main>
 
