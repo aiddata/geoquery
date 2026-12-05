@@ -20,6 +20,10 @@ GEOQUERY_CITATION = (
     "https://doi.org/10.1016/j.cageo.2018.10.009"
 )
 
+# Boundary sets named in full on a shared-citation card before the rest
+# collapse into a "show all" list
+BOUNDARY_LIST_LIMIT = 10
+
 
 class DocBuilder:
     """Generate an HTML documentation file for a completed GeoQuery request.
@@ -308,14 +312,28 @@ class DocBuilder:
         Boundaries carry their own licences (geoBoundaries is CC BY 4.0) and
         were previously absent from this document entirely, leaving anyone
         publishing from a results zip with no record of what to attribute.
+
+        Boundary sets that share a source, licence and citation get one card
+        listing them all: a request across hundreds of geoBoundaries sets
+        would otherwise repeat the same citation hundreds of times.
         """
         fcs = list(self.request.feature_collections().order_by("group_level", "name"))
         if not fcs:
             return ""
 
-        cards = []
+        groups: dict[tuple, list] = {}
         for fc in fcs:
-            rows = [self._kv("Boundary", self._esc(fc.title or fc.name))]
+            key = (fc.source_name, fc.source_url, fc.license, fc.license_url, fc.citation)
+            groups.setdefault(key, []).append(fc)
+
+        cards = []
+        for members in groups.values():
+            fc = members[0]
+            names = sorted((m.title or m.name for m in members), key=str.casefold)
+            if len(names) == 1:
+                rows = [self._kv("Boundary", self._esc(names[0]))]
+            else:
+                rows = [self._kv("Used for", self._boundary_list_html(names))]
             if fc.source_name:
                 src = self._esc(fc.source_name)
                 if fc.source_url:
@@ -333,6 +351,20 @@ class DocBuilder:
             cards.append(f'<div class="dataset-card">{self._table(rows)}</div>')
 
         return f"<h3>Boundaries ({len(fcs)})</h3>{''.join(cards)}"
+
+    def _boundary_list_html(self, names: list[str]) -> str:
+        """The boundary sets a citation covers; past BOUNDARY_LIST_LIMIT, the
+        first few with every set listed underneath."""
+        listed = self._esc(", ".join(names))
+        if len(names) <= BOUNDARY_LIST_LIMIT:
+            return listed
+        shown = self._esc(", ".join(names[:BOUNDARY_LIST_LIMIT]))
+        more = len(names) - BOUNDARY_LIST_LIMIT
+        return (
+            f"{shown} and {more} more"
+            f'<details class="periods"><summary>All {len(names)} boundary sets</summary>'
+            f"<p>{listed}</p></details>"
+        )
 
     def _section_citation(self) -> str:
         return (
