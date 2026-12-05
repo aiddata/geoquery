@@ -362,8 +362,9 @@ def register(mcp, user_dep):
         ctx: Context = None,
         user=user_dep,
     ):
-        """Create a permanent export of a data selection: a zip of CSV,
-        GeoPackage and documentation for the user to download.
+        """Create a permanent export of a data selection: a zip of CSV and
+        documentation, plus a GeoPackage of the boundaries, for the user to
+        download.
 
         This starts real processing and produces a shareable artifact, so the
         user is asked to confirm before anything is created -- call it
@@ -471,8 +472,10 @@ def register(mcp, user_dep):
     ):
         """Progress of an export, and its links once it finishes.
 
-        A completed export gains `download_url` (the zip) and
-        `documentation_url` (its citations and licenses), plus
+        A completed export gains `download_url` (the zip of results),
+        `documentation_url` (its citations and licenses), `features_url`
+        and `features_size` (the boundaries as a GeoPackage, a separate and
+        possibly large download, with its size in bytes), plus
         `visualization_url` for accounts with visualization enabled. Its
         results can also be read directly with get_data or show_map using
         `request_id`.

@@ -167,6 +167,12 @@ class DocBuilderAttributionTests(TestCase):
 
         self.assertIn("Not recorded — cite the source above", self.render())
 
+    def test_geopackage_is_linked_as_its_own_download(self):
+        html = self.render()
+
+        url = f"http://localhost:8000/requests/{self.request.id}/request_features.gpkg"
+        self.assertIn(f'<th>GeoPackage</th><td><a href="{url}">', html)
+
     def test_geoquery_citation_still_rendered(self):
         self.assertIn("GeoQuery: Integrating HPC systems", self.render())
 

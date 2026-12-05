@@ -11,6 +11,7 @@ from django.conf import (
 )
 
 from analytics.models import ProcessingOption, Request
+from analytics.services import FEATURES_GPKG
 from datasets.measures import split_measure
 
 GEOQUERY_CITATION = (
@@ -87,6 +88,7 @@ class DocBuilder:
     def _section_info(self) -> str:
         req = self.request
         dl_url = f"{self.download_server}/requests/{req.id}/{req.id}.zip"
+        gpkg_url = f"{self.download_server}/requests/{req.id}/{FEATURES_GPKG}"
         # No email: the zip is shared and passed around, and the address
         # stays in the database only.
         rows = [
@@ -96,6 +98,11 @@ class DocBuilder:
             self._kv("Completed", self._fmt_dt(req.complete_time)),
             self._kv(
                 "Download", f'<a href="{self._esc(dl_url)}">{self._esc(dl_url)}</a>'
+            ),
+            # Not in the zip: it can run to gigabytes (see FEATURES_GPKG)
+            self._kv(
+                "GeoPackage",
+                f'<a href="{self._esc(gpkg_url)}">{self._esc(gpkg_url)}</a>',
             ),
         ]
         # Visualization is in beta (accounts.features.VISUALIZE). This page is

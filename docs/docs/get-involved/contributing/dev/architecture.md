@@ -41,7 +41,7 @@ GeoQuery is a SvelteKit frontend and a Django backend sharing one PostgreSQL + P
 2. **Submitting.** `POST /api/analytics/requests/` validates it and `create_request` (`analytics/services.py`) writes a `Request` at status `4` and returns at once.
 3. **Materializing.** A background task creates the request's task rows, reusing any that already exist, and moves it to queued (`-1`).
 4. **Extracting.** Extract worker slots claim pending task rows, compute them from the rasters or vector data under `/data`, and write `extract_data`. Most of a typical request's tasks already exist from background extraction, so they're done before it's submitted.
-5. **Sweeping.** Every five minutes `process_user_requests` checks queued requests. When all of a request's tasks are done it builds the output (CSV, GeoPackage, documentation, JSON) under `REQUESTS_DIR`, marks it complete (`1`) and emails the requester.
+5. **Sweeping.** Every five minutes `process_user_requests` checks queued requests. When all of a request's tasks are done it builds the output under `REQUESTS_DIR` (a zip of the CSV, documentation and JSON, with the boundaries GeoPackage beside it as a separate download), marks it complete (`1`) and emails the requester.
 
 [Request Lifecycle](request-lifecycle.md) covers the statuses and recovery in detail.
 

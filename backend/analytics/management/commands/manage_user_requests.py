@@ -28,7 +28,7 @@ from features.models import FeatMap, Feature, FeatureCollection
 from analytics.background_metrics import record_request_outcome
 from analytics.changes import Generations, only_valid, read_states, recheck
 from analytics.models import ExtractTask, ProcessingOption, Request, RequestMap
-from analytics.services import feature_column_names, requested_resource_ids
+from analytics.services import FEATURES_GPKG, feature_column_names, requested_resource_ids
 from analytics.tasks.documentation import DocBuilder
 from analytics.tasks.email import GeoEmail, plain_and_html
 from analytics.tasks.merge import write_task_features, write_task_results
@@ -706,6 +706,11 @@ def _notify_user(request_id, mail_to, status, download_base, frontend_base):
         Or download the results directly (this link will always be available):
         \t{download_base}/requests/{request_id}/{request_id}.zip
 
+        The boundaries of your features are a separate GeoPackage download, for
+        mapping in GIS software. It can be large when your request covers many
+        boundary sets:
+        \t{download_base}/requests/{request_id}/{FEATURES_GPKG}
+
         You can also view all your current and previous requests using:
         \t{frontend_base}/requests
 
@@ -1071,10 +1076,13 @@ def _build_output(request, task_map, download_server, requests_dir, assets_dir, 
 
         # Written in batches straight to the file: building it in memory
         # first could not fit large requests (analytics.tasks.merge).
-        if write_task_features(task_map, build_dir / "request_features.gpkg") == "Empty":
+        if write_task_features(task_map, build_dir / FEATURES_GPKG) == "Empty":
             logger.info("No features to merge for request %s", request_id)
 
-        make_zipfile(build_dir, build_dir)
+        # The GeoPackage is a separate download beside the zip, not inside
+        # it: with many boundary sets it can run to gigabytes, and would turn
+        # a few-MB zip of results into one most users don't need.
+        make_zipfile(build_dir, build_dir, exclude={FEATURES_GPKG})
         # The zip's *name* comes from base_name, which is now the temp
         # directory, so name the destination explicitly -- the download URL
         # points at <request_id>/<request_id>.zip.
@@ -1231,10 +1239,11 @@ def _remove_output_path(path):
         logger.warning("Could not remove displaced output %s: %s", path, exc)
 
 
-def make_zipfile(base_name, base_dir):
+def make_zipfile(base_name, base_dir, exclude=frozenset()):
     """Create a zip file from all the files under 'base_dir'.
 
-    The output zip file will be named 'base_name' + ".zip".
+    The output zip file will be named 'base_name' + ".zip". Top-level files
+    named in ``exclude`` are left out.
 
     *** Modified from shutil.make_archive
     """
@@ -1248,6 +1257,8 @@ def make_zipfile(base_name, base_dir):
         for dirpath, dirnames, filenames in os.walk(base_dir):
             folder = dirpath[length:]
             for name in filenames:
+                if not folder and name in exclude:
+                    continue
                 actual_path = os.path.normpath(os.path.join(dirpath, name))
                 zip_path = os.path.normpath(os.path.join(folder, name))
                 if os.path.isfile(actual_path):

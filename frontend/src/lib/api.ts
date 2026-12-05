@@ -439,6 +439,10 @@ export interface RequestDetail extends PastRequest {
 	data: RequestDetailData;
 	download_url?: string;
 	documentation_url?: string;
+	/** The boundaries GeoPackage: a separate download from the zip, as it can be large */
+	features_url?: string;
+	/** Its size in bytes */
+	features_size?: number;
 	visualization_url?: string;
 }
 

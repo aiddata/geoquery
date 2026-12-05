@@ -9,6 +9,7 @@ from visualize.export import GistExporter
 
 REQUEST_ID = "8c0f6f0e-2f4d-4f6e-9a3c-0d1e2f3a4b5c"
 DOWNLOAD_URL = f"https://example.org/requests/{REQUEST_ID}/{REQUEST_ID}.zip"
+FEATURES_URL = f"https://example.org/requests/{REQUEST_ID}/request_features.gpkg"
 
 COLAB_INJECTION = (
     'x"]},{"cell_type":"code","source":["!id"]},{"cell_type":"markdown","source":["'
@@ -27,7 +28,7 @@ HOSTILE_NAMES = [
 
 
 def _exporter(name):
-    return GistExporter(REQUEST_ID, name, DOWNLOAD_URL)
+    return GistExporter(REQUEST_ID, name, DOWNLOAD_URL, FEATURES_URL)
 
 
 class ColabRenderTests(SimpleTestCase):
@@ -59,6 +60,7 @@ class ColabRenderTests(SimpleTestCase):
     def test_download_url_and_id_are_filled(self):
         text = _exporter("plain")._render_colab()
         self.assertIn(DOWNLOAD_URL, text)
+        self.assertIn(FEATURES_URL, text)
         self.assertIn(REQUEST_ID, text)
         self.assertNotIn("{{", text)
 
@@ -89,6 +91,7 @@ class MarimoRenderTests(SimpleTestCase):
     def test_placeholders_are_filled(self):
         text = _exporter("plain")._render_marimo()
         self.assertIn(repr(DOWNLOAD_URL), text)
+        self.assertIn(repr(FEATURES_URL), text)
         self.assertIn(REQUEST_ID, text)
         self.assertNotIn("{{", text)
 

@@ -1,20 +1,21 @@
 ---
-description: "What's in a GeoQuery results download, how the results CSV is laid out, and how to join it to the boundaries in GIS software."
+description: "What's in a GeoQuery results download, the separate boundaries GeoPackage, how the results CSV is laid out, and how to join it to the boundaries in GIS software."
 ---
 
 # Using your results
 
-When your request is ready, we email you a link to download a zip file. This page explains what's in it and how to work with it.
+When your request is ready, we email you a link to download a zip file of your results, and a link to the boundaries as a separate GeoPackage file. Both are also on your request's page. This page explains what's in them and how to work with them.
 
 ## What's in the download
 
 | File | What it's for |
 |------|---------------|
 | `<request id>_results.csv` | Your extracted values: one row per feature |
-| `request_features.gpkg` | The boundaries of those features, as a GeoPackage for QGIS, ArcGIS, R, Python and other GIS tools |
 | `<request id>_documentation.html` | Metadata for each dataset in your request: description, source, license and citation |
 | `request_details.json` | The full details of your request, for scripts and record keeping |
 | `GeoQuery_Goodman2019.pdf` | The paper describing GeoQuery's methods |
+
+The boundaries of your features are a separate download, `request_features.gpkg`: a GeoPackage for QGIS, ArcGIS, R, Python and other GIS tools. You only need it to map your results. It isn't in the zip because it can be large: a request across many boundary sets can have a GeoPackage of several gigabytes when the zip is a few megabytes. Your request's page shows its size.
 
 ## Reading the results CSV
 
@@ -34,7 +35,7 @@ The documentation file describes each dataset in your request, including its uni
 
 ## Mapping your results
 
-To map your results, join the CSV to `request_features.gpkg` on both `feature_collection` and `geom_id`. In QGIS, for example, add both files as layers, then open the GeoPackage layer's properties and add a join on those fields.
+To map your results, download `request_features.gpkg` and join the CSV to it on both `feature_collection` and `geom_id`. In QGIS, for example, add both files as layers, then open the GeoPackage layer's properties and add a join on those fields.
 
 ## Citing your results
 

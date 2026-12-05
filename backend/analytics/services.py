@@ -59,6 +59,10 @@ logger = logging.getLogger(__name__)
 
 # Request.status as a word. Also imported by analytics.views, which exposed
 # this mapping long before the service existed.
+# The boundaries of a request's features: written beside the results zip,
+# not inside it, because with many boundary sets it can run to gigabytes
+FEATURES_GPKG = "request_features.gpkg"
+
 STATUS_LABELS = {
     -2: "error",
     -1: "queued",
@@ -1124,6 +1128,10 @@ def request_progress(request: Request) -> tuple[int, int]:
 def request_links(request: Request, user) -> dict:
     """Download, documentation and visualization URLs for a completed request.
 
+    ``features_url`` is the boundaries GeoPackage, a separate download from
+    the zip, with its size in bytes as ``features_size`` so the page can say
+    how large it is before anyone starts downloading it.
+
     Empty until the request completes: the zip and the documentation page do
     not exist before then, and a link to a half-built visualization is worse
     than no link. Each base URL is checked independently because a deployment
@@ -1133,13 +1141,22 @@ def request_links(request: Request, user) -> dict:
     if request.status != 1:
         return {}
 
-    links: dict[str, str] = {}
+    links: dict[str, str | int] = {}
     base = getattr(settings, "DOWNLOAD_BASE_URL", "").rstrip("/")
     if base:
         links["download_url"] = f"{base}/requests/{request.id}/{request.id}.zip"
         links["documentation_url"] = (
             f"{base}/requests/{request.id}/{request.id}_documentation.html"
         )
+        # Linked only when the file is there to download: a request whose
+        # features produced no geometry has none.
+        try:
+            size = (settings.REQUESTS_DIR / str(request.id) / FEATURES_GPKG).stat().st_size
+        except OSError:
+            size = None
+        if size is not None:
+            links["features_url"] = f"{base}/requests/{request.id}/{FEATURES_GPKG}"
+            links["features_size"] = size
     frontend_base = getattr(settings, "FRONTEND_BASE_URL", "").rstrip("/")
     if frontend_base and has_feature(user, VISUALIZE):
         links["visualization_url"] = f"{frontend_base}/viz/{request.id}"

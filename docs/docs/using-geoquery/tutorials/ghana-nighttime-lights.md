@@ -42,7 +42,7 @@ To see which districts got brighter, add a column that subtracts the 2022 value 
 
 ## 5. Map the change
 
-1. In QGIS, add `request_features.gpkg` and the results CSV as layers.
+1. Download the GeoPackage from your request's page. In QGIS, add `request_features.gpkg` and the results CSV as layers.
 2. Open the GeoPackage layer's properties, and add a join to the CSV on `feature_collection` and `geom_id`.
 3. Style the layer by the 2023 value, or by your change column, to map it.
 

@@ -28,7 +28,7 @@ Boundary sets often overlap. A country's ADM1 regions cover the same land as its
 
 - **Don't add up values across sets.** Where sets overlap, the same land is counted in each of them. To get totals for one set, filter or group the rows by `feature_collection` first.
 - **Keep one set per analysis**, or compare sets side by side. For example, you can check that districts add up to their region for a count-based dataset.
-- **For combined or intersected features, work in GIS software.** `request_features.gpkg` in your download has every feature's boundary, labelled with its set. You can overlay or intersect them there, and join the results by `feature_collection` and `geom_id`. See [Using your results](results.md) for how the files fit together.
+- **For combined or intersected features, work in GIS software.** `request_features.gpkg`, downloaded separately from your results zip, has every feature's boundary, labelled with its set. You can overlay or intersect them there, and join the results by `feature_collection` and `geom_id`. See [Using your results](results.md) for how the files fit together.
 
 ## Selecting individual features
 
