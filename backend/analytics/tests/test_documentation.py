@@ -138,6 +138,64 @@ class DocBuilderAttributionTests(TestCase):
         self.assertIn('<a href="https://www.geoboundaries.org/">geoBoundaries</a>', html)
         self.assertIn("Runfola, D. et al. (2020). geoBoundaries.", html)
 
+    def _add_boundaries(self, titles, **overrides):
+        """Boundary sets in the request, with the Ghana set's source,
+        licence and citation unless overridden."""
+        fields = {
+            "source_name": self.fc.source_name,
+            "source_url": self.fc.source_url,
+            "license": self.fc.license,
+            "license_url": self.fc.license_url,
+            "citation": self.fc.citation,
+            **overrides,
+        }
+        for i, title in enumerate(titles):
+            fc = FeatureCollection.objects.create(
+                name=f"fc_{title}_{i}", path=f"/data/boundaries/{i}.gpkg", title=title, **fields
+            )
+            fm = FeatMap.objects.create(fc=fc, geom=Feature.objects.create(shape="POINT(0 0)"))
+            task = ExtractTask.objects.create(
+                dataset_id=self.dataset.id, resource_ids=[self.resource.id], fm=fm, po=self.po
+            )
+            RequestMap.objects.create(
+                request=self.request, task=task, dataset_id=self.dataset.id
+            )
+
+    def test_shared_citation_is_shown_once_for_every_set_it_covers(self):
+        self._add_boundaries(["China ADM2", "China ADM1"])
+
+        html = self.render()
+
+        self.assertIn("Boundaries (3)", html)
+        self.assertEqual(html.count("Runfola, D. et al. (2020). geoBoundaries."), 1)
+        self.assertIn("<th>Used for</th><td>China ADM1, China ADM2, Ghana ADM2</td>", html)
+
+    def test_different_citations_stay_on_separate_cards(self):
+        self._add_boundaries(
+            ["Park A"],
+            source_name="WDPA",
+            source_url="https://www.protectedplanet.net",
+            citation="UNEP-WCMC (2024). WDPA.",
+        )
+
+        html = self.render()
+
+        self.assertIn("Boundaries (2)", html)
+        boundaries = html.split("Boundaries (2)", 1)[1]
+        self.assertEqual(boundaries.count('class="dataset-card"'), 2)
+        self.assertIn("<th>Boundary</th><td>Park A</td>", html)
+        self.assertIn("<th>Boundary</th><td>Ghana ADM2</td>", html)
+        self.assertIn("UNEP-WCMC (2024). WDPA.", html)
+
+    def test_long_list_of_sets_collapses(self):
+        self._add_boundaries([f"Country {i:02d} ADM1" for i in range(14)])
+
+        html = self.render()
+
+        self.assertIn("Country 09 ADM1 and 5 more", html)
+        self.assertIn("All 15 boundary sets", html)
+        self.assertIn("Country 13 ADM1, Ghana ADM2</p>", html)
+
     def test_links_without_a_scheme_are_made_absolute(self):
         # Stored bare (714 boundaries hold "geoboundaries.org"), these would
         # otherwise resolve relative to the page they are opened from.
