@@ -17,6 +17,8 @@ from .data import (
     build_request_data,
     build_selection_data,
 )
+from analytics.services import FEATURES_GPKG
+
 from .export import GistExporter
 from .tasks import compute_selection
 
@@ -196,12 +198,14 @@ def request_export(request, id):
         return JsonResponse({"error": "DOWNLOAD_BASE_URL is not configured"}, status=503)
 
     download_url = f"{base}/requests/{req.id}/{req.id}.zip"
+    features_url = f"{base}/requests/{req.id}/{FEATURES_GPKG}"
 
     try:
         exporter = GistExporter(
             request_id=str(req.id),
             request_name=req.custom_name or "",
             download_url=download_url,
+            features_url=features_url,
         )
         redirect_url = exporter.export(fmt)
     except (RuntimeError, ValueError) as e:

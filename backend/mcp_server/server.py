@@ -51,8 +51,8 @@ the client receives a purpose-built map app and the model receives a compact
 summary.
 
 EXPORT (asynchronous, permanent). Turning a selection into a downloadable,
-citable artifact -- a zip with CSV, GeoPackage, documentation and notebook
-links -- takes minutes to hours:
+citable artifact -- a zip with CSV, documentation and notebook links, plus
+the boundaries as a separate GeoPackage -- takes minutes to hours:
     preview_request -> what would be built, and how much of it already exists
     submit_request  -> create the export (asks the user to confirm first)
     get_request_status -> progress, then the download link

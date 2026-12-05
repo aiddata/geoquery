@@ -291,10 +291,13 @@ class BuildOutputAtomicityTests(TestCase):
 
         # No zip nested inside the zip from the other build.
         self.assertNotIn(f"{request_id}.zip", zipped)
+        # The GeoPackage is a separate download beside the zip, not in it
+        self.assertNotIn("request_features.gpkg", zipped)
         on_disk = {p.name for p in request_dir.iterdir()}
+        self.assertIn("request_features.gpkg", on_disk)
         self.assertEqual(
             set(zipped) - {"GeoQuery_Goodman2019.pdf"},
-            on_disk - {f"{request_id}.zip"},
+            on_disk - {f"{request_id}.zip", "request_features.gpkg"},
         )
 
         for name, zipped_bytes in zipped.items():

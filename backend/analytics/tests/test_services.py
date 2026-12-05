@@ -7,6 +7,9 @@ that planning writes nothing, that warnings keep their exact wording, that
 history endpoint.
 """
 
+import tempfile
+from pathlib import Path
+
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser, Permission
 from django.db import connection
@@ -706,6 +709,21 @@ class RequestProgressAndLinksTests(SubmissionFixture):
             f"http://localhost:8000/requests/{req.id}/{req.id}_documentation.html",
         )
         self.assertEqual(links["visualization_url"], f"http://localhost:5173/viz/{req.id}")
+
+    def test_geopackage_is_linked_with_its_size_when_it_exists(self):
+        req = self.complete()
+        with tempfile.TemporaryDirectory() as tmp, self.settings(REQUESTS_DIR=Path(tmp)):
+            self.assertNotIn("features_url", request_links(req, None))
+
+            (Path(tmp) / str(req.id)).mkdir()
+            (Path(tmp) / str(req.id) / "request_features.gpkg").write_bytes(b"x" * 42)
+            links = request_links(req, None)
+
+        self.assertEqual(
+            links["features_url"],
+            f"http://localhost:8000/requests/{req.id}/request_features.gpkg",
+        )
+        self.assertEqual(links["features_size"], 42)
 
     def test_viz_link_needs_the_visualize_feature(self):
         req = self.complete()

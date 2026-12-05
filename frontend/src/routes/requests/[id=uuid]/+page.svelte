@@ -48,6 +48,23 @@
 		return new Date(dateStr).toLocaleString();
 	}
 
+	/** A file size in bytes as "4.9 GB", "25 MB" */
+	function formatSize(bytes: number) {
+		const units = ['byte', 'kilobyte', 'megabyte', 'gigabyte', 'terabyte'];
+		let value = bytes;
+		let i = 0;
+		while (value >= 1000 && i < units.length - 1) {
+			value /= 1000;
+			i++;
+		}
+		return new Intl.NumberFormat(undefined, {
+			style: 'unit',
+			unit: units[i],
+			unitDisplay: 'short',
+			maximumFractionDigits: value < 10 ? 1 : 0
+		}).format(value);
+	}
+
 	let featureCount = $derived(request?.data?.feature_ids?.length ?? 0);
 
 	const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
@@ -223,6 +240,12 @@
 									<Download />
 									Download Results
 								</Button>
+								{#if request.features_url}
+									<Button variant="outline" href={request.features_url}>
+										<Download />
+										Download GeoPackage{#if request.features_size != null}&nbsp;<span class="text-muted-foreground">({formatSize(request.features_size)})</span>{/if}
+									</Button>
+								{/if}
 								{#if request.visualization_url}
 									<Button variant="outline" onclick={openOnMap}>
 										<Map />
@@ -235,6 +258,11 @@
 									</Button>
 								{/if}
 							</div>
+							{#if request.features_url}
+								<p class="text-sm text-muted-foreground">
+									The GeoPackage has your features' boundaries, for mapping your results in GIS software. It's a separate download from the results zip.
+								</p>
+							{/if}
 							{#if vizError}
 								<p class="text-sm text-destructive" role="alert">{vizError}</p>
 							{/if}
