@@ -3,31 +3,37 @@ date: 2026-11-13 11:00:00
 slug: how-geoquery-2-works
 categories:
   - Development
-description: "How GeoQuery 2.0 is built: a shared library of extracted results, coverage-aware datasets, documentation generated from the data itself, and open APIs."
+description: "What runs GeoQuery 2.0: Kubernetes on William & Mary's own research cluster, open-source software throughout, and the changes that make it faster and more reliable than the platform it replaced."
 ---
 
-# How GeoQuery 2.0 works
+# Under the hood of GeoQuery 2.0
 
-GeoQuery 2.0 was rebuilt around one idea: a result should only ever be computed once. Here's a look at how the new platform is put together, and why.
+GeoQuery has always run at William & Mary. With 2.0, it moved from a collection of scripts and scheduled jobs onto Kubernetes, still on the university's own hardware. Here's what changed, and why it matters if you rely on GeoQuery.
 
 <!-- more -->
 
-## One shared library of results
+## Where we started
 
-Every value GeoQuery returns comes from an *extract task*: one dataset, one time period, one area, one statistic. Tasks are shared across all requests: when two people ask for the same data for the same area, the second request reuses the first one's result.
+Earlier versions of GeoQuery ran on SciClone, William & Mary's high-performance computing cluster. Timed scripts checked for new requests and submitted batch jobs to the cluster's shared queue, and the request data lived in a MongoDB database on a separate server.
 
-GeoQuery has now computed more than 2.8 billion of these results. GeoQuery also computes results ahead of time in the background, so many requests now finish in under a minute.
+It worked for a decade and nearly 49,000 requests, but it showed its age. A job waited its turn in a queue shared with the rest of the university. A failed job often needed someone to notice and restart it. And setting up or changing the system meant careful work by hand.
 
-## Datasets that know where they apply
+## What runs GeoQuery now
 
-Each dataset records the area it covers. For datasets that don't cover the whole world, GeoQuery checks every boundary against that coverage and offers the dataset only where it has data. Adding a boundary set or changing a dataset's coverage updates these checks automatically, without discarding any results already computed.
+GeoQuery 2.0 runs on [Kubernetes](https://kubernetes.io) on William & Mary's research computing cluster. Kubernetes runs each part of GeoQuery (the website, the API, the workers that compute results, the database) as a service it keeps healthy, and it restarts anything that stops.
 
-## Documentation generated from the data
+- **Workers scale with demand.** When a large request arrives, Kubernetes starts more workers to process it, and stops them again when the queue is empty.
+- **The database has standby copies.** Results are stored in [PostgreSQL](https://www.postgresql.org) with [PostGIS](https://postgis.net). It keeps standby copies, ready to take over if the main copy fails, and takes scheduled backups.
+- **Interruptions don't lose work.** When a worker is stopped partway through, whether by an update or a hardware fault, its work goes back in the queue and another worker picks it up.
+- **Every change is reviewed and recorded.** No part of GeoQuery is deployed by hand. A release is a recorded change to its configuration, which the cluster applies automatically, so each version can be traced and rolled back.
+- **Problems raise alerts.** Monitoring tracks requests, workers and the database, and alerts the team when something looks wrong.
 
-The [dataset](../../about/data/datasets/index.md) and [boundary](../../about/data/boundaries/index.md) pages in these docs are generated every night from GeoQuery's own database, so each page always matches what you can request in the app, from time periods and licenses to which datasets cover which countries.
+## Faster, too
 
-## Built in the open
+GeoQuery 2.0 keeps one shared library of results: every value comes from one dataset, one time period, one area and one statistic, and is reused by every request that needs it. That library now holds about 2.9 billion results. Over the past month, half of all requests finished in under 10 seconds.
 
-GeoQuery 2.0 is built with Django and PostGIS on the server and SvelteKit in the browser, runs on Kubernetes, and its [source code](https://github.com/aiddata/geoquery) is public. Alongside the web app, a public [API](https://geoquery.aiddata.wm.edu/api/public/v1/docs/) and a [STAC](https://stacspec.org) catalog describe every dataset and boundary set in standard, machine-readable forms.
+## Open all the way down
 
-The [statistics page](https://geoquery.aiddata.wm.edu/stats) shows how the platform is doing right now: whether requests are flowing normally, how long they're taking, and what people are requesting most.
+Everything GeoQuery runs on is open source, from Kubernetes and PostgreSQL to [Django](https://www.djangoproject.com) and [SvelteKit](https://svelte.dev). GeoQuery's own [code](https://github.com/aiddata/geoquery) is public too. There's no proprietary platform underneath, and no cloud bill that grows with use: if GeoQuery ever needs a new home, it can move to any cluster that runs Kubernetes.
+
+[Where GeoQuery runs](../../about/where-it-runs.md) has more on the hardware and software, and the [usage and status page](https://geoquery.aiddata.wm.edu/stats) shows how the platform is doing right now.
