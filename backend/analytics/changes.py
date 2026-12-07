@@ -299,11 +299,28 @@ def mark(kind, ids, *, rewind_from=None, sync_pairs=False, reset_tasks=False,
     wake_sync()
 
 
-# The ORM side of extract_valid_tasks (migration 0031): a semi-join on the
-# view's primary key columns, inside the reader's own statement.
+# The ORM side of extract_valid_tasks (migration 0031): the view's three
+# conditions, applied to the reader's own rows in its own statement. Keep the
+# two in step: test_only_valid checks they agree.
+#
+# This used to be EXISTS against the view, joined back on its primary key. The
+# planner estimates the view's anti-joins at about one row, so it scanned the
+# view -- every row of the partition -- before narrowing to the caller's tasks.
+# On 2026-12-07 that was a sequential scan of the 350M-row dataset 21
+# partition in the completion check of a 950k-task request, which hit the
+# 5-minute statement timeout on every pass. Applied directly, the same
+# conditions are anti-joins on rows already found by primary key: 7 s on a
+# standby for that request's 364k tasks in that partition.
 _VALID_TASK_SQL = (
-    "EXISTS (SELECT 1 FROM extract_valid_tasks v "
-    'WHERE v.dataset_id = "extract_tasks"."dataset_id" AND v.id = "extract_tasks"."id")'
+    "NOT EXISTS (SELECT 1 FROM extract_input_state s "
+    "WHERE s.kind = 'dataset' AND s.object_id = \"extract_tasks\".\"dataset_id\" "
+    "AND (s.reset_tasks OR s.bootstrap_pending)) "
+    "AND NOT EXISTS (SELECT 1 FROM extract_invalid_items i "
+    "WHERE i.item_kind = 'feature' AND i.item_id = \"extract_tasks\".\"fm_id\") "
+    "AND NOT EXISTS (SELECT 1 FROM extract_invalid_items i "
+    "WHERE i.scope_kind = 'dataset' AND i.scope_id = \"extract_tasks\".\"dataset_id\" "
+    "AND ((i.item_kind = 'option' AND i.item_id = \"extract_tasks\".\"po_id\") "
+    "OR (i.item_kind = 'resource' AND i.item_id = ANY (\"extract_tasks\".\"resource_ids\"))))"
 )
 
 
