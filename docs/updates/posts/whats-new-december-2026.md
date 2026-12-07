@@ -9,7 +9,7 @@ description: "What's new in GeoQuery since launch: selecting whole regions at on
 
 # What's new in GeoQuery: December 2026
 
-GeoQuery 2.0 has been live for a few weeks, and we've been shipping changes almost daily. Here are the ones you're most likely to notice, and a quick tour of the data you can request.
+Since GeoQuery 2.0 went live, we've been shipping changes almost daily. Here are the ones you're most likely to notice, and a quick tour of the data you can request.
 
 <!-- more -->
 

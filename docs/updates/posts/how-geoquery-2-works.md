@@ -1,5 +1,5 @@
 ---
-date: 2026-11-13 11:00:00
+date: 2026-12-03 10:00:00
 slug: how-geoquery-2-works
 categories:
   - Development
