@@ -88,7 +88,7 @@ Two sets of connection variables: `PG_RW_*` for the read/write pgBouncer, and `P
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `STATS_REPORT_INTERVAL_SECONDS` | `3600` | How often the stats snapshot is rebuilt. `0` stops rebuilding; the last snapshot is still served |
+| `STATS_REPORT_INTERVAL_SECONDS` | `900` | How often the stats snapshot is rebuilt. `0` stops rebuilding; the last snapshot is still served |
 | `STATUS_BACKLOG_MINUTES` | `180` | How long the oldest unfinished request may wait before the status says "backlogged" |
 
 ## Rate limits

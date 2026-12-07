@@ -2,7 +2,7 @@
 
 The stats page lives in the SvelteKit app at ``/stats``. This endpoint gives it
 the payload, read from a snapshot that
-``analytics.tasks.maintenance.build_stats_report`` regenerates hourly by default
+``analytics.tasks.maintenance.build_stats_report`` regenerates every 15 minutes by default
 at ``settings.STATS_REPORT_PATH``. Setting ``STATS_REPORT_INTERVAL_SECONDS=0``
 disables the rebuild. The endpoint then keeps serving the last snapshot.
 
@@ -80,7 +80,7 @@ def service_status() -> dict:
 
     - backlogged: the oldest unfinished request has waited longer than
       STATUS_BACKLOG_MINUTES.
-    - delayed: the hourly snapshot is more than three intervals old, so the
+    - delayed: the snapshot is more than three intervals old, so the
       scheduled background jobs appear to have stalled.
     - healthy: otherwise.
     """

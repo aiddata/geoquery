@@ -31,7 +31,7 @@ Defined in `CELERY_BEAT_SCHEDULE` in `settings.py`. Times are UTC.
 | `free-stale-processing-tasks` | `analytics.tasks.maintenance.free_stale_processing_tasks` | every 10 minutes | Returns task rows stuck running longer than `STALE_TASK_MINUTES` to pending |
 | `manage-processing-task-errors` | `analytics.tasks.maintenance.manage_processing_task_errors` | every 10 minutes, 5 past | Returns failed task rows to pending, up to `MAX_EXTRACT_TASK_ATTEMPTS` |
 | `reset-stale-requests` | `analytics.tasks.maintenance.reset_stale_requests` | hourly | Recovers requests stranded by a crashed sweep or never materialized, and cleans up output directories they left |
-| `build-stats-report` | `analytics.tasks.maintenance.build_stats_report` | every `STATS_REPORT_INTERVAL_SECONDS` (1 hour) | Rebuilds the stats snapshot behind `/stats` and the stats API |
+| `build-stats-report` | `analytics.tasks.maintenance.build_stats_report` | every `STATS_REPORT_INTERVAL_SECONDS` (15 minutes) | Rebuilds the stats snapshot behind `/stats` and the stats API |
 | `ensure-dataset-partitions` | `datasets.tasks.ensure_all_dataset_partitions_task` | daily, 01:30 | Creates any missing per-dataset partitions |
 | `celery-backend-cleanup` | `celery.backend_cleanup` | daily, 04:00 | Deletes expired task results ([Database §9](database.md#9-celery-result-backend)) |
 | `build-data-docs` | `datasets.tasks.build_data_docs_task` | daily, 05:00 | Writes the dataset and boundary docs bundle the docs site downloads |

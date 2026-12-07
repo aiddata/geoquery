@@ -19,7 +19,7 @@
 	let loading = $state(true);
 	let error = $state('');
 
-	// The snapshot is rebuilt on a schedule (hourly by default): computing these
+	// The snapshot is rebuilt on a schedule (every 15 minutes by default): computing these
 	// counts per request meant aggregating ~280M rows, so nothing here polls it.
 	async function load() {
 		loading = true;
@@ -110,8 +110,10 @@
 	let requestSegments = $derived<Segment[]>([
 		{ label: 'Completed', value: stats?.status_counts?.completed ?? 0, color: 'var(--chart-1)' },
 		{ label: 'Queued', value: stats?.status_counts?.pending ?? 0, color: 'var(--chart-2)' },
+		{ label: 'Materializing', value: stats?.status_counts?.materializing ?? 0, color: 'var(--chart-4)' },
 		{ label: 'Processing', value: stats?.status_counts?.processing ?? 0, color: 'var(--chart-3)' },
-		{ label: 'Error', value: stats?.status_counts?.error ?? 0, color: 'var(--danger)' }
+		{ label: 'Error', value: stats?.status_counts?.error ?? 0, color: 'var(--danger)' },
+		{ label: 'Other', value: stats?.status_counts?.other ?? 0, color: 'var(--muted-foreground)' }
 	]);
 
 	let taskSegments = $derived<Segment[]>([

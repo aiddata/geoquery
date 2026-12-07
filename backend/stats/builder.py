@@ -19,12 +19,15 @@ TOP_N = 10
 # Turnaround is reported over requests completed in this many recent days.
 TURNAROUND_DAYS = 30
 
-# Map DB status codes → display groupings
+# Map DB status codes → display groupings. Any status not listed here
+# (ingesting, or a code added later) is counted as "other", so the groups
+# always add up to the total.
 _STATUS_GROUPS = {
-    "completed":  [1],
-    "pending":    [-1],
-    "processing": [0, 2],
-    "error":      [-2],
+    "completed":     [1],
+    "pending":       [-1],
+    "materializing": [4],
+    "processing":    [0, 2],
+    "error":         [-2],
 }
 
 # The report reads every extract_tasks partition once per build. The former
@@ -73,6 +76,7 @@ class StatsBuilder:
             for label, codes in _STATUS_GROUPS.items()
         }
         total = sum(raw.values())
+        status_counts["other"] = total - sum(status_counts.values())
 
         # Time series for every combination of field × period, for the
         # current system and, separately, for requests imported from earlier

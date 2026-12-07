@@ -1,6 +1,6 @@
 """Public stats endpoints (GEO-98): the figures on GeoQuery's /stats page.
 
-The summary and time series come from the hourly snapshot the page reads
+The summary and time series come from the 15-minute snapshot the page reads
 (stats.builder), reshaped into a stable public form, so changes to the page's
 own payload don't break sites showing these figures. Neither runs a query
 against the snapshot's sources: an unbuilt snapshot is a 503, never the slow
@@ -30,7 +30,7 @@ from .serializers import (
 )
 
 PERIODS = ("day", "month", "year")
-# The snapshot is rebuilt hourly; the status is computed per call
+# The snapshot is rebuilt every 15 minutes; the status is computed per call
 SNAPSHOT_MAX_AGE = 300
 STATUS_MAX_AGE = 60
 
@@ -81,7 +81,7 @@ class PublicStatsView(PublicStatsBaseMixin, APIView):
 
     Requests and extracts by state, what's available, how many people and
     organizations have used GeoQuery, recent turnaround, and the most
-    requested datasets and boundary sets. Refreshed hourly.
+    requested datasets and boundary sets. Refreshed every 15 minutes.
     """
 
     @extend_schema(responses={200: PublicStatsSerializer, 503: OpenApiTypes.OBJECT})
@@ -102,7 +102,7 @@ class PublicStatsView(PublicStatsBaseMixin, APIView):
             "generated_at": _generated_at(s),
             "requests": {
                 "total": s.get("total", 0),
-                **{k: status_counts.get(k, 0) for k in ("completed", "pending", "processing", "error")},
+                **{k: status_counts.get(k, 0) for k in ("completed", "pending", "materializing", "processing", "error", "other")},
                 "earlier_versions": s.get("legacy_request_count"),
             },
             "extracts": {
@@ -134,7 +134,7 @@ class PublicStatsTimeseriesView(PublicStatsBaseMixin, APIView):
 
     Requests submitted and completed (current GeoQuery and, separately,
     earlier versions) and results extracted, counted per day, month or year.
-    Refreshed hourly.
+    Refreshed every 15 minutes.
     """
 
     @extend_schema(

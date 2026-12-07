@@ -673,7 +673,7 @@ if EXTRACT_TASK_LEASE_SECONDS <= 120:
 # last snapshot without ever rebuilding it. Each build reads every
 # extract_tasks partition, and with no standby that read lands on the primary
 # and evicts the claim's index pages from the page cache.
-STATS_REPORT_INTERVAL_SECONDS = int(os.environ.get("STATS_REPORT_INTERVAL_SECONDS", "3600"))
+STATS_REPORT_INTERVAL_SECONDS = int(os.environ.get("STATS_REPORT_INTERVAL_SECONDS", "900"))
 if STATS_REPORT_INTERVAL_SECONDS < 0:
     raise ImproperlyConfigured("STATS_REPORT_INTERVAL_SECONDS must be 0 (disabled) or positive")
 STATS_REPORT_ENABLED = STATS_REPORT_INTERVAL_SECONDS > 0

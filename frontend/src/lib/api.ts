@@ -656,7 +656,15 @@ export interface StatsPoint {
 
 export interface Stats {
 	total: number;
-	status_counts: { completed: number; pending: number; processing: number; error: number };
+	status_counts: {
+		completed: number;
+		pending: number;
+		// Absent from snapshots built before these groups existed.
+		materializing?: number;
+		processing: number;
+		error: number;
+		other?: number;
+	};
 	extract_counts: {
 		completed: number;
 		pending: number;

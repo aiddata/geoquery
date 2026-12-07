@@ -23,7 +23,7 @@ from stats.builder import StatsBuilder
 class StatsDataViewTests(ReplicaReadsTestMixin, TestCase):
     """The stats endpoint must not query the database on request.
 
-    It serves a snapshot built hourly by default by build_stats_report. The page
+    It serves a snapshot built every 15 minutes by default by build_stats_report. The page
     previously polled a live endpoint for queue counts, which ran a GROUP BY
     over ~280M extract_tasks rows -- a global aggregate no filter can prune --
     at ~16s and millions of block reads per call. That made the page 504 as
@@ -180,9 +180,9 @@ class StatsScheduleTests(SimpleTestCase):
                 str(Path(__file__).resolve().parents[1] / "geoquery" / "settings.py")
             )
 
-    def test_default_is_hourly_and_expires_before_next_tick(self):
+    def test_default_is_every_15_minutes_and_expires_before_next_tick(self):
         entry = self.load_settings()["CELERY_BEAT_SCHEDULE"]["build-stats-report"]
-        self.assertEqual(entry["schedule"], 3600)
+        self.assertEqual(entry["schedule"], 900)
         self.assertGreater(entry["options"]["expires"], 0)
         self.assertLess(entry["options"]["expires"], entry["schedule"])
 
@@ -300,6 +300,20 @@ class StatsSummaryTests(ReplicaReadsTestMixin, TestCase):
             end = datetime.now(timezone.utc)
             self.Request.objects.filter(id=r.id).update(submit_time=end - took, complete_time=end)
         return r
+
+    def test_status_counts_group_every_request_and_add_up_to_the_total(self):
+        # One request per status code, plus one the groups don't name (3,
+        # ingesting) and one with no status at all.
+        for status in (-2, -1, 0, 1, 2, 3, 4, None):
+            self.request(status=status)
+
+        data = StatsBuilder().collect()
+
+        self.assertEqual(
+            data["status_counts"],
+            {"completed": 1, "pending": 1, "materializing": 1, "processing": 2, "error": 1, "other": 2},
+        )
+        self.assertEqual(sum(data["status_counts"].values()), data["total"])
 
     def test_availability_counts_only_public_active_inputs(self):
         data = StatsBuilder().collect()

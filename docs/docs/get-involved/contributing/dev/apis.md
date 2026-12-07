@@ -68,7 +68,7 @@ To add an endpoint:
 
 ### Stats endpoints
 
-`stats/`, `stats/timeseries/` and `stats/status/` (`public_api/stats.py`) publish the `/stats` page's figures in their own fixed shape, read from the hourly snapshot (`stats/builder.py`). They return 503 if no snapshot exists yet, rather than the slow live build the internal endpoint falls back to.
+`stats/`, `stats/timeseries/` and `stats/status/` (`public_api/stats.py`) publish the `/stats` page's figures in their own fixed shape, read from the 15-minute snapshot (`stats/builder.py`). They return 503 if no snapshot exists yet, rather than the slow live build the internal endpoint falls back to.
 
 Unlike the rest of the public API, they send `Access-Control-Allow-Origin: *`, so other sites can read them from the browser. That means excluding their paths from corsheaders in `CORS_URLS_REGEX`: corsheaders would otherwise answer a cross-origin preflight itself, without the header.
 

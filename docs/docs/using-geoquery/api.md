@@ -56,8 +56,8 @@ The figures on the [Usage and Status](system-status.md) page, for showing on you
 
 | Endpoint | What it gives | Refreshed |
 |----------|---------------|-----------|
-| `GET stats/` | Requests and results extracted, datasets and boundary sets available, people and organizations served, recent turnaround, and the most requested datasets and boundary sets | Hourly |
-| `GET stats/timeseries/?period=month` | Requests and results extracted over time, per `day`, `month` or `year` | Hourly |
+| `GET stats/` | Requests and results extracted, datasets and boundary sets available, people and organizations served, recent turnaround, and the most requested datasets and boundary sets | Every 15 minutes |
+| `GET stats/timeseries/?period=month` | Requests and results extracted over time, per `day`, `month` or `year` | Every 15 minutes |
 | `GET stats/status/` | Whether GeoQuery is `healthy`, `backlogged` or `delayed` right now | Each call |
 
 ```js

@@ -29,7 +29,7 @@ SNAPSHOT = {
     "organizations": 1200,
     "top_datasets": [{"name": "viirs", "title": "VIIRS Nighttime Lights", "requests": 50}],
     "top_boundary_sets": [],  # filled in setUp, with real ids
-    "status_counts": {"completed": 100, "pending": 5, "processing": 10, "error": 5},
+    "status_counts": {"completed": 100, "pending": 5, "materializing": 3, "processing": 7, "error": 3, "other": 2},
     "extract_counts": {"completed": 900, "pending": 50, "claimed": 5, "processing": 20, "error": 25, "total": 1000},
     "time_series": {"submit_time": POINTS, "complete_time": POINTS},
     "extract_time_series": POINTS,
@@ -86,7 +86,8 @@ class PublicStatsSummaryTests(PublicStatsTestCase):
         self.assertEqual(body["generated_at"], "2026-11-19T21:00:00Z")
         self.assertEqual(
             body["requests"],
-            {"total": 120, "completed": 100, "pending": 5, "processing": 10, "error": 5, "earlier_versions": 30000},
+            {"total": 120, "completed": 100, "pending": 5, "materializing": 3, "processing": 7, "error": 3, "other": 2,
+             "earlier_versions": 30000},
         )
         self.assertEqual(
             body["extracts"],
@@ -111,6 +112,11 @@ class PublicStatsSummaryTests(PublicStatsTestCase):
             {"generated_at", "requests", "extracts", "catalog", "people", "turnaround",
              "top_datasets", "top_boundary_sets", "cutover"},
         )
+
+    def test_a_snapshot_without_the_newer_request_groups_reports_zero_for_them(self):
+        self.write({**SNAPSHOT, "status_counts": {"completed": 100, "pending": 5, "processing": 10, "error": 5}})
+        requests = self.get().json()["requests"]
+        self.assertEqual((requests["materializing"], requests["other"]), (0, 0))
 
     def test_an_older_snapshot_gives_nulls_for_what_it_lacks(self):
         old = {k: SNAPSHOT[k] for k in ("total", "status_counts", "extract_counts", "time_series",
