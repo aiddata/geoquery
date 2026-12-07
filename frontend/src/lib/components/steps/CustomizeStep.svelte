@@ -3,7 +3,7 @@
 	import { get } from 'svelte/store';
 	import { untrack } from 'svelte';
 	import { page } from '$app/state';
-	import { goto } from '$app/navigation';
+	import { goToStep } from '#lib/steps.js';
 	import { currentStep } from '#lib/stores/ui.js';
 	import DetailBack from '#lib/components/layout/DetailBack.svelte';
 	import { openDetail } from '#lib/stepDetail.js';
@@ -53,7 +53,7 @@
 	// The selection comes from the store, which survives a refresh in the
 	// tab's saved state (stores/tabState.ts); with none, back to the map.
 	$effect(() => {
-		if (!isCustomMode && !$selection) goto('/');
+		if (!isCustomMode && !$selection) goToStep('map', { replace: true });
 	});
 
 	// The selected boundary sets, named as in the selection legend, for the
@@ -414,11 +414,11 @@
 			});
 	});
 
-	// Opened from the Review page's "Edit options" link (?dataset=name):
+	// Opened from Review's "Edit options" (page.state.dataset):
 	// open that dataset once the list has loaded.
 	let openedFromLink = false;
 	$effect(() => {
-		const wanted = page.url.searchParams.get('dataset');
+		const wanted = page.state.dataset;
 		if (!wanted || openedFromLink || datasets.length === 0) return;
 		const dataset = datasets.find((d) => d.name === wanted);
 		if (dataset) {
@@ -678,7 +678,7 @@
 			{:else}
 				<span></span>
 			{/if}
-			<Button size="sm" disabled={$cartCount === 0} onclick={() => goto('/review')}>
+			<Button size="sm" disabled={$cartCount === 0} onclick={() => goToStep('review')}>
 				Continue to Review
 				<ChevronRight />
 			</Button>

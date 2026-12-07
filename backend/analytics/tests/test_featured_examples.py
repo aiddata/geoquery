@@ -23,23 +23,23 @@ examples:
     summary: >-
       Listed after the first,
       in file order.
-    link: /s/SecondLink
+    link: /app/SecondLink
   - slug: first
     title: First
     summary: The first one.
-    link: https://geoquery.example.org/s/FirstLink0
+    link: https://geoquery.example.org/app/FirstLink0
   - slug: private
     title: Private
     link: PrivateLnk
   - slug: no-such-link
     title: Share link that doesn't exist
-    link: /s/NotSaved00
+    link: /app/NotSaved00
   - slug: broken
     title: Not a share link
     link: https://geoquery.example.org/datasets
   - slug: first
     title: Duplicate slug
-    link: /s/FirstLink0
+    link: /app/FirstLink0
 
 popouts:
   - example: first
@@ -110,13 +110,13 @@ class FeaturedExamplesTests(ReplicaReadsTestMixin, TestCase):
             body["requests"],
             [
                 {"slug": "second", "title": "Second", "summary": "Listed after the first, in file order.",
-                 "link": "/s/SecondLink"},
-                {"slug": "first", "title": "First", "summary": "The first one.", "link": "/s/FirstLink0"},
+                 "link": "/app/SecondLink"},
+                {"slug": "first", "title": "First", "summary": "The first one.", "link": "/app/FirstLink0"},
             ],
         )
         first, second = body["popouts"]
         self.assertEqual(first["title"], "First")
-        self.assertEqual(first["link"], "/s/FirstLink0")
+        self.assertEqual(first["link"], "/app/FirstLink0")
         self.assertEqual(first["image"], "/examples/first.webp")
         self.assertEqual(first["location"], [-1.0, 7.5])
         self.assertEqual(first["boundaries"], ["GHA_ADM1"])
@@ -135,9 +135,9 @@ class FeaturedExamplesTests(ReplicaReadsTestMixin, TestCase):
 
 class ShareLinkTests(SimpleTestCase):
     def test_share_links_are_read_from_urls_paths_and_ids(self):
-        for link in ("https://geoquery.aiddata.wm.edu/s/AbC123xyz0", "/s/AbC123xyz0/", "AbC123xyz0"):
+        for link in ("https://geoquery.aiddata.wm.edu/app/AbC123xyz0", "/app/AbC123xyz0/", "AbC123xyz0"):
             self.assertEqual(examples.share_id_of(link), "AbC123xyz0", link)
-        for link in ("", None, "/datasets", "https://geoquery.aiddata.wm.edu/s/short", "/s/has-dash000"):
+        for link in ("", None, "/datasets", "https://geoquery.aiddata.wm.edu/app/short", "/app/has-dash000"):
             self.assertIsNone(examples.share_id_of(link), link)
 
 

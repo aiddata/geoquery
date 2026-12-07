@@ -18,13 +18,12 @@ description: "How GeoQuery's SvelteKit frontend is organised: routes, the stores
 
 | Route | Page |
 |---|---|
-| `/` | Step 1, Select Boundaries: the map, boundary search, Bulk select, presets, custom upload (beta) |
-| `/customize` | Step 2, Customize Datasets. `?dataset=<name>` opens one dataset (Review's **Edit options**) |
-| `/review` | Step 3, Review & Submit |
+| `/` | The home page (a placeholder for now), linking to the app |
+| `/app` | The request steps, one page ([The request steps](#the-request-steps)): Select Boundaries, Customize Datasets, Review & Submit, and Map & Visualize (beta) |
+| `/app/[slug]` | Opens a share link, after a confirmation if a request is in progress, then goes on to its step on `/app` |
 | `/requests/[id]` | One request: status, contents, download, **Copy results link** (the page's own address), and **Duplicate request**, which opens the request's share link in a new tab or copies it |
 | `/requests/[[token]]` | Past Requests (signed out, with an emailed token) or My Requests (signed in) |
 | `/legacy/[id]` | A request from the previous GeoQuery |
-| `/s/[id]` | Opens a share link, after a confirmation if a request is in progress |
 | `/stats` | Usage and Status |
 | `/account`, `/account/…` | Account, email addresses, GitHub sign-in callbacks |
 | `/viz/…` | The map and visualize views (beta) |
@@ -54,9 +53,13 @@ A request lives in Svelte stores in `src/lib/stores/` until it's submitted:
 | `features` | The caller's beta features, from `/api/config/` |
 | `ui` | The current step and panel state |
 
+### The request steps
+
+The four steps are components in `lib/components/steps/` (`SelectStep`, `CustomizeStep`, `ReviewStep`, `VisualizeStep`), shown one at a time by `routes/app/[[slug]]/+page.svelte`. A step has no URL of its own. `lib/steps.ts` keeps the open step in shallow history state (`page.state.step`), so Back and Forward move between steps, and in `sessionStorage`, so a refresh, or a return from Account or a request, reopens the step the tab was on. Move between steps only with `goToStep()`, which also runs the step transition; `goToStep('search', { dataset })` opens Customize on one dataset (Review's **Edit options**). A narrow screen's detail view (`lib/stepDetail.ts`) is a shallow entry too, and keeps the step's state.
+
 ### Saving dataset options
 
-There's no "Add to Request": options save to the cart as they change (`routes/customize/+page.svelte`).
+There's no "Add to Request": options save to the cart as they change (`lib/components/steps/CustomizeStep.svelte`).
 
 - **Rasters** have one cart entry per dataset, replaced on every change once it's complete: at least one measure, and a time period when the dataset has them. Incomplete options wait in `datasetChoices`.
 - **Feature datasets** (`processing_class` `filter_and_agg`) can have several **selections**, each its own cart entry with its own name, which prefixes its columns. The one being edited is in `datasetChoices`, with `editingKey` set to its cart entry's kwargs (as JSON) while it's complete. A selection is complete with a measure chosen and at least one value in each field it splits by (`aggregate: false`); many feature datasets split by nothing. `saveFeatureChoices()` replaces the entry in place with `cart.replaceAt()`, which never merges it with another entry, adds it once it's complete, and takes it out (keeping its name in `datasetChoices.customName`) when it becomes incomplete or identical to another selection. `VersionCards` shows the selections, and **New selection** starts another.
@@ -77,9 +80,9 @@ Review's **Edit options** saves a feature entry to `datasetChoices` with its `ed
 
 `lib/recipe.ts` defines the **recipe**: a versioned `{v: 1, boundaries, datasets}` description of a request, without its name or email. `currentRecipe()` builds one from the stores, `parseRecipe()` checks one from storage or the network, and `applyRecipe()` loads one into the stores. Tab state is stored as a recipe too.
 
-`lib/loadRecipe.ts` loads a recipe from elsewhere (a share link at `/s/[id]`, which is also how a request's **Duplicate request** opens it). It replaces the current request, sets `recipeNotice` (shown by `RecipeNotice` in the request panel's footer, beside **Copy share link**: one line, amber if anything couldn't be loaded, with the details in its tooltip), and returns where to go: Review if there are datasets, otherwise the map.
+`lib/loadRecipe.ts` loads a recipe from elsewhere (a share link at `/app/[slug]`, which is also how a request's **Duplicate request** opens it). It replaces the current request, sets `recipeNotice` (shown by `RecipeNotice` in the request panel's footer, beside **Copy share link**: one line, amber if anything couldn't be loaded, with the details in its tooltip), and returns the step to open: Review if there are datasets, otherwise the map.
 
-Featured examples (GEO-30) are share links, and open through `/s/[id]`. The map page shows them while nothing is selected: as pins on the map (`ExamplePin`, drawn through `MapFrame`'s `pins` and `pin` props, which keep page content at a map position as it moves), and as an **Example requests** line in the panel. Which examples appear in each is configured separately. Both link to the share link rather than loading in place, because the map page writes its own selection back to the store. Thumbnails are in `static/examples/`. The **Map options** menu in the map's tool column hides the pins, the Example requests line and the Featured Boundaries line, each on its own. Each choice is kept in `localStorage` (`geoquery-hide-example-popouts`, `geoquery-hide-example-requests`, `geoquery-hide-featured-boundaries`).
+Featured examples (GEO-30) are share links, and open through `/app/[slug]`. The map page shows them while nothing is selected: as pins on the map (`ExamplePin`, drawn through `MapFrame`'s `pins` and `pin` props, which keep page content at a map position as it moves), and as an **Example requests** line in the panel. Which examples appear in each is configured separately. Both link to the share link rather than loading in place, because the map page writes its own selection back to the store. Thumbnails are in `static/examples/`. The **Map options** menu in the map's tool column hides the pins, the Example requests line and the Featured Boundaries line, each on its own. Each choice is kept in `localStorage` (`geoquery-hide-example-popouts`, `geoquery-hide-example-requests`, `geoquery-hide-featured-boundaries`).
 
 `ShareLinkButton` posts the current recipe to `/api/analytics/shares/` and copies the link. Given a `current` key that changes with the request, it offers **Copy updated link** once the request changes after copying. Given a `url` (and a `label`) instead, it copies that address as it is: the request page's **Copy results link**. The backend side is in [APIs › Share links](apis.md#share-links-and-recipes).
 

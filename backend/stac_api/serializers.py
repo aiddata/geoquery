@@ -147,7 +147,7 @@ class ItemSerializer(serializers.Serializer):
                 {"rel": "root", "href": build_url(request, "/api/stac/v1/"), "type": "application/json"},
                 {
                     "rel": "via",
-                    "href": f"{settings.FRONTEND_BASE_URL}/customize",
+                    "href": f"{settings.FRONTEND_BASE_URL}/app",
                     "title": "Request this data on GeoQuery",
                 },
             ],

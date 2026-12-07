@@ -9,7 +9,7 @@
 		fallback?: string;
 	}
 
-	let { fallback = '/' }: Props = $props();
+	let { fallback = '/app' }: Props = $props();
 </script>
 
 <!-- Back to the page this one was opened from (lib/backNav.ts) -->

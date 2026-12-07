@@ -5,7 +5,7 @@
 	import { Upload, FileCheck, X, AlertCircle } from '@lucide/svelte';
 	import type { FeatureCollection, Geometry } from 'geojson';
 	import CustomBoundaryOperations from './CustomBoundaryOperations.svelte';
-	import { goto } from '$app/navigation';
+	import { goToStep } from '#lib/steps.js';
 
 	let step = $state<'upload' | 'operations'>('upload');
 
@@ -23,7 +23,7 @@
 
 	function handleSave() {
 		customBoundary.save();
-		goto('/customize');
+		goToStep('search');
 	}
 
 	function validate(raw: string): FeatureCollection {

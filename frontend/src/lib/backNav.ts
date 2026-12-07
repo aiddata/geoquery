@@ -35,7 +35,7 @@ export function recordReturn({ from, to, type }: Pick<AfterNavigate, 'from' | 't
 }
 
 /** The Back button: where the page was opened from, else `fallback`. */
-export function goBack(routeId: string | null, fallback = '/'): Promise<void> {
+export function goBack(routeId: string | null, fallback = '/app'): Promise<void> {
 	returning = true;
 	return goto((routeId && returnTo.get(routeId)) || fallback);
 }

@@ -1,6 +1,7 @@
 import { get, writable } from 'svelte/store';
 import { applyRecipe, parseRecipe } from './recipe.js';
-import { selection, customizeHref, type FCRef } from './stores/selection.js';
+import { selection, canCustomize, type FCRef } from './stores/selection.js';
+import type { Step } from './stores/ui.js';
 import { cart } from './stores/cart.js';
 import { datasetChoices } from './stores/datasetChoices.js';
 import { requestForm } from './stores/requestForm.js';
@@ -66,16 +67,16 @@ export function describeDropped(dropped: RecipeDropped, missingSets: number): st
  * where to go next: Customize, or the map when none of its boundary sets
  * could be loaded.
  */
-export function loadRequestTemplate(result: RequestRecipeResult, requestName: string): string {
+export function loadRequestTemplate(result: RequestRecipeResult, requestName: string): Step {
 	return loadRecipeResult(result, `Started from “${requestName}”`, "This request can't be used as a template.");
 }
 
 /** The same, for a share link. */
-export function loadSharedRecipe(result: RequestRecipeResult): string {
+export function loadSharedRecipe(result: RequestRecipeResult): Step {
 	return loadRecipeResult(result, 'Opened a linked request', "This link can't be opened.");
 }
 
-function loadRecipeResult(result: RequestRecipeResult, title: string, invalid: string): string {
+function loadRecipeResult(result: RequestRecipeResult, title: string, invalid: string): Step {
 	const recipe = parseRecipe(result.recipe);
 	if (!recipe) throw new Error(invalid);
 
@@ -89,9 +90,9 @@ function loadRecipeResult(result: RequestRecipeResult, title: string, invalid: s
 		dropped: describeDropped(result.dropped, missing.fcIds.length)
 	});
 	// Nothing selected (every boundary set gone): start again on the map
-	if (!get(customizeHref)) return '/';
+	if (!get(canCustomize)) return 'map';
 	// Boundaries only: back on the map with them selected, to pick datasets from
 	// there. With datasets: Review, an overview of the whole request with a way
 	// to change each part, whether it's to submit as is or to modify.
-	return get(cart).length === 0 ? '/' : '/review';
+	return get(cart).length === 0 ? 'map' : 'review';
 }

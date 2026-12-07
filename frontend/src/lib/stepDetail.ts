@@ -23,7 +23,8 @@ export function isNarrow(): boolean {
 /** Show the step's detail view. Wide screens already show it: no-op there. */
 export function openDetail(): void {
 	if (!isNarrow() || page.state.detail) return;
-	pushState('', { detail: true });
+	// Keeps the step: the detail belongs to the step that opened it
+	pushState('', { ...page.state, detail: true });
 }
 
 /** Back to the panel, as the back gesture would. */

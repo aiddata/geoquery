@@ -17,7 +17,7 @@
 #   slug:       a short id, unique, for the sections below
 #   title:      a few words; the card heading and the panel link text
 #   summary:    one or two sentences: what it shows and who it's for
-#   link:       the share link (https://.../s/<id>, /s/<id>, or the id)
+#   link:       the share link (https://.../app/<id>, /app/<id>, or the id)
 #
 # popouts:           pins on the map, each opening a card, in this order
 #   example:    the example's slug
@@ -41,28 +41,28 @@ examples:
       Night lights, population and travel time to healthcare for each of
       Ghana's districts: a starting point for comparing development across
       a country.
-    link: https://geoquery.aiddata.wm.edu/s/jDPlCHIdH7
+    link: https://geoquery.aiddata.wm.edu/app/jDPlCHIdH7
 
   - slug: urban-expansion
     title: "Growth of 200 cities"
     summary: >-
       Population and night lights for the study areas of the Atlas of Urban
       Expansion's global sample of cities, to compare how cities have grown.
-    link: https://geoquery.aiddata.wm.edu/s/MarjSsZ1zk
+    link: https://geoquery.aiddata.wm.edu/app/MarjSsZ1zk
 
   - slug: kenya-malaria
     title: "Malaria in Kenya's counties"
     summary: >-
       Malaria incidence alongside walking time to the nearest health facility
       for Kenya's 47 counties.
-    link: https://geoquery.aiddata.wm.edu/s/EgpX7b9XNs
+    link: https://geoquery.aiddata.wm.edu/app/EgpX7b9XNs
 
   - slug: india-air-quality
     title: "Air quality across India"
     summary: >-
       Annual fine particulate matter (PM2.5) for each Indian state and union
       territory, over the last decade.
-    link: https://geoquery.aiddata.wm.edu/s/h7Qp0U0rKx
+    link: https://geoquery.aiddata.wm.edu/app/h7Qp0U0rKx
 
 popouts:
   - example: ghana-districts

@@ -3,9 +3,9 @@
 	import { fetchDatasetsForFeatures } from '#lib/api.js';
 	import { knownCoverage, rememberCoverage } from '#lib/stores/coverageCounts.js';
 	import CoverageStatus from '#lib/components/map/CoverageStatus.svelte';
-	import { goto } from '$app/navigation';
+	import { goToStep } from '#lib/steps.js';
 	import { ArrowRight, Check, Pencil } from '@lucide/svelte';
-	import { selection, selectionFcIds, selectionSummary, customizeHref } from '#lib/stores/selection.js';
+	import { selection, selectionFcIds, selectionSummary, canCustomize } from '#lib/stores/selection.js';
 	import { customBoundary } from '#lib/stores/customBoundary.js';
 	import { cart, cartCount } from '#lib/stores/cart.js';
 	import { entryColumns } from '#lib/utils/outputColumns.js';
@@ -136,7 +136,8 @@
 		/** Its place in the sequence, shown in its badge */
 		number: number;
 		title: string;
-		href: string | null;
+		/** It can be opened from its collapsed header */
+		reachable: boolean;
 		/** Second line of the collapsed header */
 		summary: Part[];
 		/** Lines under the header instead, one each: Review & Submit's request summary */
@@ -162,7 +163,7 @@
 			id: 'map',
 			number: 1,
 			title: 'Select Boundaries',
-			href: '/',
+			reachable: true,
 			summary: summaryUnderReview ? [] : boundarySummary,
 			blocked: ''
 		},
@@ -170,7 +171,7 @@
 			id: 'search',
 			number: 2,
 			title: 'Customize Datasets',
-			href: $customizeHref,
+			reachable: $canCustomize,
 			summary: summaryUnderReview ? [] : datasetSummary,
 			blocked: 'Select boundaries first'
 		},
@@ -180,10 +181,10 @@
 			title: 'Review & Submit',
 			// Needs boundaries as well as a dataset: datasets can stay in the
 			// request after its boundaries are cleared
-			href: $customizeHref && $cartCount > 0 ? '/review' : null,
+			reachable: $canCustomize && $cartCount > 0,
 			summary: [],
 			lines: summaryUnderReview ? [boundarySummary, datasetSummary] : undefined,
-			blocked: $customizeHref ? 'Add a dataset first' : 'Select boundaries first'
+			blocked: $canCustomize ? 'Add a dataset first' : 'Select boundaries first'
 		},
 		// Beta: the selection's data on the map, before (or instead of)
 		// submitting. Reachable once there's something to show, like Review.
@@ -193,7 +194,7 @@
 						id: 'visualize' as const,
 						number: 4,
 						title: 'Map & Visualize',
-						href: $canVisualize ? '/visualize' : null,
+						reachable: $canVisualize,
 						summary: [],
 						blocked: $customBoundary.active ? "A custom upload can't be mapped until it's submitted" : 'Add a dataset first'
 					}
@@ -211,7 +212,7 @@
 	);
 	const done = $derived<Record<Step, boolean>>({ map: hasBoundaries, search: $cartCount > 0, review: false, visualize: false });
 	const stateOf = (s: Section): StepState =>
-		s.id === active ? 'active' : !s.href ? 'blocked' : done[s.id] ? 'done' : 'reachable';
+		s.id === active ? 'active' : !s.reachable ? 'blocked' : done[s.id] ? 'done' : 'reachable';
 	// Read before the title, as the badge is hidden from screen readers
 	const STATE_TEXT: Record<StepState, string> = {
 		active: '',
@@ -284,10 +285,10 @@
 					{@render children()}
 				</div>
 			</section>
-		{:else if s.href}
+		{:else if s.reachable}
 			<button
 				type="button"
-				onclick={() => goto(s.href!)}
+				onclick={() => goToStep(s.id)}
 				style:view-transition-name="panel-{s.id}"
 				class="group flex w-full items-center justify-between gap-3 border-b px-4 py-2 text-left transition-colors last:border-b-0 hover:bg-background focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
 			>

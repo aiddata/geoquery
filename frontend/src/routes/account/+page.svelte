@@ -151,7 +151,7 @@
                 Your account, its email addresses and its GitHub sign-in have been deleted, and
                 you're signed out. Your past requests no longer carry your email address.
             </p>
-            <Button href="/">Back to GeoQuery</Button>
+            <Button href="/app">Back to GeoQuery</Button>
         </div>
     {:else if $auth.status === "loading"}
         <div class="card-surface p-6">

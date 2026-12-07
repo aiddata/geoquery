@@ -9,7 +9,7 @@ export const DEFAULT_DESCRIPTION =
 	'land cover, conflict and malaria, and download them aggregated to each boundary as a CSV.';
 
 /** Paths listed in /sitemap.xml: public pages that make sense to land on. */
-export const SITEMAP_PATHS = ['/', '/stats'];
+export const SITEMAP_PATHS = ['/', '/app', '/stats'];
 
 /** schema.org description of the app, for the home page's JSON-LD. */
 export const APP_JSON_LD = {

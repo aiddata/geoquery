@@ -42,11 +42,11 @@ describe('loadRequestTemplate', () => {
 		datasetChoices.save('old', { rasterOptions: { extractTypes: [], resources: ['x'] } });
 		requestForm.update((f) => ({ ...f, name: 'Old name', email: 'a@example.org' }));
 
-		const href = loadRequestTemplate(
+		const step = loadRequestTemplate(
 			{ recipe: { v: 1, boundaries: { fcIds: [11, 12], featureIds: [] }, datasets: [ntl] }, boundary_sets: [adm1, adm2], dropped: none },
 			'Ghana lights'
 		);
-		expect(href).toBe('/review');
+		expect(step).toBe('review');
 		expect(get(selection)).toMatchObject({ mode: 'multi', fcs: [adm1, adm2] });
 		expect(get(cart)).toEqual([ntl]);
 		expect(get(datasetChoices)).toEqual({});
@@ -56,22 +56,22 @@ describe('loadRequestTemplate', () => {
 	});
 
 	test('goes to the map when none of its boundary sets are available', () => {
-		const href = loadRequestTemplate(
+		const step = loadRequestTemplate(
 			{ recipe: { v: 1, boundaries: { fcIds: [99], featureIds: [] }, datasets: [ntl] }, boundary_sets: [], dropped: none },
 			'Gone'
 		);
-		expect(href).toBe('/');
+		expect(step).toBe('map');
 		expect(get(recipeNotice)?.dropped).toEqual(["1 boundary set isn't available any more."]);
 	});
 
 	test('a share link loads the same way, keeping names given on Review', () => {
 		const renamed = { ...ntl, customName: 'Lights at night' };
-		const href = loadSharedRecipe({
+		const step = loadSharedRecipe({
 			recipe: { v: 1, boundaries: { fcIds: [12], featureIds: [3, 4] }, datasets: [renamed] },
 			boundary_sets: [adm2],
 			dropped: none
 		});
-		expect(href).toBe('/review');
+		expect(step).toBe('review');
 		expect(get(selection)).toMatchObject({ mode: 'single', featureIds: [3, 4] });
 		expect(get(cart)).toEqual([renamed]);
 		expect(get(recipeNotice)?.title).toBe('Opened a linked request');
@@ -79,12 +79,12 @@ describe('loadRequestTemplate', () => {
 
 	test('boundaries only: back to the map with them selected, and no datasets', () => {
 		cart.setItems([ntl]);
-		const href = loadSharedRecipe({
+		const step = loadSharedRecipe({
 			recipe: { v: 1, boundaries: { fcIds: [12], featureIds: [] }, datasets: [] },
 			boundary_sets: [adm2],
 			dropped: none
 		});
-		expect(href).toBe('/');
+		expect(step).toBe('map');
 		expect(get(selection)).toMatchObject({ mode: 'single', fc: { id: 12 } });
 		expect(get(cart)).toEqual([]);
 	});

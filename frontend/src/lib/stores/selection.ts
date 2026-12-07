@@ -165,14 +165,11 @@ export const selectionSummary = derived(selection, ($sel) => {
 });
 
 /**
- * Where "Customize Datasets" leads: the Customize page for the boundaries
- * last confirmed with Find Data (or a saved custom boundary), or null when
- * nothing has been confirmed yet.
+ * Whether "Customize Datasets" can open: there are boundaries last confirmed
+ * with Find Data, or a saved custom boundary. The selection survives a
+ * refresh in the tab's saved state (stores/tabState.ts).
  */
-export const customizeHref = derived([selection, customBoundary], ([$sel, $custom]): string | null => {
-	if ($custom.saved && $custom.active) return '/customize';
-	// The selection survives a refresh in the tab's saved state (stores/
-	// tabState.ts), so the URL no longer needs to carry it. Customize still
-	// accepts the older ?fc=…&features=… links.
-	return $sel ? '/customize' : null;
-});
+export const canCustomize = derived(
+	[selection, customBoundary],
+	([$sel, $custom]): boolean => ($custom.saved && $custom.active) || !!$sel
+);

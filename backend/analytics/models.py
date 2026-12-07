@@ -730,7 +730,7 @@ class RequestToken(models.Model):
 
 
 class SharedRecipe(models.Model):
-    """A share link's request recipe (GEO-126): ``/s/<id>`` opens it.
+    """A share link's request recipe (GEO-126): ``/app/<id>`` opens it.
 
     The id is derived from the recipe itself (a hash of its canonical JSON),
     so sharing the same request twice gives the same link, and a link never

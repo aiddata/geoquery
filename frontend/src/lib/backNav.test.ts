@@ -27,38 +27,38 @@ beforeEach(() => {
 
 describe('Back', () => {
 	test('returns to the page it was opened from, with its query', async () => {
-		nav('/customize?dataset=viirs', '/account');
+		nav('/app', '/account');
 		await goBack('/account');
-		expect(visited).toEqual(['/customize?dataset=viirs']);
+		expect(visited).toEqual(['/app']);
 	});
 
 	test('falls back when the page was opened directly', async () => {
 		nav(null, '/stats', 'enter');
 		await goBack('/stats');
 		await goBack('/requests/[id=uuid]', '/requests');
-		expect(visited).toEqual(['/', '/requests']);
+		expect(visited).toEqual(['/app', '/requests']);
 	});
 
 	test('unwinds a chain without looping', async () => {
-		nav('/customize', '/account');
+		nav('/app', '/account');
 		nav('/account', '/requests');
 		await goBack('/requests/[[token]]');
 		nav('/requests', '/account', 'goto'); // the navigation Back started
 		await goBack('/account');
-		expect(visited).toEqual(['/account', '/customize']);
+		expect(visited).toEqual(['/account', '/app']);
 	});
 
 	test('moving within the page keeps where it was opened from', async () => {
-		nav('/review', '/requests');
+		nav('/app', '/requests');
 		nav('/requests', '/requests/abc123');
 		await goBack('/requests/[[token]]');
-		expect(visited).toEqual(['/review']);
+		expect(visited).toEqual(['/app']);
 	});
 
 	test("the browser's back and forward don't change it", async () => {
-		nav('/customize', '/account');
+		nav('/app', '/account');
 		nav('/stats', '/account', 'popstate');
 		await goBack('/account');
-		expect(visited).toEqual(['/customize']);
+		expect(visited).toEqual(['/app']);
 	});
 });

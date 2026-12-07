@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import { afterNavigate, onNavigate } from '$app/navigation';
+	import { afterNavigate } from '$app/navigation';
 	import { gtagEvent } from '#lib/analytics.js';
 	import { initAuth } from '#lib/stores/auth.js';
 	import { syncThemeWithAccount } from '#lib/stores/themeSync.js';
@@ -35,27 +35,7 @@
 			});
 		}
 	});
-	// Moving between the request steps animates (layout.css, "Step
-	// transitions"): the panel's sections resize in place, and the main area
-	// fades the next step in over the last, or the last out over the previous.
-	// Browsers without view transitions just navigate.
-	const STEP_PATHS = ['/', '/customize', '/review', '/visualize'];
-	onNavigate((navigation) => {
-		if (!document.startViewTransition) return;
-		const from = STEP_PATHS.indexOf(navigation.from?.url.pathname ?? '');
-		const to = STEP_PATHS.indexOf(navigation.to?.url.pathname ?? '');
-		if (from < 0 || to < 0 || from === to) return;
-
-		const root = document.documentElement;
-		root.dataset.stepDirection = to > from ? 'forward' : 'back';
-		return new Promise((resolve) => {
-			const transition = document.startViewTransition(async () => {
-				resolve();
-				await navigation.complete;
-			});
-			transition.finished.finally(() => delete root.dataset.stepDirection);
-		});
-	});
+	// Moving between the request steps animates: see goToStep (lib/steps.ts).
 
 	import Header from '#lib/components/layout/Header.svelte';
 	import StatusBanner from '#lib/components/layout/StatusBanner.svelte';

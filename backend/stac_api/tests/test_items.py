@@ -133,7 +133,7 @@ class StacItemDetailViewTests(ReplicaReadsTestMixin, TestCase):
         )
 
         via = next(link for link in response.json()["links"] if link["rel"] == "via")
-        self.assertEqual(via["href"], f"{settings.FRONTEND_BASE_URL}/customize")
+        self.assertEqual(via["href"], f"{settings.FRONTEND_BASE_URL}/app")
 
     def test_unknown_item_returns_404(self):
         make_dataset(name="ds-one", path="ds-one")

@@ -1,6 +1,6 @@
 """Featured examples (GEO-30): ready-made requests offered on the landing page.
 
-Each example is a share link (/s/<id>, GEO-126) with a title and summary, set
+Each example is a share link (/app/<id>, GEO-126) with a title and summary, set
 in config/featured_examples.yaml. Build the request in GeoQuery, share it, and
 paste the link: whatever a request can hold (feature datasets and their
 filters included) an example can too, and opening one is opening its link.
@@ -30,14 +30,14 @@ CONFIG_PATH = Path(__file__).parent.parent / "config" / "featured_examples.yaml"
 EMPTY = {"examples": {}, "popouts": [], "requests": []}
 
 # A share link as pasted from the app (any host), its path, or the bare id
-_SHARE_LINK = re.compile(r"^(?:.*/)?s/([0-9A-Za-z]{10,16})/?$|^([0-9A-Za-z]{10,16})$")
+_SHARE_LINK = re.compile(r"^(?:.*/)?app/([0-9A-Za-z]{10,16})/?$|^([0-9A-Za-z]{10,16})$")
 
 _cache: dict | None = None
 _cache_mtime: float | None = None
 
 
 def share_id_of(link) -> str | None:
-    """The share id in a share link, its /s/<id> path, or a bare id."""
+    """The share id in a share link, its /app/<id> path, or a bare id."""
     m = _SHARE_LINK.match(str(link or "").strip())
     return (m.group(1) or m.group(2)) if m else None
 
@@ -54,7 +54,7 @@ def _normalize_example(raw: dict) -> dict | None:
         return None
     share = share_id_of(raw.get("link"))
     if share is None:
-        logger.warning("featured example %s: link must be a share link (/s/<id>)", slug)
+        logger.warning("featured example %s: link must be a share link (/app/<id>)", slug)
         return None
     return {
         "slug": slug,
@@ -172,7 +172,7 @@ def visible_examples(user) -> dict:
 
     def link(slug: str) -> dict:
         e = examples[slug]
-        return {"slug": slug, "title": e["title"], "summary": e["summary"], "link": f"/s/{e['share']}"}
+        return {"slug": slug, "title": e["title"], "summary": e["summary"], "link": f"/app/{e['share']}"}
 
     pinned = [p for p in config["popouts"] if p["example"] in shown]
     dataset_names = {

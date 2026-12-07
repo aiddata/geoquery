@@ -59,7 +59,7 @@
 				Go back
 			</Button>
 		{/if}
-		<Button onclick={() => goto('/')}>
+		<Button onclick={() => goto('/app')}>
 			<Home />
 			Back to Map
 		</Button>

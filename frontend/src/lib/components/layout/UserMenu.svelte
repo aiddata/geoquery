@@ -29,7 +29,7 @@
 
 	async function handleSignOut() {
 		await signOut();
-		goto('/');
+		goto('/app');
 	}
 </script>
 

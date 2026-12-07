@@ -18,8 +18,8 @@
 	// load the page rather than go through the client router.
 	type NavLink = { label: string; href?: string; external?: boolean; docs?: boolean; onclick?: () => void };
 	const navLinks: NavLink[] = [
-		// The request steps: the map, then customize and review
-		{ label: 'Home', href: '/' },
+		// The request steps (/app): the map, then customize and review
+		{ label: 'Home', href: '/app' },
 		// AidData's page, the data documentation, research and policies
 		{ label: 'About', href: '/about/', docs: true },
 		{ label: 'Docs', href: '/docs/', docs: true },
@@ -32,8 +32,8 @@
 	// section you're in. The request steps need no bar of their own: the
 	// request panel on each step page shows where you are (GEO-149), and opens
 	// the Map & Visualize step (beta) too.
-	const onHome = $derived(['/', '/customize', '/review', '/visualize'].includes(page.url.pathname));
-	const current = (link: NavLink) => (link.href === '/' && onHome ? 'page' : undefined);
+	const onHome = $derived(page.url.pathname === '/app' || page.url.pathname.startsWith('/app/'));
+	const current = (link: NavLink) => (link.href === '/app' && onHome ? 'page' : undefined);
 
 	// Published as --header-height, so the step pages can fill the rest of the
 	// screen whatever the header's height

@@ -40,7 +40,7 @@
 					View Request
 				</Button>
 			{/if}
-			<Button href="/">
+			<Button href="/app">
 				<Home />
 				Back to Map
 			</Button>

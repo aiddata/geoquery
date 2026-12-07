@@ -340,7 +340,7 @@
 						{/if}
 						Continue
 					</Button>
-					<Button type="button" variant="outline" href="/">Cancel</Button>
+					<Button type="button" variant="outline" href="/app">Cancel</Button>
 				</Card.Footer>
 			</Card.Root>
 		</form>
@@ -358,7 +358,7 @@
 			<Card.Footer class="flex-wrap gap-2">
 				<Button onclick={() => void loadCallback()}>I've verified my email</Button>
 				<Button variant="outline" href="/account">Go to account</Button>
-				<Button variant="outline" href="/">Back to GeoQuery</Button>
+				<Button variant="outline" href="/app">Back to GeoQuery</Button>
 			</Card.Footer>
 		</Card.Root>
 	{:else if view === 'error'}
@@ -384,7 +384,7 @@
 				<Button variant={errorAction === 'none' ? 'default' : 'outline'} href="/account">
 					Go to account
 				</Button>
-				<Button variant="outline" href="/">Back to GeoQuery</Button>
+				<Button variant="outline" href="/app">Back to GeoQuery</Button>
 			</Card.Footer>
 		</Card.Root>
 	{:else}

@@ -348,7 +348,7 @@ class SharedRecipeCreateView(APIView):
             shared, created = SharedRecipe.objects.get_or_create(id=sid, defaults={"recipe": recipe})
             if shared.recipe == recipe:
                 return Response(
-                    {"id": sid, "path": f"/s/{sid}"},
+                    {"id": sid, "path": f"/app/{sid}"},
                     status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
                 )
         return Response({"error": "Could not save the link."}, status=status.HTTP_409_CONFLICT)

@@ -27,7 +27,7 @@ Everything is Django REST Framework, wired in `backend/geoquery/urls.py`. Add an
 | `analytics/requests/` | Submit a request (`POST`; throttled `request_submit`) |
 | `analytics/requests/<uuid>/`, `…/recipe/` | A request's page data, and its recipe, which **Duplicate request** saves as a share link |
 | `analytics/shares/`, `shares/<id>/` | Create a share link, and open one ([below](#share-links-and-recipes)) |
-| `analytics/examples/` | The share links the landing page offers as featured examples ([below](#share-links-and-recipes)) |
+| `analytics/examples/` | The share links the map offers as featured examples ([below](#share-links-and-recipes)) |
 | `analytics/request-token/`, `history/<token>/`, `my-requests/` | Emailed request-history links, and a signed-in user's requests |
 | `analytics/legacy-requests/…`, `legacy-history/<token>/` | Requests from the previous GeoQuery |
 | `visualize/…` | The beta map and notebook export |
@@ -41,7 +41,7 @@ A **recipe** is a versioned description of a request's boundaries and datasets, 
 - `GET requests/<uuid>/recipe/` builds a past request's recipe and checks it against today's catalog, listing anything that no longer applies (`dropped`). Requests with an uploaded boundary return 409.
 - `POST shares/` normalizes a recipe and stores it in `shared_recipes`, keyed by a 10-character base62 hash of its canonical JSON, so the same request always gets the same link. A clash with a different recipe moves to 16 characters. Recipes are capped at 200 KB, and creation is throttled (`share_create`). Links never expire.
 - `GET shares/<id>/` returns the recipe, checked the same way as a past request's.
-- `GET examples/` returns `{popouts, requests}` from `config/featured_examples.yaml`: the map's pins with their cards, and the panel's **Example requests** links. The two are configured separately, in the file's `popouts` and `example_requests` sections, and both refer to its `examples` by slug. Each example is a share link with a title and summary; each entry has its `link` (`/s/<id>`), and a pin's card also has the link's boundary sets and dataset titles. An example is included only if its share link exists and the viewer can see every one of its boundary sets. Share links refer to boundary sets by database id, so the shipped examples work only in production (`analytics/examples.py`). The file is reloaded when it changes; its header explains the fields.
+- `GET examples/` returns `{popouts, requests}` from `config/featured_examples.yaml`: the map's pins with their cards, and the panel's **Example requests** links. The two are configured separately, in the file's `popouts` and `example_requests` sections, and both refer to its `examples` by slug. Each example is a share link with a title and summary; each entry has its `link` (`/app/<id>`), and a pin's card also has the link's boundary sets and dataset titles. An example is included only if its share link exists and the viewer can see every one of its boundary sets. Share links refer to boundary sets by database id, so the shipped examples work only in production (`analytics/examples.py`). The file is reloaded when it changes; its header explains the fields.
 
 ## Authentication
 

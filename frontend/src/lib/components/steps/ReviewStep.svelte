@@ -1,10 +1,10 @@
 <script lang="ts">
 	import Seo from '#lib/components/layout/Seo.svelte';
-	import { goto } from '$app/navigation';
+	import { goToStep } from '#lib/steps.js';
 	import { currentStep } from '#lib/stores/ui.js';
 	import { cart, cartCount, type CartItem } from '#lib/stores/cart.js';
 	import { datasetChoices } from '#lib/stores/datasetChoices.js';
-	import { selection, selectionSummary, selectionFcIds, customizeHref } from '#lib/stores/selection.js';
+	import { selection, selectionSummary, selectionFcIds, canCustomize } from '#lib/stores/selection.js';
 	import DetailBack from '#lib/components/layout/DetailBack.svelte';
 	import { requestForm } from '#lib/stores/requestForm.js';
 	import { recipeNotice } from '#lib/loadRecipe.js';
@@ -71,10 +71,10 @@
 	// Redirect only if there was nothing to review on arrival (e.g. direct URL
 	// access): no dataset, or no boundaries. If the user empties the cart
 	// themselves, let them stay.
-	const arrivedEmpty = $cartCount === 0 || !$customizeHref;
+	const arrivedEmpty = $cartCount === 0 || !$canCustomize;
 	$effect(() => {
-		if (arrivedEmpty && ($cartCount === 0 || !$customizeHref) && !submitted) {
-			goto('/');
+		if (arrivedEmpty && ($cartCount === 0 || !$canCustomize) && !submitted) {
+			goToStep('map', { replace: true });
 		}
 	});
 
@@ -190,8 +190,9 @@
 		return op.type;
 	}
 
-	function customizeUrl(): string {
-		return $customizeHref ?? '/';
+	/** Back to Customize, or to the map when there are no boundaries to customize for. */
+	function openCustomize() {
+		goToStep($canCustomize ? 'search' : 'map');
 	}
 
 	/** Open an item's dataset on Customize with that item's options loaded. */
@@ -209,8 +210,8 @@
 				editingKey: JSON.stringify(item.kwargs)
 			});
 		}
-		const base = customizeUrl();
-		goto(`${base}${base.includes('?') ? '&' : '?'}dataset=${encodeURIComponent(item.datasetName)}`);
+		if ($canCustomize) goToStep('search', { dataset: item.datasetName });
+		else goToStep('map');
 	}
 
 	function removeItem(index: number) {
@@ -295,7 +296,7 @@
 				<p class="text-xs text-muted-foreground">Request ID: <span class="font-ui font-bold">{submitted.id}</span></p>
 				<div class="flex flex-col gap-2 sm:flex-row sm:justify-center">
 					<Button href="/requests/{submitted.id}">View Request</Button>
-					<Button variant="outline" onclick={() => goto('/')}>Start a New Request</Button>
+					<Button variant="outline" onclick={() => goToStep('map')}>Start a New Request</Button>
 				</div>
 			</div>
 		</div>
@@ -414,7 +415,7 @@
 						<h3 class="text-base font-semibold">Boundary Sets</h3>
 						{#if boundarySummary}<p class="text-xs text-muted-foreground" title="A feature is one area in a boundary set, such as a single district in Ghana ADM2.">{boundarySummary}</p>{/if}
 					</div>
-					<Button variant="outline" size="sm" onclick={() => goto('/')}>
+					<Button variant="outline" size="sm" onclick={() => goToStep('map')}>
 						<Pencil />
 						Modify Boundary Sets
 					</Button>
@@ -502,7 +503,7 @@
 							</p>
 						{/if}
 					</div>
-					<Button variant="outline" size="sm" onclick={() => goto(customizeUrl())}>
+					<Button variant="outline" size="sm" onclick={openCustomize}>
 						Add Another Dataset
 					</Button>
 				</div>
@@ -510,7 +511,7 @@
 				{#if $cartCount === 0}
 					<div class="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
 						No datasets selected.
-						<button class="underline hover:text-foreground" onclick={() => goto(customizeUrl())}>
+						<button class="underline hover:text-foreground" onclick={openCustomize}>
 							Add a dataset
 						</button>
 						to continue.

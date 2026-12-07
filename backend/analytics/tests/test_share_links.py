@@ -40,7 +40,7 @@ class ShareLinkTests(ReplicaReadsTestMixin, TestCase):
     def test_share_and_open(self):
         link = self.share(self.recipe())
         self.assertEqual(len(link["id"]), 10)
-        self.assertEqual(link["path"], f"/s/{link['id']}")
+        self.assertEqual(link["path"], f"/app/{link['id']}")
         body = self.open(link["id"])
         self.assertEqual(body["recipe"]["boundaries"], {"fcIds": [self.adm1.id], "featureIds": []})
         [ds] = body["recipe"]["datasets"]
