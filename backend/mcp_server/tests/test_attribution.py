@@ -9,8 +9,10 @@ from geoquery.citations import doi_from_citation
 from mcp_server.data.attribution import (
     attribution_for,
     attribution_for_request,
+    attribution_summary,
     attribution_text,
     missing_attribution,
+    references_text,
 )
 
 
@@ -239,3 +241,37 @@ class AttributionForRequestTests(TestCase):
         attr = attribution_for_request(self.request)
 
         self.assertEqual([d["name"] for d in attr["datasets"]], ["ds"])
+
+
+class ListingAttributionTests(TestCase):
+    """Searches and availability listings: the licence line, not the references."""
+
+    def test_summary_keeps_the_licence_line_and_points_at_get_citations(self):
+        ds = make_dataset(name="ntl", title="Night Lights", license="CC-BY-4.0",
+                          citation="Elvidge (2021).")
+
+        summary = attribution_summary([ds], [])
+
+        self.assertEqual(summary["text"], attribution_for([ds], [])["text"])
+        self.assertIn("get_citations", summary["citations"])
+        self.assertNotIn("Elvidge", str(summary))
+
+
+class ReferencesTextTests(TestCase):
+    def test_a_citation_shared_by_many_boundary_sets_is_listed_once(self):
+        fcs = [
+            make_fc(name=f"gB_{level}", title=f"ADM{level}", citation="Runfola (2020).")
+            for level in range(3)
+        ]
+
+        text = references_text(attribution_for([], fcs))
+
+        self.assertEqual(text.count("Runfola (2020)."), 1)
+        self.assertIn("GeoQuery: Goodman", text)
+
+    def test_items_without_a_citation_are_named(self):
+        ds = make_dataset(name="bare", title="Bare Data")
+
+        text = references_text(attribution_for([ds], []))
+
+        self.assertIn("No citation recorded for: Bare Data", text)

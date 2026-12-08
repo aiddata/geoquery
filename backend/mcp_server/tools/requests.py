@@ -330,7 +330,7 @@ def register(mcp, user_dep):
                 "limit and cannot be submitted. Narrow the boundary, the years, "
                 "or the extract types."
             )
-        return result(lines, payload)
+        return result(lines, payload, mirror_json=True)
 
     @mcp.tool(
         output_schema=GENERIC_OUTPUT_SCHEMA,
@@ -409,6 +409,7 @@ def register(mcp, user_dep):
                         "these arguments.",
                     ],
                     preview,
+                    mirror_json=True,
                 )
             return InputRequiredToolResult(
                 mcp_types.InputRequiredResult(
@@ -422,6 +423,7 @@ def register(mcp, user_dep):
                 return result(
                     ["Cancelled. Nothing was submitted."],
                     {"cancelled": True, "attribution": preview["attribution"]},
+                    mirror_json=True,
                 )
             # The consent was for the plan shown a moment ago. If the
             # arguments changed in between, it does not transfer.
@@ -462,7 +464,7 @@ def register(mcp, user_dep):
             f"Follow it with get_request_status('{created.request.id}').",
             *created.warnings,
         ]
-        return result(lines, payload)
+        return result(lines, payload, mirror_json=True)
 
     @mcp.tool(annotations=READ_ONLY, output_schema=GENERIC_OUTPUT_SCHEMA)
     @tool_body
@@ -489,7 +491,7 @@ def register(mcp, user_dep):
         if payload.get("download_url"):
             lines.append(f"Download: {payload['download_url']}")
             lines.append(f"Documentation (citations, licenses): {payload['documentation_url']}")
-        return result(lines, payload)
+        return result(lines, payload, mirror_json=True)
 
     @mcp.tool(annotations=READ_ONLY, output_schema=GENERIC_OUTPUT_SCHEMA)
     @tool_body

@@ -10,6 +10,7 @@ import asyncio
 from django.test import TestCase, TransactionTestCase
 from fastmcp import Client
 
+from features.models import FeatureCollection
 from mcp_server.server import build_server
 from mcp_server.tools.common import fmt_number
 
@@ -60,6 +61,72 @@ class ToolTextTests(TransactionTestCase):
 
         self.assertIn("1 more available by export", text)
         self.assertIn("worldpop", text)
+
+    def test_list_available_data_tabulates_what_is_ready_without_a_json_copy(self):
+        text = self.call("list_available_data", {"boundaries": [self.world.fc.name]})
+
+        self.assertIn(
+            "dataset,title,extract_types,years,resources,coverage_fraction,source,license",
+            text,
+        )
+        self.assertIn("esa_landcover,ESA Land Cover,", text)
+        self.assertIn("ESA CCI Data Policy", text)
+        self.assertNotIn("Structured data (JSON)", text)
+        self.assertNotIn("Defourny", text)  # full citations come with the data
+        self.assertIn("get_citations", text)
+
+    def test_search_boundaries_tabulates_each_set_with_its_source(self):
+        FeatureCollection.objects.filter(pk=self.world.fc.pk).update(
+            source_name="Test Survey", license="CC BY 4.0"
+        )
+
+        text = self.call("search_boundaries", {"query": self.world.fc.name})
+
+        self.assertIn("name,title,group,level,bbox,source,license", text)
+        self.assertIn("Test Survey,CC BY 4.0", text)
+        self.assertNotIn("Structured data (JSON)", text)
+
+    def test_search_datasets_text_carries_descriptions(self):
+        make_dataset(name="rain", title="Rainfall", description="Monthly rainfall totals.")
+
+        text = self.call("search_datasets", {"query": "rainfall"})
+
+        self.assertIn("Monthly rainfall totals.", text)
+        self.assertNotIn("Structured data (JSON)", text)
+
+    def test_get_dataset_text_explains_each_extract_type(self):
+        text = self.call("get_dataset", {"name": "esa_landcover"})
+
+        self.assertIn("- mean: mean of pixel values", text)
+        self.assertIn("Source: ESA CCI", text)
+        self.assertNotIn("Structured data (JSON)", text)
+
+    def test_get_dataset_lists_resources_as_csv_when_asked(self):
+        text = self.call("get_dataset", {"name": "esa_landcover", "include_resources": True})
+
+        self.assertIn("name,label,year", text)
+        self.assertIn("esa_lc_2015", text)
+
+    def test_get_data_text_carries_the_full_references(self):
+        """claude.ai shows its model only this text: without the references
+        here, the citations it is told to relay never reach it."""
+        text = self.call(
+            "get_data",
+            {"boundaries": [self.world.fc.name], "dataset": "esa_landcover", "extract_type": "mean"},
+        )
+
+        self.assertIn("References:", text)
+        self.assertIn("Defourny, P. (2017). Land Cover Maps v2.0.7.", text)
+        self.assertIn("Runfola, D. et al. (2020). geoBoundaries.", text)
+        self.assertIn("Goodman, S.", text)  # GeoQuery itself
+
+    def test_get_citations_lists_each_reference_once(self):
+        text = self.call(
+            "get_citations",
+            {"datasets": ["esa_landcover"], "boundaries": [self.world.fc.name]},
+        )
+
+        self.assertEqual(text.count("Defourny, P. (2017)"), 1)
 
     def test_show_map_summary_never_uses_scientific_notation(self):
         self.world.extract(

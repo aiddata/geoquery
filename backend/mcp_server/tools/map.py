@@ -185,4 +185,4 @@ def register(mcp, user_dep):
                 "attribution",
             )
         }
-        return result(lines, model_payload, meta={"geoquery/map": payload})
+        return result(lines, model_payload, mirror_json=True, meta={"geoquery/map": payload})

@@ -14,11 +14,10 @@ from contextlib import contextmanager
 
 from django.contrib.gis.db.models import Extent
 from django.db import connections, transaction
-from django.db.models import Q
 
 from features.models import Feature, FeatMap
-from analytics.changes import only_valid
-from analytics.models import ExtractTask, ExtractTaskBuildProgress, ProcessingOption
+from analytics.availability import Availability, selection_availability
+from analytics.models import ProcessingOption
 from analytics.services import RequestPlan, plan_progress, requested_resource_ids, resolve_request_plan
 from datasets.models import Dataset
 
@@ -598,39 +597,36 @@ def _selection_layers(resolved: list, columns: list[str]) -> list[dict]:
     return layers
 
 
-def build_explore_available(fc_ids: list[int], po_ids: list[int]) -> list[dict]:
+def build_explore_available(
+    fc_ids: list[int], po_ids: list[int], availability: Availability | None = None
+) -> list[dict]:
     """Return datasets + processing options that have completed extracts for
     the given FC IDs. Used by the explore page to populate the option picker.
 
     The caller is responsible for having narrowed both id lists to what the
     requesting user may see -- see catalog.access and ExploreAvailableView.
 
-    Unlike build_request_data/build_explore_data, this aggregates at the
-    (dataset, po) level only -- it never needs to know which individual
-    resources a grouped task covers -- so there's nothing to unnest.
-    ExtractTask.dataset_id is a plain column directly on the table, so the
-    dataset grouping is a direct .values() on ExtractTask; dataset
-    name/title come from a separate lookup dict rather than an ORM
-    traversal, the same pattern _col_descriptions_for/po_descriptions above
-    uses for ProcessingOption.
+    Which (dataset, po) pairs qualify comes from
+    analytics.availability.selection_availability, which answers from pair
+    cursors where it can rather than reading every task of the selection.
+    A caller that also needs the per-feature counts (list_available_data)
+    computes it once and passes it in. Dataset name/title and option
+    labels come from separate lookups.
     """
-    tasks = only_valid(
-        ExtractTask.objects.using(_DB)
-        .filter(
-            dataset_id__in=_dataset_ids_for(po_ids),
-            fm__fc_id__in=fc_ids,
-            po_id__in=po_ids,
-            status=1,
-        )
-        .filter(
-            Q(resource_ids__len=1)
-            | Q(pair_id__in=ExtractTaskBuildProgress.objects.using(_DB)
-                .filter(current=True).values("id"))
-        )
-    )
-    rows = list(
-        tasks.values("dataset_id", "po_id", "po__short_name", "po__description").distinct()
-    )
+    if availability is None:
+        availability = selection_availability(fc_ids, po_ids, using=_DB)
+    option_ids = {po_id for _, po_id in availability.options}
+    rows = [
+        {
+            "dataset_id": po["dataset_id"],
+            "po_id": po["id"],
+            "po__short_name": po["short_name"],
+            "po__description": po["description"],
+        }
+        for po in ProcessingOption.objects.using(_DB)
+        .filter(id__in=option_ids)
+        .values("id", "dataset_id", "short_name", "description")
+    ]
     dataset_ids = {row["dataset_id"] for row in rows}
     dataset_lookup = {
         d["id"]: d

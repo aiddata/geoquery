@@ -14,15 +14,15 @@ boundaries (``ready``) and what would have to be processed first
 from __future__ import annotations
 from datasets.measures import measure_label, split_measure
 
+import json
 import re
 from typing import Annotated
 
 from django.db.models import Count, Q
 from pydantic import Field
 
-from analytics.changes import only_valid
+from analytics.availability import selection_availability
 from analytics.coverage import valid_coverage
-from analytics.models import ExtractTask, ExtractTaskBuildProgress
 from catalog.access import (
     filter_processing_options,
     visible_datasets,
@@ -35,13 +35,14 @@ from features.search import search_feature_names
 from mcp_server.data.attribution import (
     attribution_for,
     attribution_for_request,
+    attribution_summary,
     attribution_text,
     missing_attribution,
 )
 from mcp_server.schemas import BOUNDARIES_DESC, CitationStyle, GENERIC_OUTPUT_SCHEMA
 from visualize.data import build_explore_available
 
-from .common import READ_ONLY, fmt_count, result, tool_body
+from .common import READ_ONLY, csv_block, fmt_count, result, tool_body
 
 # A boundary name is gB_<release>_<ISO3>_<level>, so an ISO3 filter is an
 # infix match on the delimited code -- not a prefix or a bare substring, which
@@ -61,6 +62,41 @@ def _boundary_summary(fc: FeatureCollection) -> dict:
         "tags": fc.tags or [],
         "source_name": fc.source_name,
         "license": fc.license,
+    }
+
+
+def _boundary_brief(fc: FeatureCollection) -> dict:
+    """A boundary set as a search lists it: enough to choose one.
+
+    The description and tags are left to get_boundary. For the geoBoundaries
+    sets that make up most of the catalog the description is boilerplate
+    ("This feature collection represents the ADM1 level boundaries for ..."),
+    and a search can list twenty of them.
+    """
+    return {
+        "name": fc.name,
+        "title": fc.title or fc.name,
+        "group_title": fc.group_title or fc.group_name,
+        "level": fc.group_level,
+        "bbox": list(fc.spatial_extent.extent) if fc.spatial_extent else None,
+        "source_name": fc.source_name,
+        "license": fc.license,
+    }
+
+
+def _dataset_brief(ds: Dataset) -> dict:
+    """A dataset as an availability listing names it, without its description.
+
+    list_available_data can list every dataset in the catalog as requestable;
+    search_datasets and get_dataset are where descriptions are read.
+    """
+    return {
+        "name": ds.name,
+        "title": ds.title or ds.name,
+        "type": ds.type,
+        "temporal_range": _temporal_range(ds),
+        "source_name": ds.source_name,
+        "license": ds.license,
     }
 
 
@@ -116,13 +152,13 @@ def _search_boundaries(user, query="", iso3=None, level=None, limit=20) -> dict:
     for fm in places.matches:
         cited.setdefault(fm.fc_id, fm.fc)
     return {
-        "boundaries": [_boundary_summary(fc) for fc in results],
+        "boundaries": [_boundary_brief(fc) for fc in results],
         "total_matching": total,
         "truncated": total > len(results),
         "places": [_place_summary(fm) for fm in places.matches],
         "places_truncated": places.truncated,
         "places_approximate": places.approximate,
-        "attribution": attribution_for([], cited.values()),
+        "attribution": attribution_summary([], cited.values()),
     }
 
 
@@ -136,6 +172,28 @@ def _place_summary(fm: FeatMap) -> dict:
     }
 
 
+def _search_boundaries_table(payload: dict) -> str | None:
+    """The matched boundary sets as CSV: what a model picks a set by, and the
+    source and licence of each. ``bbox`` is W S E N."""
+    if not payload["boundaries"]:
+        return None
+    return csv_block(
+        ["name", "title", "group", "level", "bbox", "source", "license"],
+        [
+            [
+                fc["name"],
+                fc["title"],
+                fc["group_title"],
+                fc["level"],
+                " ".join(f"{v:.4f}" for v in fc["bbox"]) if fc["bbox"] else None,
+                fc["source_name"],
+                fc["license"],
+            ]
+            for fc in payload["boundaries"]
+        ],
+    )
+
+
 def _search_boundaries_lines(query: str, payload: dict) -> list[str]:
     boundaries, places = payload["boundaries"], payload["places"]
     found = payload["total_matching"]
@@ -143,12 +201,6 @@ def _search_boundaries_lines(query: str, payload: dict) -> list[str]:
         f"{fmt_count(found, 'boundary set', 'boundary sets')} matched"
         + (f"; showing {len(boundaries)}." if payload["truncated"] else ".")
     ]
-    for fc in boundaries:
-        lines.append(
-            f"- {fc['name']}: {fc['title']}"
-            + (f" (level {fc['level']})" if fc["level"] is not None else "")
-        )
-
     if places:
         if payload["places_approximate"]:
             lines.append(f"No place is named '{query}'; closest spellings:")
@@ -341,7 +393,7 @@ def _search_datasets(user, query="", tag=None, type=None, limit=20) -> dict:
         "total_matching": total,
         "truncated": total > len(results),
         "query_terms": terms,
-        "attribution": attribution_for(results, []),
+        "attribution": attribution_summary(results, []),
     }
     if not results:
         # A model told only "nothing matched" tends to give up; the tags show
@@ -352,21 +404,35 @@ def _search_datasets(user, query="", tag=None, type=None, limit=20) -> dict:
     return payload
 
 
+def _search_datasets_table(payload: dict) -> str | None:
+    """The matches as CSV, descriptions included: they are what a model
+    chooses between datasets by."""
+    if not payload["datasets"]:
+        return None
+    return csv_block(
+        ["name", "title", "type", "years", "tags", "source", "license", "matched", "description"],
+        [
+            [
+                ds["name"],
+                ds["title"],
+                ds["type"],
+                ds["temporal_range"],
+                " ".join(ds["tags"]),
+                ds["source_name"],
+                ds["license"],
+                " ".join(ds.get("matched_terms") or []),
+                ds["description"],
+            ]
+            for ds in payload["datasets"]
+        ],
+    )
+
+
 def _search_datasets_lines(query: str, payload: dict) -> list[str]:
     lines = [
         f"{fmt_count(payload['total_matching'], 'dataset')} matched"
         + (f"; showing {len(payload['datasets'])}." if payload["truncated"] else ".")
     ]
-    for ds in payload["datasets"]:
-        lines.append(
-            f"- {ds['name']}: {ds['title']}"
-            + (f" ({ds['temporal_range']})" if ds["temporal_range"] else "")
-            + (
-                f" [matched: {', '.join(ds['matched_terms'])}]"
-                if ds.get("matched_terms")
-                else ""
-            )
-        )
     if not payload["datasets"] and payload["query_terms"]:
         tags = payload.get("available_tags") or []
         lines.append(
@@ -444,6 +510,63 @@ def _get_dataset(user, name: str, include_resources: bool = False) -> dict:
     return payload
 
 
+def _get_dataset_lines(payload: dict) -> list[str]:
+    """Everything get_dataset returns, as text, but the resource list.
+
+    ``filters`` and ``outcomes`` (the options of a filtered aggregate such as
+    ACLED's) are nested specifications a model has to pass back exactly, so
+    they stay JSON.
+    """
+    lines = [
+        f"{payload['title']} ({payload['name']}) — {payload['type']}, "
+        f"{fmt_count(payload['resource_count'], 'resource')}"
+        + (f", {payload['temporal_range']}." if payload["temporal_range"] else "."),
+        payload.get("description") or "",
+    ]
+    if payload.get("variable_description"):
+        lines.append(f"Values: {payload['variable_description']}")
+    if payload.get("details"):
+        lines.append(f"Details: {payload['details']}")
+    if payload["tags"]:
+        lines.append(f"Tags: {', '.join(payload['tags'])}")
+    if payload["extract_types"]:
+        lines.append("Extract types (the values get_data's extract_type accepts):")
+        for e in payload["extract_types"]:
+            label = "" if e["label"] == e["short_name"] else f" — {e['label']}"
+            detail = f": {e['description']}" if e["description"] else ""
+            lines.append(f"- {e['short_name']}{label}{detail}")
+    else:
+        lines.append("Extract types: (none configured)")
+    for key in ("filters", "outcomes"):
+        if payload.get(key):
+            lines.append(
+                f"{key.capitalize()} (JSON): "
+                + json.dumps(payload[key], ensure_ascii=False, separators=(",", ":"))
+            )
+    lines.append(
+        f"Source: {payload.get('source_name') or 'not recorded'}"
+        + (f" ({payload['source_url']})" if payload.get("source_url") else "")
+        + f"; license: {payload.get('license') or 'not recorded'}"
+        + (f" ({payload['license_url']})" if payload.get("license_url") else "")
+        + "."
+    )
+    return lines
+
+
+def _resources_table(payload: dict) -> str | None:
+    if "resources" not in payload:
+        return None
+    note = (
+        f"First {len(payload['resources'])} of {payload['resource_count']:,} resources:"
+        if payload["resources_truncated"]
+        else "Resources:"
+    )
+    return note + "\n" + csv_block(
+        ["name", "label", "year"],
+        [[r["name"], r["label"], r["year"]] for r in payload["resources"]],
+    )
+
+
 # Enough to name every requestable dataset in a typical catalog without
 # letting a pathological one fill the model's context.
 _REQUESTABLE_NAMES = 60
@@ -457,9 +580,16 @@ def _list_available_data(user, boundaries: list[str]) -> dict:
 
     fcs = _resolve_boundaries(user, boundaries)
     fc_ids = [fc.id for fc in fcs]
+    # Only the caller's visible extract types count, for coverage as for
+    # `ready`: a feature processed solely for a private extract type is not
+    # one this caller can read.
     po_ids = list(visible_processing_options(user).values_list("id", flat=True))
 
-    ready = build_explore_available(fc_ids, po_ids)
+    # Read from a standby: an answer a few seconds behind the primary is still
+    # the right answer to "what is processed here". One computation feeds both
+    # `ready` and the coverage fractions.
+    availability = selection_availability(fc_ids, po_ids)
+    ready = build_explore_available(fc_ids, po_ids, availability=availability)
     ready_dataset_ids = {entry["dataset_id"] for entry in ready}
 
     datasets = {
@@ -471,7 +601,6 @@ def _list_available_data(user, boundaries: list[str]) -> dict:
         .annotate(n=Count("id"))
         .values_list("dataset_id", "n")
     )
-    coverage = _coverage_fractions(fc_ids, ready_dataset_ids, po_ids)
 
     ready_payload = []
     for entry in ready:
@@ -483,12 +612,22 @@ def _list_available_data(user, boundaries: list[str]) -> dict:
                 "dataset": ds.name,
                 "title": ds.title or ds.name,
                 "extract_types": [o["short_name"] for o in entry["options"]],
-                "extract_type_descriptions": {
-                    o["short_name"]: o["description"] for o in entry["options"]
+                # What each measures in a few words, e.g. "Average light
+                # intensity". The full descriptions (19 KB of a Kenya listing
+                # in production) are get_dataset's.
+                "extract_type_labels": {
+                    o["short_name"]: measure_label(o["short_name"], o["description"])
+                    for o in entry["options"]
                 },
                 "resource_count": resource_counts.get(ds.id, 0),
                 "temporal_range": _temporal_range(ds),
-                "coverage_fraction": coverage.get(ds.id, 0.0),
+                # Share of the selection's features with a completed extract
+                # for at least one resource. "Completed" is not "has a
+                # value": a nodata result (a feature smaller than a pixel, or
+                # past a raster's edge) counts here. get_data and show_map
+                # report nodata and per-year gaps per column from the values
+                # they load.
+                "coverage_fraction": availability.coverage_fraction(ds.id),
                 "source_name": ds.source_name,
                 "license": ds.license,
             }
@@ -498,12 +637,12 @@ def _list_available_data(user, boundaries: list[str]) -> dict:
 
     return {
         "boundaries": [fc.name for fc in fcs],
-        "feature_count": FeatMap.objects.filter(fc_id__in=fc_ids).count(),
+        "feature_count": availability.total_features,
         "ready": ready_payload,
-        "requestable": [_dataset_summary(ds) for ds in requestable],
+        "requestable": [_dataset_brief(ds) for ds in requestable],
         # In the order `ready` presents them, not set order, so the same
         # selection always cites its sources the same way round.
-        "attribution": attribution_for(
+        "attribution": attribution_summary(
             [
                 datasets[entry["dataset_id"]]
                 for entry in ready
@@ -512,59 +651,6 @@ def _list_available_data(user, boundaries: list[str]) -> dict:
             fcs,
         ),
     }
-
-
-def _coverage_fractions(
-    fc_ids: list[int], dataset_ids: set[int], po_ids: list[int]
-) -> dict[int, float]:
-    """Fraction of each boundary's features with a completed extract.
-
-    A dataset can be "available" while only part of a selection is processed
-    -- a country only half requested. The model needs that number before it
-    describes a map as showing a country.
-
-    "Completed" is not "has a value": a nodata result (a feature smaller than
-    a pixel, or past a raster's edge) is a completed extract and counts here.
-    Telling those apart means reading extract_data, which this summary of
-    every ready dataset deliberately avoids; get_data and show_map report it
-    per column from the values they already load. Likewise a feature counts
-    once any year is processed -- per-year gaps are also theirs to report.
-
-    Only the caller's visible extract types count, matching `ready`: a
-    feature processed solely for a private extract type is not one this
-    caller can read.
-
-    Read from a standby: a fraction a few seconds behind the primary is still
-    the right answer to "how much of this is processed", and the extract_tasks
-    count is heavy.
-    """
-    if not dataset_ids:
-        return {}
-    total = FeatMap.objects.using("replica").filter(fc_id__in=fc_ids).count()
-    if not total:
-        return {ds_id: 0.0 for ds_id in dataset_ids}
-
-    # Results with a reset pending are about to be recomputed, and a retired
-    # grouped set is not what Explore shows; neither counts.
-    done_tasks = only_valid(
-        ExtractTask.objects.using("replica").filter(
-            fm__fc_id__in=fc_ids,
-            dataset_id__in=dataset_ids,
-            po_id__in=po_ids,
-            status=1,
-        ).filter(
-            Q(resource_ids__len=1)
-            | Q(pair_id__in=ExtractTaskBuildProgress.objects.using("replica")
-                .filter(current=True).values("id"))
-        )
-    )
-    done = dict(
-        done_tasks
-        .values("dataset_id")
-        .annotate(n=Count("fm_id", distinct=True))
-        .values_list("dataset_id", "n")
-    )
-    return {ds_id: round(done.get(ds_id, 0) / total, 3) for ds_id in dataset_ids}
 
 
 def _requestable_datasets(user, fc_ids: list[int], ready_dataset_ids: set[int]):
@@ -587,6 +673,36 @@ def _requestable_datasets(user, fc_ids: list[int], ready_dataset_ids: set[int]):
         )
         .exclude(id__in=ready_dataset_ids)
         .order_by("title", "name")
+    )
+
+
+def _ready_table(ready: list[dict]) -> str | None:
+    """The ready datasets as CSV, one row each.
+
+    ``extract_types`` pairs each value get_data accepts with what it
+    measures, e.g. ``mean=Average light intensity``.
+    """
+    if not ready:
+        return None
+    return csv_block(
+        ["dataset", "title", "extract_types", "years", "resources",
+         "coverage_fraction", "source", "license"],
+        [
+            [
+                entry["dataset"],
+                entry["title"],
+                "; ".join(
+                    short if label == short else f"{short}={label}"
+                    for short, label in entry["extract_type_labels"].items()
+                ),
+                entry["temporal_range"],
+                entry["resource_count"],
+                entry["coverage_fraction"],
+                entry["source_name"],
+                entry["license"],
+            ]
+            for entry in ready
+        ],
     )
 
 
@@ -672,7 +788,11 @@ def register(mcp, user_dep):
         a city is usually found as the district of the same name.
         """
         payload = _search_boundaries(user, query, iso3, level, limit)
-        return result(_search_boundaries_lines(query, payload), payload)
+        return result(
+            _search_boundaries_lines(query, payload),
+            payload,
+            data_block=_search_boundaries_table(payload),
+        )
 
     @mcp.tool(annotations=READ_ONLY, output_schema=GENERIC_OUTPUT_SCHEMA)
     @tool_body
@@ -689,8 +809,13 @@ def register(mcp, user_dep):
         payload = _get_boundary(user, name)
         lines = [
             f"{payload['title']} ({payload['name']}) — "
-            f"{fmt_count(payload['feature_count'], 'feature')}.",
+            f"{fmt_count(payload['feature_count'], 'feature')}"
+            + (f", level {payload['level']}" if payload["level"] is not None else "")
+            + (f" of {payload['group_title']}" if payload["group_title"] else "")
+            + ".",
             payload.get("description") or "",
+            f"Details: {payload['details']}" if payload.get("details") else "",
+            f"Bounding box (W, S, E, N): {payload['bbox']}" if payload["bbox"] else "",
         ]
         preview = payload["features_preview"]
         if preview:
@@ -699,11 +824,13 @@ def register(mcp, user_dep):
                 + ", ".join(f"{f['name']} [{f['feature_id']}]" for f in preview)
                 + ("…" if payload["feature_count"] > len(preview) else "")
             )
-        if payload.get("source_name") or payload.get("license"):
-            lines.append(
-                f"Source: {payload.get('source_name') or 'not recorded'}; "
-                f"license: {payload.get('license') or 'not recorded'}."
-            )
+        lines.append(
+            f"Source: {payload.get('source_name') or 'not recorded'}"
+            + (f" ({payload['source_url']})" if payload.get("source_url") else "")
+            + f"; license: {payload.get('license') or 'not recorded'}"
+            + (f" ({payload['license_url']})" if payload.get("license_url") else "")
+            + "."
+        )
         return result(lines, payload)
 
     @mcp.tool(annotations=READ_ONLY, output_schema=GENERIC_OUTPUT_SCHEMA)
@@ -736,7 +863,11 @@ def register(mcp, user_dep):
         whole catalog.
         """
         payload = _search_datasets(user, query, tag, type, limit)
-        return result(_search_datasets_lines(query, payload), payload)
+        return result(
+            _search_datasets_lines(query, payload),
+            payload,
+            data_block=_search_datasets_table(payload),
+        )
 
     @mcp.tool(annotations=READ_ONLY, output_schema=GENERIC_OUTPUT_SCHEMA)
     @tool_body
@@ -761,18 +892,7 @@ def register(mcp, user_dep):
         licenses and citations to the user.
         """
         payload = _get_dataset(user, name, include_resources)
-        lines = [
-            f"{payload['title']} ({payload['name']}) — {payload['type']}, "
-            f"{fmt_count(payload['resource_count'], 'resource')}"
-            + (f", {payload['temporal_range']}." if payload["temporal_range"] else "."),
-            payload.get("description") or "",
-            "Extract types: "
-            + (
-                ", ".join(e["short_name"] for e in payload["extract_types"])
-                or "(none configured)"
-            ),
-        ]
-        return result(lines, payload)
+        return result(_get_dataset_lines(payload), payload, data_block=_resources_table(payload))
 
     @mcp.tool(annotations=READ_ONLY, output_schema=GENERIC_OUTPUT_SCHEMA)
     @tool_body
@@ -794,8 +914,8 @@ def register(mcp, user_dep):
         `requestable` would have to be processed first, via preview_request
         and submit_request, which takes minutes to hours.
 
-        Results include `attribution`; relay the sources, licenses and
-        citations to the user.
+        Each dataset names its source and license. Full references come with
+        the data (get_data, show_map), or from get_citations.
         """
         payload = _list_available_data(user, boundaries)
         lines = [
@@ -803,12 +923,6 @@ def register(mcp, user_dep):
             f"{len(payload['requestable'])} more available by export, across "
             f"{fmt_count(payload['feature_count'], 'feature')}.",
         ]
-        for entry in payload["ready"]:
-            lines.append(
-                f"- {entry['dataset']} [{', '.join(entry['extract_types'])}]"
-                + (f" {entry['temporal_range']}" if entry["temporal_range"] else "")
-                + f" — {entry['coverage_fraction']:.0%} of features processed"
-            )
         requestable = payload["requestable"]
         if requestable:
             # Named, not just counted: "37 more available by export" is not
@@ -826,7 +940,7 @@ def register(mcp, user_dep):
                     else "."
                 )
             )
-        return result(lines, payload)
+        return result(lines, payload, data_block=_ready_table(payload["ready"]))
 
     @mcp.tool(annotations=READ_ONLY, output_schema=GENERIC_OUTPUT_SCHEMA)
     @tool_body
@@ -866,4 +980,5 @@ def register(mcp, user_dep):
             lines.append(
                 "No license recorded for: " + ", ".join(payload["missing_license"]) + "."
             )
-        return result(lines, payload)
+        # The lines are already the reference list, with licenses.
+        return result(lines, payload, references=False)

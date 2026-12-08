@@ -3,9 +3,18 @@
 GeoQuery re-hosts open-access data. A chat client that shows a number without
 naming where it came from strips the attribution the licence requires, and the
 user never sees that it happened. So every payload that carries data or
-describes a dataset or boundary embeds the structured ``attribution`` built
-here, and ends its human-readable text with ``attribution["text"]`` -- the
-model is instructed (see SERVER_INSTRUCTIONS) to relay both.
+describes a dataset or boundary in detail embeds the structured
+``attribution`` built here, and ends its human-readable text with
+``attribution["text"]`` -- the model is instructed (see SERVER_INSTRUCTIONS)
+to relay both.
+
+Search and availability listings are the exception, and get
+``attribution_summary`` instead: the one-line text, with every row still
+naming its own source and licence, but no full citations. Those listings name
+dozens of candidates the user will never use, and full citations for all of
+them were half of a list_available_data response (39 KB of 76 KB for Kenya in
+production). The references arrive with the data, from get_data, show_map,
+get_dataset, get_boundary and get_citations.
 
 Missing metadata is reported, never omitted: an item with no recorded licence
 keeps the ``license`` key set to ``None`` and gains a ``notes`` string saying
@@ -129,6 +138,47 @@ def attribution_for(
         "boundaries": fc_items,
         "text": " · ".join(parts),
     }
+
+
+CITATIONS_ON_REQUEST = (
+    "Full references are not included in search results. Call get_citations "
+    "with the datasets and boundaries you use."
+)
+
+
+def attribution_summary(
+    datasets: Iterable = (), feature_collections: Iterable = ()
+) -> dict:
+    """The attribution of a search or availability listing.
+
+    The same ``text`` line as ``attribution_for``, so the model still has a
+    source and licence for everything listed, plus where the full references
+    are. No per-item records: the rows of a listing carry their own source and
+    licence.
+    """
+    return {
+        "text": attribution_for(datasets, feature_collections)["text"],
+        "citations": CITATIONS_ON_REQUEST,
+    }
+
+
+def references_text(attr: dict) -> str:
+    """The citations of a full ``attribution_for`` payload, for a text block.
+
+    A client that shows the model only the text content would otherwise see
+    the compact licence line and never the citations it is told to relay.
+    Each distinct citation appears once: thirty boundary sets from one
+    provider share one reference. Items with no recorded citation are named
+    rather than dropped.
+    """
+    items = [*attr.get("datasets", []), *attr.get("boundaries", [])]
+    citations = list(dict.fromkeys(i["citation"] for i in items if i["citation"]))
+    lines = ["References:", f"- GeoQuery: {attr['geoquery']['citation']}"]
+    lines.extend(f"- {c}" for c in citations)
+    missing = list(dict.fromkeys(i["title"] for i in items if not i["citation"]))
+    if missing:
+        lines.append(f"- No citation recorded for: {', '.join(missing)} ({NO_CITATION_NOTE}).")
+    return "\n".join(lines)
 
 
 def attribution_for_request(request) -> dict:

@@ -213,12 +213,19 @@ class SearchBoundariesPlacesTests(TestCase):
         self.assertNotIn("Kumasi Upload", names)
 
     def test_a_place_hit_attributes_its_boundary_set(self):
+        self.gha2.source_name = "Ghana Statistical Service"
+        self.gha2.save()
+
         payload = _search_boundaries(None, query="Kumasi")
 
-        self.assertEqual(
-            [b["name"] for b in payload["attribution"]["boundaries"]],
-            ["gB_v6_GHA_ADM2"],
-        )
+        self.assertIn("Ghana Statistical Service", payload["attribution"]["text"])
+
+    def test_search_results_carry_no_full_citations(self):
+        """Full references arrive with the data; a listing points at them."""
+        payload = _search_boundaries(None, query="Kumasi")
+
+        self.assertEqual(set(payload["attribution"]), {"text", "citations"})
+        self.assertIn("get_citations", payload["attribution"]["citations"])
 
     def test_short_queries_skip_place_search(self):
         self.assertEqual(_search_boundaries(None, query="Ku")["places"], [])
