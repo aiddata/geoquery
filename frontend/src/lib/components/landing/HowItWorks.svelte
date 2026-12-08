@@ -25,7 +25,7 @@
 					target="_blank"
 					rel="noopener noreferrer"
 					class="font-bold text-link underline underline-offset-4 hover:text-link-hover"
-					>geoBoundaries<span class="sr-only"> (opens in a new tab)</span></a
+					>geoBoundaries<span class="sr-only">{' '}(opens in a new tab)</span></a
 				>, or upload your own.
 			</p>
 		</li>

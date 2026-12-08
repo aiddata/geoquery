@@ -162,7 +162,7 @@
 
         --chart-1: #67963a;
         --chart-1-ink: #00231b;
-        --chart-2: #b79257;
+        --chart-2: #d4b98a; /* a light W&M Gold: #b79257 merges with chart-1 leaf under red-green colour blindness */
         --chart-2-ink: #00231b;
         --chart-3: #4fa8c4;
         --chart-3-ink: #00231b;

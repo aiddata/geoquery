@@ -368,7 +368,8 @@
 						<p class="text-xs font-bold text-muted-foreground">
 							{request.data.is_custom_boundary ? 'Custom Boundary' : 'Geographic Selection'}
 						</p>
-						<p class="mt-1 truncate font-bold" title={request.data.selection_label}>{request.data.selection_label}</p>
+						<!-- Wrapped, not truncated: a hover title was the only way to read the rest -->
+						<p class="mt-1 font-bold break-words">{request.data.selection_label}</p>
 						{#if request.data.selection_detail}
 							<p class="truncate text-sm text-muted-foreground">{request.data.selection_detail}</p>
 						{/if}

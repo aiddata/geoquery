@@ -247,7 +247,7 @@
 								{@const cols = columnCounts.get(dataset.name)!}
 								<!-- Bottom right: what this dataset adds to the output (its mark of being in the request) -->
 								<span class="ml-auto text-xs tabular-nums text-muted-foreground">
-									{cols.toLocaleString()} column{cols === 1 ? '' : 's'}<span class="sr-only"> in your request</span>
+									{cols.toLocaleString()} column{cols === 1 ? '' : 's'}<span class="sr-only">{' '}in your request</span>
 								</span>
 							{/if}
 						</div>

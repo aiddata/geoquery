@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Heart, X } from '@lucide/svelte';
 
@@ -8,13 +9,17 @@
 		visible = localStorage.getItem('geoquery-support-dismissed') !== 'true';
 	});
 
+	// Not in the request builder (/app), where it would sit over the map and
+	// options controls
+	const inBuilder = $derived(page.url.pathname === '/app' || page.url.pathname.startsWith('/app/'));
+
 	function dismiss() {
 		visible = false;
 		localStorage.setItem('geoquery-support-dismissed', 'true');
 	}
 </script>
 
-{#if visible}
+{#if visible && !inBuilder}
 	<!-- Not below md: on a narrow screen it would sit over the panel's own
 	     controls (Find Data, Continue to Review) -->
 	<aside aria-label="Support GeoQuery" class="fixed bottom-4 right-4 z-40 w-72 max-md:hidden rounded-xl bg-card text-card-foreground shadow-card contrast-more:border" data-slot="floating-panel">

@@ -345,12 +345,14 @@
 
 		{#if $visualizeStepOffered}
 			{@const mapBlocked = $canVisualize ? null : "A custom upload can't be mapped until it's submitted."}
+			<!-- Blocked, the reason replaces the description, where keyboard and
+			     screen-reader users reach it too: the buttons stay focusable
+			     (aria-disabled), and dashed rather than faded, so it stays legible -->
 			<button
 				type="button"
-				class="{cardClass} {mapBlocked ? 'cursor-not-allowed opacity-60' : action}"
-				disabled={!!mapBlocked}
-				title={mapBlocked}
-				onclick={() => goToStep('visualize')}
+				class="{cardClass} {mapBlocked ? 'cursor-not-allowed border-dashed shadow-none' : action}"
+				aria-disabled={mapBlocked ? 'true' : undefined}
+				onclick={() => !mapBlocked && goToStep('visualize')}
 			>
 				<span class="flex items-center gap-2 font-heading text-base font-semibold">
 					<MapIcon class="size-4 text-primary" aria-hidden="true" />
@@ -358,15 +360,14 @@
 					<Badge variant="secondary">Beta</Badge>
 				</span>
 				<span class="text-sm text-muted-foreground">
-					See your data on a map now, no request needed. Areas still being computed fill in as they're ready.
+					{mapBlocked ?? "See your data on a map now, no request needed. Areas still being computed fill in as they're ready."}
 				</span>
 			</button>
 			<button
 				type="button"
-				class="{cardClass} {mapBlocked ? 'cursor-not-allowed opacity-60' : action}"
-				disabled={!!mapBlocked}
-				title={mapBlocked}
-				onclick={() => goToStep('visualize', { vizView: 'charts' })}
+				class="{cardClass} {mapBlocked ? 'cursor-not-allowed border-dashed shadow-none' : action}"
+				aria-disabled={mapBlocked ? 'true' : undefined}
+				onclick={() => !mapBlocked && goToStep('visualize', { vizView: 'charts' })}
 			>
 				<span class="flex items-center gap-2 font-heading text-base font-semibold">
 					<ChartColumn class="size-4 text-primary" aria-hidden="true" />
@@ -374,7 +375,7 @@
 					<Badge variant="secondary">Beta</Badge>
 				</span>
 				<span class="text-sm text-muted-foreground">
-					Compare areas and datasets in charts, from the same data as the map.
+					{mapBlocked ?? "Compare areas and datasets in charts, from the same data as the map."}
 				</span>
 			</button>
 		{/if}

@@ -11,6 +11,7 @@
 	import { entryColumns } from '#lib/utils/outputColumns.js';
 	import { isExploreView, type Step } from '#lib/stores/ui.js';
 	import ShareLinkButton from '#lib/components/ShareLinkButton.svelte';
+	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import RecipeNotice from '#lib/components/layout/RecipeNotice.svelte';
 	import { recipeNotice } from '#lib/loadRecipe.js';
 	import { currentRecipe } from '#lib/recipe.js';
@@ -40,6 +41,8 @@
 	}
 
 	let { active, children, actions, bare = false, fill = false, notes = {} }: Props = $props();
+	// Ids for the blocked steps' descriptions, unique per panel
+	const uid = $props.id();
 
 	// How many datasets cover the stored selection, for the Customize Datasets
 	// summary on pages that don't count it themselves: the count the map or
@@ -305,20 +308,29 @@
 				{/if}
 			</button>
 		{:else}
-			<div
-				class="flex cursor-not-allowed items-center justify-between gap-3 border-b px-4 py-2 last:border-b-0"
-				aria-disabled="true"
-				title={s.blocked}
-				style:view-transition-name="panel-{s.id}"
-			>
-				<span class="flex min-w-0 items-start gap-2.5">
-					{@render badge(s, state)}
-					<span class="min-w-0">
-						<span class="block font-heading text-field font-semibold leading-[1.375rem] text-muted-foreground">{@render stepLabel(s, state)}</span>
-						{@render summaryLines(s)}
+			<!-- Not available yet: still reachable by Tab, so keyboard users get the
+			     reason too. It shows in a tooltip on hover or focus, and screen
+			     readers hear it as the row's description. -->
+			<Tooltip.Root>
+				<Tooltip.Trigger
+					aria-disabled="true"
+					aria-describedby="{uid}-blocked-{s.id}"
+					style="view-transition-name: panel-{s.id}"
+					class="flex w-full cursor-not-allowed items-center justify-between gap-3 border-b px-4 py-2 text-left last:border-b-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+				>
+					<span class="flex min-w-0 items-start gap-2.5">
+						{@render badge(s, state)}
+						<span class="min-w-0">
+							<span class="block font-heading text-field font-semibold leading-[1.375rem] text-muted-foreground">{@render stepLabel(s, state)}</span>
+							{@render summaryLines(s)}
+						</span>
 					</span>
-				</span>
-			</div>
+				</Tooltip.Trigger>
+				<Tooltip.Content side="right">
+					<p class="text-xs">{s.blocked}</p>
+				</Tooltip.Content>
+			</Tooltip.Root>
+			<span id="{uid}-blocked-{s.id}" class="sr-only">{s.blocked}</span>
 		{/if}
 	{/each}
 	<!-- The footer: Copy share link, and the notice after a request is loaded

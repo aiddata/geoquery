@@ -125,8 +125,12 @@
 									<Checkbox
 										checked={selectedIds.has(boundary.id)}
 										onCheckedChange={() => toggleBoundary(String(groupName), boundaries, i)}
+										aria-describedby="boundary-attribution-{boundary.id}"
 									/>
 									<span class="truncate flex-1">{boundary.title || boundary.name}</span>
+									<!-- The tooltip's text, read out on focus too: a title alone
+									     reaches neither keyboard nor screen-reader users -->
+									<span id="boundary-attribution-{boundary.id}" class="sr-only">{attributionTitle(boundary).split('\n').slice(1).join('. ')}</span>
 								</label>
 							{/each}
 						</Collapsible.Content>

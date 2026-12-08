@@ -4,7 +4,7 @@ description: "GeoQuery's commitment to accessibility, its conformance with WCAG 
 
 # Accessibility
 
-*Last updated: November 20, 2026*
+*Last updated: December 8, 2026*
 
 We want GeoQuery to be usable by everyone, including people who use screen readers, keyboards, magnification or other assistive technologies.
 
@@ -14,11 +14,13 @@ We aim for the GeoQuery application and this documentation site to meet the [Web
 
 ## Current status
 
-GeoQuery **partially conforms** with WCAG 2.2 AA: most of it works with a keyboard and screen readers, but some parts don't yet. We assessed it in November 2026 using automated testing and keyboard testing, and we're working through what we found.
+GeoQuery **partially conforms** with WCAG 2.2 AA: most of it works with a keyboard and screen readers, but some parts don't yet. We assessed it in November 2026 using automated testing and keyboard testing, rechecked it in December 2026, and we're working through what we found.
 
 What works well:
 
 - The site can be navigated with a keyboard, with a visible focus outline.
+- The boundary search works like a standard search with suggestions: use the arrow keys to move through them and Enter to add one, and screen readers hear how many were found.
+- Changes such as a dataset being added to your request, and whether a request was submitted, are announced to screen readers.
 - Text contrast meets AA in both the light and dark themes, and a high-contrast mode is supported.
 - Charts on the Usage and Status page come with a data table.
 - This documentation site has no known automated-test failures.
@@ -26,10 +28,8 @@ What works well:
 ## Known limitations
 
 - **Selecting individual features on the map** requires a mouse. You can still select whole boundary sets with a keyboard, using the search box.
-- **Boundary search suggestions** aren't announced to screen readers. You can reach them with the Tab key.
-- **Some details appear only on mouse hover**, such as the source and license of boundary sets in the Bulk select list.
-- **Status changes**, such as a dataset being added to your request, aren't always announced to screen readers.
-- **Narrow windows and high zoom.** GeoQuery is designed for screens at least 1,024 pixels wide. On narrower screens, including phones, and at high browser zoom, the layout squeezes to fit.
+- **Some details appear only on mouse hover**, such as the source and license of boundary sets in the Bulk select list. Screen readers read them out, but they aren't shown to keyboard users who don't use one.
+- **Small screens and high zoom.** The layout adapts to narrow windows, phones and high browser zoom, but the map has less room there, and selecting areas on it is easier on a larger screen.
 
 We're working on these, and the most important ones first.
 

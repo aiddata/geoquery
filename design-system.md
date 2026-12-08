@@ -96,16 +96,17 @@ Three steps, lowest to highest. A section either sits on the page or is a full-w
 ### Data visualization
 Don't use the six logo colors as a chart palette. Under simulated color vision deficiency, gold/lemon and teal/sage-gray become nearly identical (CIEDE2000 below 6), and teal/sky and leaf/sage-gray merge under tritanopia.
 
-Use four chart series instead, with a separate set per theme. Each set stays distinct under protanopia, deuteranopia and tritanopia (minimum CIEDE2000 of 18.8 in light, 14.8 in dark):
+Use four chart series instead, with a separate set per theme. Each set stays distinct under protanopia, deuteranopia and tritanopia (minimum CIEDE2000 of 17.6 in light, 14.7 in dark, simulated with Machado et al. 2009):
 
 | Series | Light | Label ink | Dark | Label ink |
 |---|---|---|---|---|
 | `chart-1` | `#00795e` emerald | `white` | `#67963a` leaf | `forest` |
-| `chart-2` | `#b79257` gold | `forest` | `#b79257` gold | `forest` |
+| `chart-2` | `#b79257` gold | `forest` | `#d4b98a` light gold | `forest` |
 | `chart-3` | `#0d3e4a` deep blue | `white` | `#4fa8c4` blue | `forest` |
 | `chart-4` | `#70cacb` sky | `forest` | `#fcfbfa` cream | `forest` |
 
-- Keep `chart-2` and `chart-4` apart in stacked charts, since they share a gray value.
+- Keep `chart-2` and `chart-4` apart in stacked charts, since they're the closest pair in lightness.
+- Dark mode's `chart-2` is a lighter W&M Gold because `#b79257` and the leaf `chart-1` look almost the same to people with red-green colour blindness (CIEDE2000 5.2 under protanopia).
 - Beyond four categories, use direct labels, shapes or small multiples rather than more colors.
 - Give every mark a 1px edge in `forest` (light) or `cream` (dark), because gold and sky marks are below 3:1 against a light background. Label marks directly wherever §9.5 says a label fits.
 - In map and point figures, pair each category with its own shape as well as its color.
@@ -284,7 +285,7 @@ Semantic names follow shadcn/ui so components port directly.
   --footer-bg: #001a14;
   --alert-bg: #0c3027;
   --chart-1: #67963a; --chart-1-ink: #00231b;
-  --chart-2: #b79257; --chart-2-ink: #00231b;
+  --chart-2: #d4b98a; --chart-2-ink: #00231b;
   --chart-3: #4fa8c4; --chart-3-ink: #00231b;
   --chart-4: #fcfbfa; --chart-4-ink: #00231b;
   --chart-edge: #fcfbfa;

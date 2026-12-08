@@ -31,7 +31,7 @@
 					<Checkbox checked={!group.hidden} onCheckedChange={() => onToggle(group.key)} />
 					<span class="min-w-0 flex-1 {group.hidden ? 'text-muted-foreground' : ''}">{group.label}</span>
 					<span class="tabular-nums text-muted-foreground">
-						{group.count}<span class="sr-only"> boundary set{group.count === 1 ? '' : 's'}</span>
+						{group.count}<span class="sr-only">{' '}boundary set{group.count === 1 ? '' : 's'}</span>
 					</span>
 				</label>
 			</li>

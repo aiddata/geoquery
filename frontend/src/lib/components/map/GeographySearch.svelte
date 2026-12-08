@@ -191,6 +191,85 @@
 		inputEl?.focus();
 	}
 
+
+	// The search box is a combobox (WAI-ARIA 1.2) over a listbox of the presets
+	// and boundary sets it found: arrow keys move through them while the cursor
+	// stays in the box, Enter adds the highlighted one, Escape closes the list
+	// (or, closed, clears the box). The count is announced as results arrive.
+	const uid = $props.id();
+	const listboxId = `${uid}-results`;
+	type Option = { key: string; disabled: boolean; choose: () => void };
+	const options = $derived<Option[]>([
+		...presetMatches.map(({ preset, members }) => ({
+			key: 'preset-' + preset.name,
+			disabled: members.every((m) => selectedBoundaries.some((b) => b.id === m.id)),
+			choose: () => addPreset(members)
+		})),
+		...(isLoading
+			? []
+			: autocompleteResults.map((b) => ({
+					key: 'set-' + b.id,
+					disabled: selectedBoundaries.some((s) => s.id === b.id),
+					choose: () => addBoundary(b)
+				})))
+	]);
+	/** Escape closed the list; typing opens it again */
+	let dismissed = $state(false);
+	let active = $state(-1);
+	const open = $derived(!dismissed && !!searchText.trim() && (autocompleteResults.length > 0 || presetMatches.length > 0));
+	const optionId = (i: number) => `${listboxId}-${i}`;
+
+	// A new search, or new results, start from no highlight
+	$effect(() => {
+		searchText;
+		options.length;
+		active = -1;
+	});
+	$effect(() => {
+		searchText;
+		dismissed = false;
+	});
+	// Keep the highlighted option in view as the arrows move past the edge
+	$effect(() => {
+		if (active >= 0) document.getElementById(optionId(active))?.scrollIntoView({ block: 'nearest' });
+	});
+
+	function onSearchKeydown(e: KeyboardEvent) {
+		const n = options.length;
+		if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+			if (!searchText.trim() || n === 0) return;
+			e.preventDefault();
+			dismissed = false;
+			const step = e.key === 'ArrowDown' ? 1 : -1;
+			active = active < 0 ? (step === 1 ? 0 : n - 1) : (active + step + n) % n;
+		} else if ((e.key === 'Home' || e.key === 'End') && open && active >= 0) {
+			e.preventDefault();
+			active = e.key === 'Home' ? 0 : n - 1;
+		} else if (e.key === 'Enter' && open && active >= 0) {
+			e.preventDefault();
+			const option = options[active];
+			if (option && !option.disabled) option.choose();
+		} else if (e.key === 'Escape') {
+			if (open) {
+				e.preventDefault();
+				dismissed = true;
+				active = -1;
+			} else if (searchText) {
+				e.preventDefault();
+				searchText = '';
+			}
+		}
+	}
+
+	/** What the status line says, for screen readers */
+	const resultsMessage = $derived.by(() => {
+		if (!searchText.trim()) return '';
+		if (isLoading) return 'Searching…';
+		const count = presetMatches.length + autocompleteResults.length;
+		if (count === 0) return `No boundaries matching "${searchText.trim()}"`;
+		return `${count} result${count === 1 ? '' : 's'}. Use the up and down arrows to choose one.`;
+	});
+
 	function removeBoundary(id: number) {
 		const newSelection = selectedBoundaries.filter((b) => b.id !== id);
 		if (externalSelection === undefined) {
@@ -231,10 +310,18 @@
 			bind:value={searchText}
 			placeholder="Search boundaries..."
 			aria-label="Search boundaries"
+			role="combobox"
+			aria-autocomplete="list"
+			aria-expanded={open}
+			aria-controls={listboxId}
+			aria-activedescendant={open && active >= 0 ? optionId(active) : undefined}
+			autocomplete="off"
 			class="pl-10 pr-8"
+			onkeydown={onSearchKeydown}
 			onfocus={() => (searchFocused = true)}
 			onblur={() => (searchFocused = false)}
 		/>
+		<p class="sr-only" role="status" aria-live="polite">{resultsMessage}</p>
 		<ClearSearchButton
 			value={searchText}
 			onClear={() => {
@@ -244,46 +331,63 @@
 		/>
 
 		<!-- Autocomplete dropdown -->
-		{#if searchText.trim() && (autocompleteResults.length > 0 || presetMatches.length > 0)}
-			<!-- svelte-ignore a11y_no_static_element_interactions -->
+		{#if open}
+			<!-- Options take no focus: the cursor stays in the box (aria-activedescendant).
+			     mousedown is cancelled so a click doesn't blur the box first. -->
 			<div
+				id={listboxId}
+				role="listbox"
+				aria-label="Search results"
+				tabindex="-1"
 				class="absolute z-10 mt-1 max-h-60 w-full overflow-auto rounded-md border bg-popover text-popover-foreground shadow-card"
 				onmousedown={(e) => e.preventDefault()}
 			>
 				<!-- Presets first: one click adds each of their boundary sets -->
-				{#each presetMatches as { preset, members } (preset.name)}
+				{#each presetMatches as { preset, members }, i (preset.name)}
 					{@const allIn = members.every((m) => selectedBoundaries.some((b) => b.id === m.id))}
-					<button
-						class="flex w-full items-baseline justify-between gap-2 border-b px-4 py-2 text-left text-sm hover:bg-accent disabled:opacity-50"
-						disabled={allIn}
-						onclick={() => addPreset(members)}
+					<!-- svelte-ignore a11y_click_events_have_key_events (the search box handles the keys) -->
+					<div
+						id={optionId(i)}
+						role="option"
+						tabindex="-1"
+						aria-selected={active === i}
+						aria-disabled={allIn}
+						class="flex w-full cursor-pointer items-baseline justify-between gap-2 border-b px-4 py-2 text-left text-sm hover:bg-accent aria-disabled:cursor-default aria-disabled:opacity-50 aria-selected:bg-accent"
+						onclick={() => !allIn && addPreset(members)}
 					>
 						<span class="font-bold">{preset.name}</span>
-						<span class="shrink-0 text-xs text-muted-foreground">Group · {members.length} boundary set{members.length === 1 ? '' : 's'}</span>
-					</button>
+						<span class="shrink-0 text-xs text-muted-foreground">Group · {members.length} boundary set{members.length === 1 ? '' : 's'}{allIn ? ', all selected' : ''}</span>
+					</div>
 				{/each}
 				{#if isLoading}
-					<div class="px-4 py-2 text-sm text-muted-foreground">Searching...</div>
+					<div class="px-4 py-2 text-sm text-muted-foreground" aria-hidden="true">Searching...</div>
 				{:else}
-					{#each autocompleteResults as boundary (boundary.id)}
+					{#each autocompleteResults as boundary, j (boundary.id)}
+						{@const i = presetMatches.length + j}
 						{@const note = matchNote(boundary)}
-						<button
-							class="w-full px-4 py-2 text-left text-sm hover:bg-accent disabled:opacity-50"
-							disabled={selectedBoundaries.some((b) => b.id === boundary.id)}
-							onclick={() => addBoundary(boundary)}
+						{@const chosen = selectedBoundaries.some((b) => b.id === boundary.id)}
+						<!-- svelte-ignore a11y_click_events_have_key_events (the search box handles the keys) -->
+						<div
+							id={optionId(i)}
+							role="option"
+							tabindex="-1"
+							aria-selected={active === i}
+							aria-disabled={chosen}
+							class="w-full cursor-pointer px-4 py-2 text-left text-sm hover:bg-accent aria-disabled:cursor-default aria-disabled:opacity-50 aria-selected:bg-accent"
+							onclick={() => !chosen && addBoundary(boundary)}
 						>
-							<span class="block">{boundary.title || boundary.name}</span>
+							<span class="block">{boundary.title || boundary.name}{#if chosen}<span class="sr-only">, already selected</span>{/if}</span>
 							{#if note}
 								<span class="block truncate text-xs text-muted-foreground">{note}</span>
 							{/if}
-						</button>
+						</div>
 					{/each}
 				{/if}
 			</div>
 		{/if}
 
 		{#if searchText.trim() && autocompleteResults.length === 0 && presetMatches.length === 0 && !isLoading}
-			<div class="absolute z-10 mt-1 w-full rounded-md border bg-popover p-4 text-sm text-muted-foreground shadow-card">
+			<div class="absolute z-10 mt-1 w-full rounded-md border bg-popover p-4 text-sm text-muted-foreground shadow-card" aria-hidden="true">
 				No boundaries matching "{searchText}" were found.
 			</div>
 		{/if}

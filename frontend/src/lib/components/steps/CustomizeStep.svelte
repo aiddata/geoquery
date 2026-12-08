@@ -706,8 +706,11 @@
 			</div>
 		{/if}
 
-		<!-- Center Panel: Dataset Configuration. Scrolls vertically only. -->
-		<div bind:this={optionsPane} class="min-w-0 flex-1 overflow-y-auto overflow-x-hidden bg-background">
+		<!-- Center Panel: Dataset Configuration. Scrolls vertically only. The
+		     scroll padding keeps a control scrolled to by focus clear of the
+		     "More options below" pill (MoreOptionsHint), which floats over the
+		     pane's bottom 45px (WCAG 2.4.11). -->
+		<div bind:this={optionsPane} class="min-w-0 flex-1 scroll-pb-12 overflow-y-auto overflow-x-hidden bg-background">
 			{#if !selectedDatasetDetail && !detailLoading}
 				<div class="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
 					<p class="text-muted-foreground">
@@ -850,6 +853,8 @@
 						missing={{ measure: missing.show && missing.measure, periods: missing.show && missing.periods }}
 					/>
 				{/if}
+				<!-- Room after the last options, so they can scroll clear of the pill -->
+				<div class="h-12" aria-hidden="true"></div>
 				<MoreOptionsHint scroller={optionsPane} />
 			{/if}
 		</div>

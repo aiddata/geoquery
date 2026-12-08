@@ -40,7 +40,7 @@
 				target="_blank"
 				rel="noopener noreferrer"
 				class="font-bold whitespace-nowrap text-link underline underline-offset-4 hover:text-link-hover"
-				>Partner with us<span class="sr-only"> (opens in a new tab)</span></a
+				>Partner with us<span class="sr-only">{' '}(opens in a new tab)</span></a
 			>
 			to support GeoQuery's development.
 		</p>
