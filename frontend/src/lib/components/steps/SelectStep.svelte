@@ -714,7 +714,7 @@
 
 <WelcomeModal bind:open={() => showWelcome, (open) => { if (!open) closeWelcome(); }} />
 
-<div class="flex h-[calc(100dvh-var(--header-height,8rem))]">
+<div class="flex h-[calc(100dvh-var(--header-height,8rem)-var(--banner-height,0px))]">
 	<RequestPanel active="map" fill notes={coverageShown ? { search: coverageStatus } : {}}>
 		{#snippet actions()}
 			<!-- Narrow screens: the map is a view of its own (lib/stepDetail.ts) -->

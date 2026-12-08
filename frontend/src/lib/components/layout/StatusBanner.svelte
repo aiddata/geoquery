@@ -35,12 +35,21 @@
 		error: 'bg-danger text-white',
 	};
 
+	// Published as --banner-height (0 once closed), so pages that fill the
+	// screen below the header leave room for it too
+	let bannerHeight = $state(0);
+	const shown = $derived(banner.enabled && !dismissed);
+	$effect(() => {
+		document.documentElement.style.setProperty('--banner-height', `${shown ? bannerHeight : 0}px`);
+	});
+
 	const Icon = $derived(icons[banner.type]);
 	const style = $derived(styles[banner.type]);
 </script>
 
-{#if banner.enabled && !dismissed}
+{#if shown}
 	<section
+		bind:offsetHeight={bannerHeight}
 		aria-label="Service notice"
 		class="relative z-50 flex items-center justify-center gap-2 py-2 pr-12 pl-4 text-sm {style}"
 	>

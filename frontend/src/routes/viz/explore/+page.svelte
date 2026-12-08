@@ -524,7 +524,7 @@
 
 <Seo title="Explore" noindex />
 
-<div class="viz-page flex flex-col h-[calc(100vh-5rem)]">
+<div class="viz-page flex flex-col h-[calc(100dvh-var(--header-height,5rem)-var(--banner-height,0px))]">
 	<!-- Top bar: page title + tab switcher -->
 	<div class="flex items-center justify-between border-b bg-card px-4 py-2.5 shrink-0 gap-4">
 		<div>

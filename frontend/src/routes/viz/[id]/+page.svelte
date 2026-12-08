@@ -404,7 +404,7 @@
 
 <Seo title="Visualization · {data?.request_name ?? requestId.slice(0, 8)}" noindex />
 
-<div class="viz-page flex h-[calc(100vh-5rem)]">
+<div class="viz-page flex h-[calc(100dvh-var(--header-height,5rem)-var(--banner-height,0px))]">
 	{#if loading}
 		<div class="flex w-full items-center justify-center text-sm text-muted-foreground">
 			Loading visualization…

@@ -624,7 +624,7 @@
 
 <Seo title="Customize Datasets" description="Browse GeoQuery's datasets, including population, nighttime lights, climate, land cover, conflict and health, and choose the years and statistics to extract for your boundaries." />
 
-<div class="flex h-[calc(100dvh-var(--header-height,8rem))]">
+<div class="flex h-[calc(100dvh-var(--header-height,8rem)-var(--banner-height,0px))]">
 	<RequestPanel active="search" bare>
 		{#if !resolvedIds.length && !isCustomMode}
 			<p class="px-4 py-6 text-sm text-muted-foreground">Loading available datasets…</p>

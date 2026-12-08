@@ -13,13 +13,13 @@
 </script>
 
 {#if !$features.ready}
-	<div class="flex min-h-[calc(100vh-5rem)] items-center justify-center text-sm text-muted-foreground">
+	<div class="flex min-h-[calc(100dvh-var(--header-height,5rem)-var(--banner-height,0px))] items-center justify-center text-sm text-muted-foreground">
 		Loading…
 	</div>
 {:else if $features.has('visualize')}
 	{@render children()}
 {:else}
-	<div class="flex min-h-[calc(100vh-5rem)] flex-col items-center justify-center px-4 py-16 text-center">
+	<div class="flex min-h-[calc(100dvh-var(--header-height,5rem)-var(--banner-height,0px))] flex-col items-center justify-center px-4 py-16 text-center">
 		<div class="mb-6 flex h-16 w-16 items-center justify-center rounded-full bg-muted">
 			<FlaskConical class="h-8 w-8 text-muted-foreground" />
 		</div>

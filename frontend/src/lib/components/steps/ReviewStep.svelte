@@ -398,7 +398,7 @@
 
 <Seo title={view === 'explore' ? 'Explore your data' : 'Review Request'} noindex />
 
-<div class="flex h-[calc(100dvh-var(--header-height,8rem))] flex-col">
+<div class="flex h-[calc(100dvh-var(--header-height,8rem)-var(--banner-height,0px))] flex-col">
 	<!-- The form in the panel; what's being submitted in the main area -->
 	<div class="flex min-h-0 flex-1">
 		<RequestPanel active={view}>

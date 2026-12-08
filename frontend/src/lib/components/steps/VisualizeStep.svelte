@@ -404,7 +404,7 @@
 
 <Seo title="Map & Visualize" noindex />
 
-<div class="flex h-[calc(100dvh-var(--header-height,8rem))]">
+<div class="flex h-[calc(100dvh-var(--header-height,8rem)-var(--banner-height,0px))]">
 	<RequestPanel active="visualize" fill>
 		<Button variant="ghost" size="sm" class="-ml-2 self-start text-muted-foreground" onclick={() => goToStep('explore')}>
 			<ArrowLeft />
