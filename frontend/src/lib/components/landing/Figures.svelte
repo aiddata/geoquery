@@ -30,9 +30,9 @@
 	]);
 </script>
 
-<section class="bg-band py-16" aria-labelledby="figures-heading">
+<section class="py-16" aria-labelledby="figures-heading">
 	<div class="mx-auto max-w-6xl px-6">
-		<h2 id="figures-heading" class="text-h2">10 years of GeoQuery</h2>
+		<h2 id="figures-heading" class="text-h2">A decade of GeoQuery</h2>
 		<p class="mt-4 max-w-[40rem] text-standfirst text-muted-foreground">
 			AidData is committed to keeping GeoQuery available for free.
 			<a
