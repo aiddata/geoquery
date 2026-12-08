@@ -9,10 +9,12 @@
 
 export const banner = {
 	/** Set to true to display the status banner. */
-	enabled: false,
-	/** 'info' (blue) | 'warning' (yellow) | 'error' (red) */
+	enabled: true,
+	/** 'info' (dark green) | 'warning' (gold) | 'error' (red) */
 	type: 'info' as 'info' | 'warning' | 'error',
-	message: 'GeoQuery is currently undergoing scheduled maintenance. Some features may be unavailable.',
+	message: 'GeoQuery 2.0 is in beta: things may change as we test it, and some features are still being built.',
+	/** Optional link after the message; set to null for none. */
+	link: { label: 'Send us feedback', href: 'mailto:geo@aiddata.wm.edu' } as { label: string; href: string } | null,
 };
 
 export const maintenance = {

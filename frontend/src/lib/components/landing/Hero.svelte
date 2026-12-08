@@ -33,6 +33,11 @@
 
 	<div class="mx-auto grid max-w-6xl items-center gap-12 px-6 py-16 md:py-24 lg:grid-cols-[1.1fr_1fr]">
 		<div>
+			<!-- While GeoQuery 2.0 is in beta; the site-wide banner (lib/config/status.ts) says more -->
+			<p class="mb-5 inline-flex items-center gap-2 font-ui text-xs font-bold tracking-wide text-gold uppercase">
+				<span class="rounded-full border border-gold px-2.5 py-0.5">Beta</span>
+				<span class="text-silver normal-case tracking-normal">GeoQuery 2.0 is new, and still changing</span>
+			</p>
 			<h1 class="text-[clamp(2.2rem,5vw,3.25rem)] leading-[1.08] tracking-[-0.015em]">
 				Ask questions about the world. Get answers you can trust.
 			</h1>
