@@ -41,14 +41,10 @@
     </label>
 
     <div class="gq-header__brand">
-      {#- AidData's own white-lettered logo for dark mode, as in the app -#}
-      <a class="gq-header__aiddata" href="https://www.aiddata.org/" target="_blank" rel="noopener noreferrer" aria-label="AidData (opens in a new tab)">
-        <img class="gq-header__aiddata-light" src="{{ 'assets/images/aiddata_logo.svg' | url }}" alt="">
-        <img class="gq-header__aiddata-dark" src="{{ 'assets/images/aiddata_logo_white.png' | url }}" alt="">
-      </a>
-      <span class="gq-header__divider" aria-hidden="true"></span>
+      {#- GeoQuery's logo, white-lettered in dark mode, as in the app -#}
       <a class="gq-header__home" href="{{ config.extra.app_url }}" aria-label="GeoQuery home">
-        <img class="gq-header__wordmark" src="{{ 'assets/images/geoquery_text.svg' | url }}" alt="">
+        <img class="gq-header__logo-light" src="{{ 'assets/images/geoquery_logo.svg' | url }}" alt="">
+        <img class="gq-header__logo-dark" src="{{ 'assets/images/geoquery_logo_white.svg' | url }}" alt="">
       </a>
     </div>
 

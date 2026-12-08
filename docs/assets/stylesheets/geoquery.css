@@ -33,6 +33,7 @@
   --foreground: #00231b;
   --muted-foreground: #495965;
   --eyebrow: #806536;
+  --logo-glow: drop-shadow(0 0 4px rgb(113 161 148 / .3));
   --danger-text: #b3122a;
 
   /* Lines and controls */
@@ -81,6 +82,7 @@
   --foreground: #fcfbfa;
   --muted-foreground: #d8dcdb;
   --eyebrow: #c9aa76;
+  --logo-glow: drop-shadow(0 0 10px rgb(255 255 255 / .28));
   --danger-text: #ff9aa6;
   --border: #3d5c52;
   --input: #70a095;
@@ -343,44 +345,21 @@ html {
   display: block;
   width: auto;
 }
-.gq-header__aiddata img {
-  height: calc(1.7 * var(--gq-lh));
+.gq-header__home img {
+  height: calc(2.1 * var(--gq-lh));
+  /* A soft halo to lift the logo off the header, as in the app */
+  filter: var(--logo-glow);
 }
-.gq-header__aiddata-dark,
-[data-md-color-scheme="slate"] .gq-header__aiddata-light {
+.gq-header__logo-dark,
+[data-md-color-scheme="slate"] .gq-header__logo-light {
   display: none !important;
 }
-[data-md-color-scheme="slate"] .gq-header__aiddata-dark {
+[data-md-color-scheme="slate"] .gq-header__logo-dark {
   display: block !important;
 }
-.gq-header__divider {
-  width: 1px;
-  height: calc(1.5 * var(--gq-lh));
-  background: var(--border);
-}
-.gq-header__home {
-  display: flex;
-  align-items: baseline;
-  gap: .45rem;
-  color: var(--foreground);
-  text-decoration: none;
-}
-.gq-header__wordmark {
-  align-self: center;
-  height: calc(1.5 * var(--gq-lh));
-  filter: brightness(0);
-}
-[data-md-color-scheme="slate"] .gq-header__wordmark {
-  filter: brightness(0) invert(1);
-}
-/* Narrow screens: GeoQuery's mark stays, AidData's goes (as in the app) */
 @media screen and (max-width: 47.9375em) {
-  .gq-header__aiddata,
-  .gq-header__divider {
-    display: none;
-  }
-  .gq-header__wordmark {
-    height: calc(1.2 * var(--gq-lh));
+  .gq-header__home img {
+    height: calc(1.7 * var(--gq-lh));
   }
 }
 
@@ -908,12 +887,14 @@ html .md-footer-meta.md-typeset a:not(:focus, :hover),
     --muted-foreground: #2e3b44;
     --link: #00664f;
     --eyebrow: #5c4100;
+    --logo-glow: none;
     --input: #00231b;
   }
   [data-md-color-scheme="slate"] {
     --muted-foreground: #eef0ef;
     --link: #d4ecd0;
     --eyebrow: #e0cba6;
+    --logo-glow: none;
     --input: #b8ddb1;
   }
   .md-typeset a,

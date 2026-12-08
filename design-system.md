@@ -37,6 +37,16 @@ Contrast ratios are WCAG 2.x, computed from the hex values. Colorblind checks us
 | **Status** | `danger` | `#b3122a` | Errors (light); `#ff9aa6` in dark |
 | **Chart** | `chart-1`…`chart-4` | see §3 | Data visualization only |
 
+### The GeoQuery logo
+
+A three-band triangle (sage `#71a194`, dark green `#2b4740`, gold `#efb225`) beside the GeoQuery wordmark in `#333333`. The files are in `frontend/src/lib/assets/` and `docs/assets/images/`:
+
+- `geoquery_logo.svg`: for light backgrounds.
+- `geoquery_logo_white.svg`: for dark backgrounds. White lettering, and a thin light outline (`#e8f0ec`) round the triangle so the dark band doesn't vanish.
+- `favicon.svg` and `geoquery_mark_white.svg`: the triangle alone, for the favicon and narrow headers.
+
+The wordmark is outlined Nunito Sans (weight 680), standing in for the original artwork's typeface, with a hand-drawn flat-tailed Q. In the header the logo has a soft glow (`--logo-glow`; none in high contrast). The logo's gold is its own: it isn't the `gold` token.
+
 ---
 
 ## 2. Surfaces and elevation

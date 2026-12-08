@@ -4,9 +4,10 @@
 	import { page } from '$app/state';
 	import * as Sheet from '#lib/components/ui/sheet/index.js';
 	import { ChevronUp, Menu as MenuIcon } from '@lucide/svelte';
-	import aiddataLogo from '#lib/assets/aiddata_logo.svg';
-	import aiddataLogoWhite from '#lib/assets/aiddata_logo_white.png';
-	import geoqueryText from '#lib/assets/geoquery_text.svg';
+	import geoqueryLogo from '#lib/assets/geoquery_logo.svg';
+	import geoqueryLogoWhite from '#lib/assets/geoquery_logo_white.svg';
+	import geoqueryMark from '#lib/assets/favicon.svg';
+	import geoqueryMarkWhite from '#lib/assets/geoquery_mark_white.svg';
 
 	// Shown as text links on wide screens and in the menu on narrower ones.
 	// The same four links, in the same order, as the docs' header
@@ -64,26 +65,22 @@
 	<!-- A size container, so the GeoQuery wordmark can drop out only when the
 	     row itself has no room left beside the controls. -->
 	<div class="@container flex min-h-[calc(3*var(--lh))] items-center justify-between gap-3 px-4">
-		<!-- Logo: AidData's goes first on narrow screens; GeoQuery's stays. -->
-		<div class="flex shrink-0 items-center gap-3">
-			<!-- AidData's own white-lettered logo for dark mode; the triangles keep their colours. -->
-			<a
-				href="https://www.aiddata.org/"
-				target="_blank"
-				rel="noopener noreferrer"
-				aria-label="AidData (opens in a new tab)"
-				class="hidden md:block"
-			>
-				<img src={aiddataLogo} alt="" class="h-[calc(1.7*var(--lh))] w-auto dark:hidden" />
-				<img src={aiddataLogoWhite} alt="" class="hidden h-[calc(1.7*var(--lh))] w-auto dark:block" />
-			</a>
-			<span class="hidden h-[calc(1.5*var(--lh))] w-px bg-border md:block" aria-hidden="true"></span>
-			<!-- 21.25rem of content box (padding excluded): the ~200px wordmark, the row
-			     gap and the three icon-only controls (~128px). -->
-			<a href="/" class="hidden @min-[21.25rem]:block" aria-label="GeoQuery home">
-				<img src={geoqueryText} alt="" class="h-[calc(1.5*var(--lh))] w-auto brightness-0 dark:invert" />
-			</a>
-		</div>
+		<!-- GeoQuery's logo; in dark mode, white lettering and a light outline
+		     round the triangle so its dark band reads. AidData's logo is in the
+		     footer. 26.5rem of content box (padding excluded) fits the ~280px logo,
+		     the row gap and the three icon-only controls (~128px); below that only
+		     the triangle shows. A soft glow (.gq-logo-glow, layout.css) lifts it off
+		     the header. -->
+		<a href="/" class="gq-logo-glow flex shrink-0 items-center" aria-label="GeoQuery home">
+			<span class="hidden @min-[26.5rem]:contents">
+				<img src={geoqueryLogo} alt="" class="h-[calc(2.1*var(--lh))] w-auto dark:hidden" />
+				<img src={geoqueryLogoWhite} alt="" class="hidden h-[calc(2.1*var(--lh))] w-auto dark:block" />
+			</span>
+			<span class="contents @min-[26.5rem]:hidden">
+				<img src={geoqueryMark} alt="" class="h-[calc(1.7*var(--lh))] w-auto dark:hidden" />
+				<img src={geoqueryMarkWhite} alt="" class="hidden h-[calc(1.7*var(--lh))] w-auto dark:block" />
+			</span>
+		</a>
 
 		<!-- Navigation Buttons -->
 		<div class="flex items-center gap-2">
