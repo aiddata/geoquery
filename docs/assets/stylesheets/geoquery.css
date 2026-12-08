@@ -1149,11 +1149,21 @@ html .md-footer-meta.md-typeset a:not(:focus, :hover),
     font-weight: 400;
     color: var(--foreground);
   }
-  /* The repository link, last */
-  .md-nav--primary .md-nav__source {
-    margin: .4rem .6rem .8rem;
-    padding-top: .6rem;
-    border-top: 1px solid var(--border);
-    background: none;
+}
+
+/* The repository link, after the pages (overrides/partials/nav.html): last
+   in the menu panel and, on wide screens, at the bottom of the sidebar. The
+   theme hides it there because it puts the link in the header instead, but
+   our header (overrides/partials/header.html) has the app's links instead.
+   Not in the Updates sidebar, which has no pages to follow. */
+.md-nav--primary .md-nav__source {
+  margin: .4rem .6rem .8rem;
+  padding-top: .6rem;
+  border-top: 1px solid var(--border);
+  background: none;
+}
+@media screen and (min-width: 76.25em) {
+  .md-nav--primary .md-nav__source:not(.gq-source--menu-only) {
+    display: block;
   }
 }

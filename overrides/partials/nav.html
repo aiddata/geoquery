@@ -9,7 +9,8 @@
     Header.svelte): from the right, headed "Menu" with a close button, and
     the same items, Home (the app), About, Docs and Updates. The section
     you're in opens to its pages. geoquery.css, "Menu panel", styles it.
-  - The repository link is at the bottom, after the pages.
+  - The repository link is at the bottom, after the pages, in the sidebar
+    as well as the menu panel (the theme shows it only in the menu panel).
 
   Home is hidden on wide screens, where the sidebar shows only the section
   you're in. Keep the rest in step with the theme's copy when upgrading
@@ -49,7 +50,9 @@
     {% endfor %}
   </ul>
   {% if config.repo_url %}
-    <div class="md-nav__source">
+    {#- In the sidebar on wide screens too, except in Updates, where it would
+        be all there is: geoquery.css, "The repository link" -#}
+    <div class="md-nav__source{% for top in nav.items %}{% if top.active and top.title == 'Updates' %} gq-source--menu-only{% endif %}{% endfor %}">
       {% include "partials/source.html" %}
     </div>
   {% endif %}
