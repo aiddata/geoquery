@@ -108,6 +108,7 @@
     --forest: #00231b;
     --emerald: #00795e;
     --gold: #b79257; /* W&M Gold (wm.edu/brand); the logo keeps AidData's own gold */
+    --moss: #789d4a; /* W&M Moss, a secondary green (wm.edu/brand); takes forest text (5.4:1), not white (3.1) */
     --teal: #00b18f;
     --sage: #b8ddb1;
     --sky: #70cacb;
@@ -257,6 +258,7 @@
     --color-forest: var(--forest);
     --color-emerald: var(--emerald);
     --color-gold: var(--gold);
+    --color-moss: var(--moss);
     --color-teal: var(--teal);
     --color-sage: var(--sage);
     --color-sky: var(--sky);

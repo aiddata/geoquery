@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { ArrowRight } from '@lucide/svelte';
-	import CopyPromptButton from './CopyPromptButton.svelte';
 	import ArrowLink from './ArrowLink.svelte';
 	import Sources from './Sources.svelte';
 	import { GHANA_LIGHTS, signedPct } from './examples.js';
@@ -46,10 +45,13 @@
 				and country.
 			</p>
 			<div class="mt-8 flex flex-wrap items-center gap-3">
-				<Button href="/app" size="lg" class="bg-gold text-forest hover:bg-[#c9aa76]">
-					Start querying <ArrowRight aria-hidden="true" />
+				<Button
+					href="/app"
+					size="lg"
+					class="min-h-13 gap-2.5 px-8 text-lg has-[>svg]:px-8 bg-moss text-forest hover:bg-[#8cb05c]"
+				>
+					Use GeoQuery <ArrowRight class="size-5" aria-hidden="true" />
 				</Button>
-				<CopyPromptButton onDark />
 			</div>
 		</div>
 

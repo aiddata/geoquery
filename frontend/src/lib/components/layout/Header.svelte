@@ -23,7 +23,7 @@
 		{ label: 'Tool', href: '/app' },
 		// AidData's page, the data documentation, research and policies
 		{ label: 'About', href: '/about/', docs: true },
-		{ label: 'Docs', href: '/docs/', docs: true },
+		{ label: 'Documentation', href: '/docs/', docs: true },
 		// The news page: markdown posts in docs/updates/posts/, published with the docs.
 		{ label: 'Updates', href: '/updates/', docs: true }
 		// Past Requests is in the Account menu, signed in or not.

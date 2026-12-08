@@ -14,6 +14,7 @@ Contrast ratios are WCAG 2.x, computed from the hex values. Colorblind checks us
 | | `emerald` | `#00795e` | Logo teal darkened for light backgrounds; links and buttons |
 | | `gold` | `#b79257` | W&M Gold ([wm.edu/brand](https://www.wm.edu/brand/visual-brand/color-palette/)); main action on dark. Replaced Spirit Gold `#fdb714`, which W&M's guide says not to pair with it; the AidData logo keeps its own gold |
 | | `gold-light` | `#c9aa76` | Gold-family text and hover on dark (W&M Gold lightened: `gold` is 4.3 on a dark card) |
+| | `moss` | `#789d4a` | W&M Moss, a secondary green ([wm.edu/brand](https://www.wm.edu/brand/visual-brand/color-palette/)); the home page's main button. Takes `forest` text (5.4:1); white is 3.1:1 and fails |
 | **Support** | `teal` | `#00b18f` | Logo |
 | | `sage` | `#b8ddb1` | RD2 sage button; links in dark theme |
 | | `sky` | `#70cacb` | Logo |

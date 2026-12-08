@@ -54,7 +54,7 @@
       </li>
       {% for item in nav.items %}
         <li>
-          <a class="gq-header__link" href="{{ section_url(item) }}" data-pages="{{ section_pages(item) | trim }}"{% if item.title == "Docs" %} data-default{% endif %}{% if item.active %} aria-current="true"{% endif %}>{{ item.title }}</a>
+          <a class="gq-header__link" href="{{ section_url(item) }}" data-pages="{{ section_pages(item) | trim }}"{% if item.title == "Documentation" %} data-default{% endif %}{% if item.active %} aria-current="true"{% endif %}>{{ item.title }}</a>
         </li>
       {% endfor %}
     </ul>

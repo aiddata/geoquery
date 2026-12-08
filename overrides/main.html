@@ -8,14 +8,14 @@
 {% block tabs %}{% endblock %}
 
 {#- Tab titles as the app writes them (frontend/src/lib/components/layout/
-    Seo.svelte): "FAQ · GeoQuery". The home page opens the Docs section, so
-    it's "Docs · GeoQuery"; a section's "Overview" page takes the section's
+    Seo.svelte): "FAQ · GeoQuery". The home page opens the Documentation
+    section, so it's "Documentation · GeoQuery"; a section's "Overview" page takes the section's
     name ("Data · GeoQuery"). -#}
 {% block htmltitle %}
   {% if page.meta and page.meta.title %}
     {% set tab = page.meta.title %}
   {% elif page.url == "docs/" %}
-    {% set tab = "Docs" %}
+    {% set tab = "Documentation" %}
   {% elif page.title == "Overview" and page.ancestors %}
     {% set tab = (page.ancestors | first).title %}
   {% elif page.title %}
