@@ -39,7 +39,7 @@
     --secondary-foreground: #00231b;
     --accent-foreground: #00231b;
     --muted-foreground: #495965;
-    --eyebrow: #7a5600;
+    --eyebrow: #806536;
     --danger-text: #b3122a;
 
     /* Lines and controls */
@@ -62,15 +62,15 @@
 
     /* Status (§11): pill and alert fills, and the text that sits on them */
     --alert-bg: #e9f4e6;
-    --warning-bg: #fff5de;
+    --warning-bg: #f5f0e7;
     --danger-bg: #f9ecee;
     --success-text: #00664f;
-    --warning-text: #7a5600;
+    --warning-text: #806536;
 
     /* Charts */
     --chart-1: #00795e;
     --chart-1-ink: #ffffff;
-    --chart-2: #fdb714;
+    --chart-2: #b79257;
     --chart-2-ink: #00231b;
     --chart-3: #0d3e4a;
     --chart-3-ink: #ffffff;
@@ -106,7 +106,7 @@
     /* Brand constants */
     --forest: #00231b;
     --emerald: #00795e;
-    --gold: #fdb714;
+    --gold: #b79257; /* W&M Gold (wm.edu/brand); the logo keeps AidData's own gold */
     --teal: #00b18f;
     --sage: #b8ddb1;
     --sky: #70cacb;
@@ -135,18 +135,18 @@
         --secondary-foreground: #fcfbfa;
         --accent-foreground: #fcfbfa;
         --muted-foreground: #d8dcdb;
-        --eyebrow: #fdb714;
+        --eyebrow: #c9aa76;
         --danger-text: #ff9aa6;
 
         --border: #3d5c52;
         --input: #70a095;
 
-        --primary: #fdb714;
+        --primary: #b79257;
         --primary-foreground: #00231b;
-        --primary-hover: #ffc83d;
+        --primary-hover: #c9aa76;
         --destructive: #ff9aa6;
         --destructive-foreground: #00231b;
-        --ring: #fdb714;
+        --ring: #b79257;
         --link: #b8ddb1;
         --link-hover: #ffffff;
 
@@ -156,11 +156,11 @@
         --warning-bg: #0c3027;
         --danger-bg: #0c3027;
         --success-text: #b8ddb1;
-        --warning-text: #fdb714;
+        --warning-text: #c9aa76;
 
         --chart-1: #67963a;
         --chart-1-ink: #00231b;
-        --chart-2: #fdb714;
+        --chart-2: #b79257;
         --chart-2-ink: #00231b;
         --chart-3: #4fa8c4;
         --chart-3-ink: #00231b;
@@ -187,8 +187,8 @@
         @variant dark {
             --muted-foreground: #eef0ef;
             --link: #d4ecd0;
-            --eyebrow: #ffc83d;
-            --warning-text: #ffc83d;
+            --eyebrow: #e0cba6;
+            --warning-text: #e0cba6;
             --border: #70a095;
             --input: #b8ddb1;
             --chart-axis: #b8ddb1;

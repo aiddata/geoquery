@@ -46,7 +46,7 @@
 				and country.
 			</p>
 			<div class="mt-8 flex flex-wrap items-center gap-3">
-				<Button href="/app" size="lg" class="bg-gold text-forest hover:bg-[#ffc83d]">
+				<Button href="/app" size="lg" class="bg-gold text-forest hover:bg-[#c9aa76]">
 					Start querying <ArrowRight aria-hidden="true" />
 				</Button>
 				<CopyPromptButton onDark />

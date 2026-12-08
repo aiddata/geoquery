@@ -32,7 +32,7 @@
   /* Text */
   --foreground: #00231b;
   --muted-foreground: #495965;
-  --eyebrow: #7a5600;
+  --eyebrow: #806536;
   --danger-text: #b3122a;
 
   /* Lines and controls */
@@ -53,13 +53,13 @@
 
   /* Status (§7, §11) */
   --alert-bg: #e9f4e6;
-  --warning-bg: #fff5de;
+  --warning-bg: #f5f0e7;
   --danger-bg: #f9ecee;
   --status-done: #00664f;
-  --status-pending: #7a5600;
+  --status-pending: #806536;
 
   /* Brand constants */
-  --forest: #00231b; --emerald: #00795e; --gold: #fdb714;
+  --forest: #00231b; --emerald: #00795e; --gold: #b79257;
   --teal: #00b18f; --sage: #b8ddb1; --sky: #70cacb;
   --leaf: #67963a; --lemon: #d6c152; --sage-gray: #70a095;
   --cream: #fcfbfa; --silver: #d8dcdb; --pewter: #7b8985;
@@ -80,14 +80,14 @@
   --card-shadow: inset 0 1px 0 rgba(255,255,255,.05), 0 1px 2px rgba(0,0,0,.35), 0 8px 20px -10px rgba(0,0,0,.6);
   --foreground: #fcfbfa;
   --muted-foreground: #d8dcdb;
-  --eyebrow: #fdb714;
+  --eyebrow: #c9aa76;
   --danger-text: #ff9aa6;
   --border: #3d5c52;
   --input: #70a095;
-  --primary: #fdb714;
+  --primary: #b79257;
   --primary-foreground: #00231b;
-  --primary-hover: #ffc83d;
-  --ring: #fdb714;
+  --primary-hover: #c9aa76;
+  --ring: #b79257;
   --link: #b8ddb1;
   --link-hover: #ffffff;
   --footer-bg: #001a14;
@@ -95,7 +95,7 @@
   --warning-bg: #0c3027;
   --danger-bg: #0c3027;
   --status-done: #b8ddb1;
-  --status-pending: #fdb714;
+  --status-pending: #c9aa76;
 }
 
 /* ---------------------------------------------------------------------------
@@ -913,7 +913,7 @@ html .md-footer-meta.md-typeset a:not(:focus, :hover),
   [data-md-color-scheme="slate"] {
     --muted-foreground: #eef0ef;
     --link: #d4ecd0;
-    --eyebrow: #ffc83d;
+    --eyebrow: #e0cba6;
     --input: #b8ddb1;
   }
   .md-typeset a,
