@@ -83,7 +83,7 @@
 			</table>
 			<figcaption class="mt-4 space-y-1.5 rounded-md bg-band p-3 text-xs text-muted-foreground">
 				<Sources measure={GHANA_LIGHTS.measure} data={GHANA_LIGHTS.data}>
-					<ArrowLink href={GHANA_LIGHTS.href} external small>Open this map in GeoQuery</ArrowLink>
+					<ArrowLink href={GHANA_LIGHTS.href} small>Open this request</ArrowLink>
 				</Sources>
 			</figcaption>
 		</figure>

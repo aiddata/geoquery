@@ -82,7 +82,7 @@
 						<p>{PERU_POPULATION.answer}</p>
 						<div class="mt-3 space-y-1.5 border-t pt-3 text-xs text-muted-foreground">
 							<Sources data={PERU_POPULATION.data} doi={PERU_POPULATION.doi} license={PERU_POPULATION.license}>
-								<ArrowLink href={PERU_POPULATION.href} external small>Open this map in GeoQuery</ArrowLink>
+								<ArrowLink href={PERU_POPULATION.href} small>Open this request</ArrowLink>
 							</Sources>
 						</div>
 					</div>

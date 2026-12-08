@@ -24,11 +24,9 @@ export const GHANA_LIGHTS = {
 	/** Regions not listed */
 	more: 11,
 	data: 'Annual VIIRS Nighttime Lights v2.1, Earth Observation Group, Elvidge et al., CC BY 4.0',
-	href: '/viz/explore?fc=11&po=147&col=viirs_ntl_annual_v21_avg_masked_2013.mean'
+	/** The request in the app: a share link (Copy share link on the Review step) */
+	href: '/app/5fvUuY3ZXI'
 };
-
-const PERU_FORMULA =
-	'100 * ([worldpop_pop_count_1km_mosaic_2020.sum] - [worldpop_pop_count_1km_mosaic_2000.sum]) / [worldpop_pop_count_1km_mosaic_2000.sum]';
 
 /**
  * The assistant section's example: population change in Peru's 196 provinces,
@@ -54,16 +52,8 @@ export const PERU_POPULATION = {
 	data: 'WorldPop and CIESIN (2018), Global High Resolution Population Denominators Project',
 	doi: '10.5258/SOTON/WP00647',
 	license: 'CC BY 4.0',
-	href:
-		'/viz/explore?' +
-		new URLSearchParams({
-			fc: '583',
-			po: '135',
-			col: '~' + PERU_FORMULA,
-			palette: 'BrBG',
-			scheme: 'quantile',
-			formula: PERU_FORMULA
-		}).toString()
+	/** The request in the app: a share link (Copy share link on the Review step) */
+	href: '/app/Y74nSfECr2'
 };
 
 /** The boundary source both examples use */
