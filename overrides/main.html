@@ -7,6 +7,12 @@
 {% extends "base.html" %}
 {% block tabs %}{% endblock %}
 
+{#- The app's service notice (frontend/src/lib/config/status.ts), above the
+    header, written into the page by .github/scripts/status_banner.py. With
+    the notice off, or the script not run, the block is empty and the theme
+    leaves the bar out. No close button: the app has none either. -#}
+{% block announce %}{%- include "partials/status-banner.html" ignore missing -%}{% endblock %}
+
 {#- Tab titles as the app writes them (frontend/src/lib/components/layout/
     Seo.svelte): "FAQ · GeoQuery". The home page opens the Documentation
     section, so it's "Documentation · GeoQuery"; a section's "Overview" page takes the section's

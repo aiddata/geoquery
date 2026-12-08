@@ -1,7 +1,9 @@
 /**
  * Site status configuration.
  *
- * banner   — shows a slim notification bar at the top of every page.
+ * banner   — shows a slim notification bar at the top of every page, in the app
+ *            and on the docs site (.github/scripts/status_banner.py reads it from
+ *            here, so keep `banner`'s shape: plain quoted strings, link or null).
  * maintenance — redirects all routes to the /maintenance page.
  *
  * Edit this file to change messages or toggle either feature on/off.

@@ -1148,3 +1148,54 @@ html .md-footer-meta.md-typeset a:not(:focus, :hover),
     display: block;
   }
 }
+
+/* Service notice: the app's (frontend/src/lib/components/layout/
+   StatusBanner.svelte), set in frontend/src/lib/config/status.ts and written
+   into the theme's announcement bar (overrides/main.html). The theme's bar
+   is only a frame here: the notice fills the window's width, in the app's
+   colours and sizes (text-sm, px-4 py-2, a 16px icon), in px / 20. */
+.md-banner {
+  padding: 0;
+  overflow: visible;
+  color: inherit;
+  background: none;
+}
+.md-banner__inner {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  font-size: inherit;
+}
+.gq-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .4rem;
+  padding: .4rem .8rem;
+  font-family: var(--font-body, inherit);
+  font-size: .7rem;
+  line-height: 1.43;
+}
+.gq-status--info { color: var(--cream); background-color: var(--forest); }
+.gq-status--warning { color: var(--forest); background-color: var(--gold); }
+.gq-status--error { color: #fff; background-color: #b3122a; }
+.gq-status__icon {
+  flex-shrink: 0;
+  width: .8rem;
+  height: .8rem;
+}
+.md-typeset .gq-status__link,
+.md-typeset .gq-status__link:focus,
+.md-typeset .gq-status__link:hover {
+  margin-left: .2rem;
+  color: inherit;
+  font-weight: 700;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-underline-offset: .2rem;
+}
+@media (hover: hover) {
+  .md-typeset .gq-status__link:hover {
+    text-decoration: none;
+  }
+}

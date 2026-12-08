@@ -35,4 +35,6 @@ manage_secrets.sh
 /docs/data_documentation/datasets/
 /docs/data_documentation/boundaries/
 /.github/scripts/__pycache__/
+# The app's service notice, written by .github/scripts/status_banner.py
+/overrides/partials/status-banner.html
 .superpowers/

@@ -198,10 +198,9 @@ language = "en"
 # Zensical provides a number of feature toggles that change the behavior
 # of the documentation site.
 features = [
-    # Zensical includes an announcement bar. This feature allows users to
-    # dismiss it then they have read the announcement.
+    # The announcement bar holds the app's service notice (overrides/main.html),
+    # which can't be closed there or here, so "announce.dismiss" stays off.
     # https://zensical.org/docs/setup/header/#announcement-bar
-    "announce.dismiss",
 
     # If you have a repository configured and turn on this feature, Zensical
     # will generate an edit button for the page. This works for common

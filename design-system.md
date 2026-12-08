@@ -972,7 +972,7 @@ One vocabulary across request lists, account badges and anything else with state
 
 The pale fills are nearly invisible on a white card (`warning-bg` is 1.1:1), so the text and icon carry the meaning; the fill only reinforces it.
 
-**Site-wide banner** (`StatusBanner`):
+**Site-wide banner** (`StatusBanner`; the docs show the same notice, in the same colours, from `.github/scripts/status_banner.py`):
 
 | Type | Background | Text | Contrast | Today |
 |---|---|---|---|---|
