@@ -75,6 +75,11 @@ class Render(unittest.TestCase):
         self.assertIn("gq-status--warning", out)
         self.assertIn('aria-label="Service notice"', out)
 
+    def test_styled_without_the_stylesheet(self):
+        out = s.render({"type": "info", "message": "m", "link": None})
+        self.assertIn('width="16" height="16"', out)
+        self.assertIn("background-color:#00231b", out)
+
     def test_no_link(self):
         out = s.render({"type": "info", "message": "m", "link": None})
         self.assertNotIn("<a ", out)
