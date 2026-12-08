@@ -54,4 +54,29 @@
       location.replace("{{ config.site_url | trim('/') }}" + path + location.search + location.hash);
     })();
   </script>
+  {#- The service notice's look (the announce block above), here rather than
+      in geoquery.css: that stylesheet is cached for 4h, by browsers and
+      Cloudflare, so a page could arrive before the styles that go with it.
+      The app's StatusBanner.svelte, in px / 20: text-sm, px-4 py-2, a 16px
+      icon. The theme's bar is only a frame: the notice fills the width. -#}
+  <style>
+    .md-banner { padding: 0; overflow: visible; color: inherit; background: none; }
+    .md-banner__inner { max-width: none; margin: 0; padding: 0; font-size: inherit; }
+    .gq-status {
+      display: flex; align-items: center; justify-content: center; gap: .4rem;
+      padding: .4rem .8rem; font-family: var(--font-body, inherit);
+      font-size: .7rem; line-height: 1.45;
+    }
+    .gq-status--info { color: #fcfbfa; background-color: #00231b; }
+    .gq-status--warning { color: #00231b; background-color: #b79257; }
+    .gq-status--error { color: #fff; background-color: #b3122a; }
+    .gq-status__icon { flex-shrink: 0; width: .8rem; height: .8rem; }
+    .md-typeset .gq-status__link,
+    .md-typeset .gq-status__link:focus,
+    .md-typeset .gq-status__link:hover {
+      margin-left: .2rem; color: inherit; font-weight: 700; white-space: nowrap;
+      text-decoration: underline; text-underline-offset: .2rem;
+    }
+    @media (hover: hover) { .md-typeset .gq-status__link:hover { text-decoration: none; } }
+  </style>
 {% endblock %}
