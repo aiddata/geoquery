@@ -14,7 +14,7 @@ This page explains what that means for your results.
 
 GeoQuery summarizes each feature in each boundary set on its own. Your results CSV has one row per feature per set, and the `feature_collection` column says which set each row comes from.
 
-For example, Ghana ADM1 has 16 regions and Ghana ADM2 has 260 districts, so selecting both gives you 276 rows. Before you submit, the Review page shows how many rows your results will have.
+For example, Ghana ADM1 has 16 regions and Ghana ADM2 has 260 districts, so selecting both gives you 276 rows. Before you submit, Explore your data shows how many rows your results will have.
 
 ## Overlapping features are not combined
 

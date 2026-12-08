@@ -28,8 +28,8 @@
 	<ShareLink id={page.params.slug} />
 {:else if step === 'search'}
 	<CustomizeStep />
-{:else if step === 'review'}
-	<ReviewStep />
+{:else if step === 'explore' || step === 'review'}
+	<ReviewStep view={step} />
 {:else if step === 'visualize'}
 	<VisualizeStep />
 {:else}

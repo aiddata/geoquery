@@ -40,7 +40,7 @@
 	function open(result: Shared) {
 		try {
 			const next = loadSharedRecipe(result);
-			goToStep(toVisualize && next === 'review' ? 'visualize' : next, { replace: true });
+			goToStep(toVisualize && next === 'explore' ? 'visualize' : next, { replace: true });
 		} catch (e) {
 			error = e instanceof Error ? e.message : "This link can't be opened.";
 		}

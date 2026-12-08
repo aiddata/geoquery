@@ -12,6 +12,8 @@ declare global {
 			step?: import('./lib/stores/ui.js').Step;
 			/** Customize opens this dataset (Review's Edit options) */
 			dataset?: string;
+			/** Visualize opens on its charts rather than its map (Explore's Chart it) */
+			vizView?: 'map' | 'charts';
 		}
 		// interface Platform {}
 	}

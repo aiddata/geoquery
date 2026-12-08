@@ -12,7 +12,7 @@
 	import { customBoundary } from '#lib/stores/customBoundary.js';
 	import { requestSize } from '#lib/stores/requestLimit.js';
 	import RequestLimitNotice from '#lib/components/layout/RequestLimitNotice.svelte';
-	import { fetchDatasetDetail, fetchFeatureIds, submitRequest, type DatasetDetail, type SubmittedRequest, type CustomBoundaryPayload } from '#lib/api.js';
+	import { fetchDatasetDetail, fetchFeatureIds, submitRequest, type DatasetDetail, type CustomBoundaryPayload } from '#lib/api.js';
 	import { auth } from '#lib/stores/auth.js';
 	import { gtagEvent } from '#lib/analytics.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -24,13 +24,24 @@
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import RequestPanel from '#lib/components/layout/RequestPanel.svelte';
-	import { ChevronRight, ChevronDown, Pencil, Trash2, Send, CheckCircle, CircleAlert, TriangleAlert } from '@lucide/svelte';
+	import { ArrowLeft, ChartColumn, ChevronRight, ChevronDown, FileDown, Map as MapIcon, Pencil, Share2, Trash2, Send, CheckCircle, CircleAlert, TriangleAlert } from '@lucide/svelte';
 	import { cleanVersionName, entryColumns, invalidVersionNames } from '#lib/utils/outputColumns.js';
 	import DatasetEntryDetails from '#lib/components/datasets/DatasetEntryDetails.svelte';
 	import { requestDatasets } from '#lib/utils/requestDatasets.js';
+	import { submittedRequest, requestContents, sameContents } from '#lib/stores/submittedRequest.js';
+	import { canVisualize, visualizeStepOffered } from '#lib/stores/visualize.js';
+	import { Badge } from '#lib/components/ui/badge/index.js';
+	import ShareLinkButton from '#lib/components/ShareLinkButton.svelte';
+	import { currentRecipe } from '#lib/recipe.js';
+
+	// Step 3, Explore your data (GEO-205), in two of its views: explore, the
+	// hub, with what can be done with the request above an overview of it; and
+	// review, the same overview beside the form to submit it. Its third view,
+	// Map & Visualize, is VisualizeStep.
+	let { view }: { view: 'explore' | 'review' } = $props();
 
 	$effect(() => {
-		currentStep.set('review');
+		currentStep.set(view);
 	});
 
 	// Multi-boundary selections list every collection; past this many, the rest
@@ -73,7 +84,7 @@
 	// themselves, let them stay.
 	const arrivedEmpty = $cartCount === 0 || !$canCustomize;
 	$effect(() => {
-		if (arrivedEmpty && ($cartCount === 0 || !$canCustomize) && !submitted) {
+		if (arrivedEmpty && ($cartCount === 0 || !$canCustomize)) {
 			goToStep('map', { replace: true });
 		}
 	});
@@ -110,7 +121,6 @@
 
 	let submitting = $state(false);
 	let submitError = $state<string | null>(null);
-	let submitted = $state<SubmittedRequest | null>(null);
 	let boundaryConsent = $state(savedForm.boundaryConsent);
 
 	$effect(() => {
@@ -118,7 +128,6 @@
 		const consent = boundaryConsent;
 		// A signed-in user's email is their account's, not something they typed
 		const typed = isSignedIn ? undefined : email;
-		if (submitted) return;
 		requestForm.update((f) => ({
 			name,
 			email: typed ?? f.email,
@@ -162,6 +171,36 @@
 			.catch(console.error);
 	});
 	let isCustomMode = $derived($customBoundary.saved && $customBoundary.active);
+	// What's selected now, to tell whether it's the request already submitted
+	// (GEO-204). The selection stays after a submit; changing its boundaries or
+	// data makes it a new request, and Submit comes back.
+	const contents = $derived(
+		requestContents({
+			datasets: requestDatasets($cart),
+			fcIds: isCustomMode ? [] : $selectionFcIds,
+			featureIds: !isCustomMode && $selection?.mode === 'single' ? $selection.featureIds : [],
+			custom: isCustomMode
+				? {
+						features: $customBoundary.finalFeatures,
+						operations: $customBoundary.operations,
+						fileName: $customBoundary.fileName,
+						featureCount: $customBoundary.featureCount
+					}
+				: null
+		})
+	);
+	const alreadySubmitted = $derived(
+		$submittedRequest && sameContents($submittedRequest.contents, contents) ? $submittedRequest : null
+	);
+	const showVisualize = $derived($visualizeStepOffered && $canVisualize);
+
+	// Explore's Share card: the same link as the panel's Copy share link
+	const recipeKey = $derived.by(() => {
+		void $selection;
+		void $cart;
+		return JSON.stringify(currentRecipe());
+	});
+
 	// Over the request size limit (#lib/stores/requestLimit): never submitted.
 	// The server refuses it too.
 	let overLimit = $derived($requestSize.over);
@@ -173,8 +212,19 @@
 		(resolvedFeatureIds.length > 0 || isCustomMode) &&
 		(!isCustomMode || boundaryConsent) &&
 		!overLimit &&
-		!submitting
+		!submitting &&
+		!alreadySubmitted
 	);
+
+	/** Clear the selection and the form, and start over on the map. */
+	function startNewRequest() {
+		cart.clear();
+		selection.clear();
+		customBoundary.reset();
+		requestForm.resetAfterSubmit();
+		submittedRequest.set(null);
+		goToStep('map');
+	}
 
 	function formatOperation(op: { type: string; params: Record<string, unknown> }): string {
 		if (op.type === 'buffer') {
@@ -225,6 +275,7 @@
 		if (!canSubmit) return;
 		submitting = true;
 		submitError = null;
+		const submittedContents = contents;
 
 		try {
 			const customBoundaryPayload: CustomBoundaryPayload | undefined = isCustomMode && $customBoundary.finalFeatures
@@ -248,16 +299,18 @@
 				customBoundary: customBoundaryPayload,
 				datasets: requestDatasets($cart)
 			});
-			submitted = result;
+			// Contents as submitted: what's selected may change while the request is in flight
+			submittedRequest.set({
+				id: result.id,
+				email,
+				warnings: result.warnings ?? [],
+				contents: submittedContents
+			});
 			gtagEvent('request_submitted', {
 				boundary_type: isCustomMode ? 'custom' : 'standard',
 				dataset_count: $cart.length,
 				feature_count: isCustomMode ? $customBoundary.featureCount : resolvedFeatureIds.length,
 			});
-			cart.clear();
-			selection.clear();
-			customBoundary.reset();
-			requestForm.resetAfterSubmit();
 			recipeNotice.set(null);
 		} catch (err) {
 			submitError = err instanceof Error ? err.message : 'Submission failed. Please try again.';
@@ -267,44 +320,88 @@
 	}
 </script>
 
-<Seo title="Review Request" noindex />
+<!-- Explore's options (GEO-205): what can be done with the request. In the
+     main area above the overview, or in the panel on narrow screens. -->
+{#snippet options()}
+	{@const cardClass = 'flex w-full flex-col items-start gap-1.5 rounded-lg border bg-card p-4 text-left shadow-card transition-colors'}
+	{@const action = 'hover:border-primary hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'}
+	<div class="grid gap-3 sm:grid-cols-2">
+		<button type="button" class="{cardClass} {action}" onclick={() => goToStep('review')}>
+			<span class="flex items-center gap-2 font-heading text-base font-semibold">
+				<FileDown class="size-4 text-primary" aria-hidden="true" />
+				Get the data
+			</span>
+			{#if alreadySubmitted}
+				<span class="flex items-center gap-1.5 text-sm text-success-text">
+					<CheckCircle class="size-4" aria-hidden="true" />
+					Submitted. We'll email {alreadySubmitted.email} when it's ready.
+				</span>
+			{:else}
+				<span class="text-sm text-muted-foreground">
+					Review and submit a request. We'll email you a link to download the results.
+				</span>
+			{/if}
+		</button>
+
+		{#if $visualizeStepOffered}
+			{@const mapBlocked = $canVisualize ? null : "A custom upload can't be mapped until it's submitted."}
+			<button
+				type="button"
+				class="{cardClass} {mapBlocked ? 'cursor-not-allowed opacity-60' : action}"
+				disabled={!!mapBlocked}
+				title={mapBlocked}
+				onclick={() => goToStep('visualize')}
+			>
+				<span class="flex items-center gap-2 font-heading text-base font-semibold">
+					<MapIcon class="size-4 text-primary" aria-hidden="true" />
+					Map it
+					<Badge variant="secondary">Beta</Badge>
+				</span>
+				<span class="text-sm text-muted-foreground">
+					See your data on a map now, no request needed. Areas still being computed fill in as they're ready.
+				</span>
+			</button>
+			<button
+				type="button"
+				class="{cardClass} {mapBlocked ? 'cursor-not-allowed opacity-60' : action}"
+				disabled={!!mapBlocked}
+				title={mapBlocked}
+				onclick={() => goToStep('visualize', { vizView: 'charts' })}
+			>
+				<span class="flex items-center gap-2 font-heading text-base font-semibold">
+					<ChartColumn class="size-4 text-primary" aria-hidden="true" />
+					Chart it
+					<Badge variant="secondary">Beta</Badge>
+				</span>
+				<span class="text-sm text-muted-foreground">
+					Compare areas and datasets in charts, from the same data as the map.
+				</span>
+			</button>
+		{/if}
+
+		<div class={cardClass}>
+			<span class="flex items-center gap-2 font-heading text-base font-semibold">
+				<Share2 class="size-4 text-primary" aria-hidden="true" />
+				Share
+			</span>
+			<span class="text-sm text-muted-foreground">
+				Copy a link to this selection. Anyone who opens it gets their own copy to change.
+			</span>
+			<ShareLinkButton
+				getRecipe={currentRecipe}
+				current={recipeKey}
+				unavailable={isCustomMode ? "Requests with a custom upload can't be shared." : null}
+			/>
+		</div>
+	</div>
+{/snippet}
+
+<Seo title={view === 'explore' ? 'Explore your data' : 'Review Request'} noindex />
 
 <div class="flex h-[calc(100dvh-var(--header-height,8rem))] flex-col">
-	<!-- Success state -->
-	{#if submitted}
-		<div class="flex flex-1 items-center justify-center p-8">
-			<div class="max-w-md space-y-4 text-center">
-				<CheckCircle class="mx-auto size-12 text-success-text" aria-hidden="true" />
-				<h2 class="text-h3">Request Submitted!</h2>
-				<p class="text-muted-foreground">
-					Your request has been queued. We'll send a download link to
-					<strong>{email}</strong> when your data is ready.
-				</p>
-				{#if submitted.warnings && submitted.warnings.length > 0}
-					<Alert.Root variant="warning" class="text-left">
-						<TriangleAlert />
-						<Alert.Title>Some items could not be added:</Alert.Title>
-						<Alert.Description>
-							<ul class="mt-1 list-inside list-disc space-y-0.5">
-								{#each submitted.warnings as w}
-									<li>{w}</li>
-								{/each}
-							</ul>
-						</Alert.Description>
-					</Alert.Root>
-				{/if}
-				<p class="text-xs text-muted-foreground">Request ID: <span class="font-ui font-bold">{submitted.id}</span></p>
-				<div class="flex flex-col gap-2 sm:flex-row sm:justify-center">
-					<Button href="/requests/{submitted.id}">View Request</Button>
-					<Button variant="outline" onclick={() => goToStep('map')}>Start a New Request</Button>
-				</div>
-			</div>
-		</div>
-	{:else}
-
 	<!-- The form in the panel; what's being submitted in the main area -->
 	<div class="flex min-h-0 flex-1">
-		<RequestPanel active="review">
+		<RequestPanel active={view}>
 						<div class="space-y-4">
 							<!-- Narrow screens: the review is optional, a view of its own (lib/stepDetail.ts) -->
 							<button
@@ -322,6 +419,19 @@
 								</span>
 								<ChevronRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
 							</button>
+
+							{#if view === 'explore'}
+								<p class="text-sm text-muted-foreground">
+									Choose what to do with your selection. Nothing is submitted until you review and
+									submit a request; you can map it or share it without one.
+								</p>
+								<!-- Narrow screens show the panel first: the options are here too -->
+								<div class="md:hidden">{@render options()}</div>
+							{:else}
+							<Button variant="ghost" size="sm" class="-ml-2 self-start text-muted-foreground" onclick={() => goToStep('explore')}>
+								<ArrowLeft />
+								Other options
+							</Button>
 
 							<div class="space-y-2">
 								<Label for="request-name">Request Name</Label>
@@ -397,16 +507,66 @@
 							{/if}
 
 							<Button class="w-full" size="lg" disabled={!canSubmit} onclick={handleSubmit}>
-								<Send />
-								{submitting ? 'Submitting…' : 'Submit Request'}
+								{#if alreadySubmitted}
+									<CheckCircle />
+									Submitted
+								{:else}
+									<Send />
+									{submitting ? 'Submitting…' : 'Submit Request'}
+								{/if}
 							</Button>
+							{#if alreadySubmitted}
+								<p class="text-xs text-muted-foreground" role="status">
+									This request was submitted
+									(<a href="/requests/{alreadySubmitted.id}" class="underline">view it</a>).
+									Change its boundaries or data to submit another.
+								</p>
+							{/if}
+							{/if}
 
 						</div>
 		</RequestPanel>
 
 		<div class="step-main relative min-w-0 flex-1 overflow-auto p-4 md:p-6">
-			<DetailBack label="Submit" class="mb-4" />
+			<DetailBack label={view === 'explore' ? 'Options' : 'Submit'} class="mb-4" />
 			<div class="mx-auto max-w-3xl">
+			{#if view === 'explore'}
+				<section aria-labelledby="explore-heading" class="mb-8 hidden md:block">
+					<h2 id="explore-heading" class="mb-3 text-h4">What would you like to do?</h2>
+					{@render options()}
+				</section>
+			{/if}
+			{#if view === 'review' && alreadySubmitted}
+				<Alert.Root variant="success" class="mb-6" role="status">
+					<CheckCircle />
+					<Alert.Title>Request submitted</Alert.Title>
+					<Alert.Description class="space-y-3">
+						<p>
+							It's in the queue. We'll send a download link to
+							<strong>{alreadySubmitted.email}</strong> when your data is ready.
+							Request ID: <span class="font-ui font-bold">{alreadySubmitted.id}</span>
+						</p>
+						{#if alreadySubmitted.warnings.length > 0}
+							<div>
+								<p class="font-bold">Some items could not be added:</p>
+								<ul class="mt-1 list-inside list-disc space-y-0.5">
+									{#each alreadySubmitted.warnings as w}
+										<li>{w}</li>
+									{/each}
+								</ul>
+							</div>
+						{/if}
+						<p>Your selections are still here: visualize them, or change them to submit another request.</p>
+						<div class="flex flex-wrap gap-2">
+							<Button size="sm" href="/requests/{alreadySubmitted.id}">View request</Button>
+							{#if showVisualize}
+								<Button size="sm" variant="outline" onclick={() => goToStep('visualize')}>Visualize data</Button>
+							{/if}
+							<Button size="sm" variant="outline" onclick={startNewRequest}>Start a new request</Button>
+						</div>
+					</Alert.Description>
+				</Alert.Root>
+			{/if}
 			<section aria-labelledby="review-heading" class="space-y-4">
 				<h2 id="review-heading" class="text-h4">Review your Selections</h2>
 
@@ -596,5 +756,4 @@
 			</div>
 		</div>
 	</div>
-	{/if}
 </div>

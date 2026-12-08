@@ -4,6 +4,7 @@ import { cart } from './cart.js';
 import { datasetChoices, type DatasetChoices } from './datasetChoices.js';
 import { requestForm } from './requestForm.js';
 import { customBoundary } from './customBoundary.js';
+import { submittedRequest } from './submittedRequest.js';
 import { applyRecipe, currentRecipe, parseRecipe, type RequestRecipe } from '../recipe.js';
 
 /**
@@ -25,6 +26,8 @@ interface TabState {
 	/** Customize options not yet in the cart, and feature datasets' filters. */
 	choices: Record<string, DatasetChoices>;
 	form: { name: string | null; email: string };
+	/** The request last submitted, while the selection still matches it (GEO-204). */
+	submitted?: { id: string; email: string; warnings: string[]; key: string };
 }
 
 function storage(): Storage | null {
@@ -57,6 +60,16 @@ export function restoreTabState() {
 				email: typeof form.email === 'string' ? form.email : ''
 			}));
 		}
+		const sub = state.submitted;
+		if (sub && typeof sub.id === 'string' && typeof sub.key === 'string') {
+			submittedRequest.set({
+				id: sub.id,
+				email: typeof sub.email === 'string' ? sub.email : '',
+				warnings: Array.isArray(sub.warnings) ? sub.warnings.filter((w) => typeof w === 'string') : [],
+				// Custom uploads aren't kept, so a kept request never had one
+				contents: { key: sub.key, customFeatures: null }
+			});
+		}
 	} catch {
 		store?.removeItem(STORAGE_KEY);
 	}
@@ -70,12 +83,14 @@ function snapshot(): TabState | null {
 	if (!recipe && Object.keys(choices).length === 0) return null;
 	const sel = get(selection);
 	const fcs = !sel ? [] : sel.mode === 'single' ? [sel.fc] : sel.fcs;
+	const sub = get(submittedRequest);
 	return {
 		v: 1,
 		recipe: recipe ?? { v: 1, boundaries: { fcIds: [], featureIds: [] }, datasets: [] },
 		fcs,
 		choices,
-		form: { name, email }
+		form: { name, email },
+		...(sub && { submitted: { id: sub.id, email: sub.email, warnings: sub.warnings, key: sub.contents.key } })
 	};
 }
 
@@ -107,7 +122,7 @@ export function persistTabState(): () => void {
 		if (timer !== undefined) write();
 	};
 
-	const stops = [selection, cart, datasetChoices, requestForm, customBoundary].map((s) => s.subscribe(schedule));
+	const stops = [selection, cart, datasetChoices, requestForm, customBoundary, submittedRequest].map((s) => s.subscribe(schedule));
 	window.addEventListener('pagehide', flush);
 	return () => {
 		flush();

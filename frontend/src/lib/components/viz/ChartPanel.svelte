@@ -21,10 +21,28 @@
 
 	interface Props {
 		data: VizPayload;
+		/**
+		 * Export All in the charts' own toolbar (the /viz pages). The request
+		 * step's Map & Visualize puts it in its side panel instead, calling
+		 * exportAll() and reading chartCount and exporting.
+		 */
+		inlineExport?: boolean;
+		/** How many charts there are (read-only) */
+		chartCount?: number;
+		/** An export is in progress (read-only) */
+		exporting?: boolean;
 	}
-	let { data }: Props = $props();
+	let {
+		data,
+		inlineExport = true,
+		chartCount = $bindable(0),
+		exporting = $bindable(false)
+	}: Props = $props();
 
 	let chartCards = $state<ChartCard[]>([]);
+	$effect(() => {
+		chartCount = chartCards.length;
+	});
 	let showAddPicker = $state(false);
 	let newCardCol = $state('');
 	let newCardDatasetKey = $state('');
@@ -34,7 +52,6 @@
 	let newCardFieldTracks = $derived(getDatasetFieldTracks(data, newCardDatasetKey));
 	// Feature id highlighted across the scatter and time-series charts
 	let highlightedFeature = $state<string | null>(null);
-	let exporting = $state(false);
 	let activeFcs = $state(new Set<string>());
 
 	let filteredData = $derived(
@@ -165,7 +182,7 @@
 		if (png) download(png, cardFilename(card));
 	}
 
-	async function exportAll() {
+	export async function exportAll() {
 		if (exporting) return;
 		exporting = true;
 		try {
@@ -305,7 +322,7 @@
 								</DropdownMenu.Content>
 							</DropdownMenu.Root>
 						{/if}
-						{#if chartCards.length > 0}
+						{#if inlineExport && chartCards.length > 0}
 							<Button variant="ghost" size="sm" class="text-muted-foreground" onclick={exportAll} disabled={exporting}>
 								<Download />
 								{exporting ? 'Exporting…' : 'Export All'}

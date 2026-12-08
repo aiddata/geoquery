@@ -19,7 +19,7 @@ description: "How GeoQuery's SvelteKit frontend is organised: routes, the stores
 | Route | Page |
 |---|---|
 | `/` | The home page (a placeholder for now), linking to the app |
-| `/app` | The request steps, one page ([The request steps](#the-request-steps)): Select Boundaries, Customize Datasets, Review & Submit, and Map & Visualize (beta) |
+| `/app` | The request steps, one page ([The request steps](#the-request-steps)): Select Boundaries, Customize Datasets and Explore your data, whose views are the explore hub, Review & Submit, and Map & Visualize (beta) |
 | `/app/[slug]` | Opens a share link, after a confirmation if a request is in progress, then goes on to its step on `/app` |
 | `/requests/[id]` | One request: status, contents, download, **Copy results link** (the page's own address), and **Duplicate request**, which opens the request's share link in a new tab or copies it |
 | `/requests/[[token]]` | Past Requests (signed out, with an emailed token) or My Requests (signed in) |
@@ -33,7 +33,7 @@ Keep new routes off `/requests/<id>/…`: the production proxy sends every path 
 
 Account, Past Requests, a request, a legacy request and Usage and Status have a **Back** button (`BackButton`), which returns to the page they were opened from, or to a fallback (the map, or Past Requests for one request) when they were opened directly. `lib/backNav.ts` records where from in the root layout's `afterNavigate`; arriving through a Back button records nothing, so a chain of these pages unwinds in order.
 
-`RequestPanel` (`lib/components/layout/`) is the left-hand panel shared by the three steps, with the step headings, the request summary and a footer with **Copy share link** and, after a request is loaded from a link or template, the notice saying so. On the first two steps the summary (features and boundary sets, columns and dataset selections) sits under **Review & Submit**; on Review it's under each step's own header. The open step is raised on the card colour and the others sit on `--band` with smaller headings; each step's badge shows its state: open, done (it has boundaries, or a dataset in the request), reachable, or not yet reachable.
+`RequestPanel` (`lib/components/layout/`) is the left-hand panel shared by the three steps, with the step headings, the request summary and a footer with **Copy share link** and, after a request is loaded from a link or template, the notice saying so. On the first two steps the summary (features and boundary sets, columns and dataset selections) sits under **Explore your data**; on step 3 it's under each step's own header. The open step is raised on the card colour and the others sit on `--band` with smaller headings; each step's badge shows its state: open, done (it has boundaries, or a dataset in the request), reachable, or not yet reachable.
 
 ### Narrow screens
 
@@ -45,17 +45,18 @@ A request lives in Svelte stores in `src/lib/stores/` until it's submitted:
 
 | Store | Holds |
 |---|---|
-| `selection` | The boundary selection: one set with optional feature ids, or several whole sets. `customizeHref` derives where step 2 is |
+| `selection` | The boundary selection: one set with optional feature ids, or several whole sets. `canCustomize` says whether step 2 can open |
 | `customBoundary` | An uploaded boundary file (beta) |
 | `cart` | The datasets in the request and their options |
 | `datasetChoices` | Per dataset: a raster's options while they're incomplete, or the feature selection being edited ([Saving dataset options](#saving-dataset-options)) |
 | `requestForm` | The request's name and email |
+| `submittedRequest` | The request last submitted and what it contained, so Review shows it as submitted, with Submit disabled, until the boundaries or data change (GEO-204). Submitting keeps the other stores as they are |
 | `features` | The caller's beta features, from `/api/config/` |
 | `ui` | The current step and panel state |
 
 ### The request steps
 
-The four steps are components in `lib/components/steps/` (`SelectStep`, `CustomizeStep`, `ReviewStep`, `VisualizeStep`), shown one at a time by `routes/app/[[slug]]/+page.svelte`. A step has no URL of its own. `lib/steps.ts` keeps the open step in shallow history state (`page.state.step`), so Back and Forward move between steps, and in `sessionStorage`, so a refresh, or a return from Account or a request, reopens the step the tab was on. Move between steps only with `goToStep()`, which also runs the step transition; `goToStep('search', { dataset })` opens Customize on one dataset (Review's **Edit options**). A narrow screen's detail view (`lib/stepDetail.ts`) is a shallow entry too, and keeps the step's state.
+The steps are components in `lib/components/steps/` (`SelectStep`, `CustomizeStep`, `ReviewStep`, `VisualizeStep`), shown one at a time by `routes/app/[[slug]]/+page.svelte`. Step 3, **Explore your data** (GEO-205), has three views, each a `Step` of its own: `explore`, the hub, with option cards (Get the data, Map it, Chart it, Share) above the overview of the request; `review`, the same overview beside the form to submit it; and `visualize`. `ReviewStep` is the first two (its `view` prop), `VisualizeStep` the third; `RequestPanel` opens its step 3 section for all three (`isExploreView` in `stores/ui.ts`), and each view has **Other options** back to the hub. `goToStep('visualize', { vizView: 'charts' })` opens Visualize on its charts. A step has no URL of its own. `lib/steps.ts` keeps the open step in shallow history state (`page.state.step`), so Back and Forward move between steps, and in `sessionStorage`, so a refresh, or a return from Account or a request, reopens the step the tab was on. Move between steps only with `goToStep()`, which also runs the step transition; `goToStep('search', { dataset })` opens Customize on one dataset (Review's **Edit options**). A narrow screen's detail view (`lib/stepDetail.ts`) is a shallow entry too, and keeps the step's state.
 
 ### Saving dataset options
 
@@ -72,7 +73,7 @@ Review's **Edit options** saves a feature entry to `datasetChoices` with its `ed
 
 ### Tab state
 
-`stores/tabState.ts` saves the selection, cart, choices and form to `sessionStorage` under `geoquery-working-request`, debounced and flushed on `pagehide`, and `+layout.svelte` restores it before any page reads the stores. So a refresh keeps the request, two tabs don't overwrite each other, and closing the tab discards it. Nothing is saved while a custom upload is in use.
+`stores/tabState.ts` saves the selection, cart, choices, form and last submitted request to `sessionStorage` under `geoquery-working-request`, debounced and flushed on `pagehide`, and `+layout.svelte` restores it before any page reads the stores. So a refresh keeps the request, two tabs don't overwrite each other, and closing the tab discards it. Nothing is saved while a custom upload is in use.
 
 `sessionStorage` is copied into a tab opened from another, so a link opened in a new tab starts with the opener's request.
 

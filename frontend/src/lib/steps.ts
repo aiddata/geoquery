@@ -1,6 +1,7 @@
 /**
- * The request steps (Select Boundaries, Customize Datasets, Review & Submit,
- * Map & Visualize) are one page, /app, not a URL each. The open step lives in
+ * The request steps (Select Boundaries, Customize Datasets, Explore your data,
+ * whose views are the explore hub, Review & Submit and Map & Visualize) are
+ * one page, /app, not a URL each. The open step lives in
  * shallow history state (page.state.step), so Back and Forward move between
  * steps without leaving the app, and in sessionStorage, so a refresh or a
  * return from another page (Account, a request) reopens the step you were on.
@@ -16,7 +17,7 @@ import { page } from '$app/state';
 import type { Step } from './stores/ui.js';
 
 export const APP_PATH = '/app';
-export const STEPS: readonly Step[] = ['map', 'search', 'review', 'visualize'];
+export const STEPS: readonly Step[] = ['map', 'search', 'explore', 'review', 'visualize'];
 const STORAGE_KEY = 'geoquery-step';
 
 const isStep = (v: unknown): v is Step => STEPS.includes(v as Step);
@@ -49,11 +50,13 @@ interface StepOptions {
 	dataset?: string;
 	/** Replace this history entry rather than adding one, as a redirect does. */
 	replace?: boolean;
+	/** Visualize opens on its charts (Explore's Chart it). */
+	vizView?: 'map' | 'charts';
 }
 
 /** Open a request step, from anywhere in the site. */
-export async function goToStep(step: Step, { dataset, replace = false }: StepOptions = {}): Promise<void> {
-	const state: App.PageState = dataset ? { step, dataset } : { step };
+export async function goToStep(step: Step, { dataset, replace = false, vizView }: StepOptions = {}): Promise<void> {
+	const state: App.PageState = { step, ...(dataset && { dataset }), ...(vizView && { vizView }) };
 	rememberStep(step);
 
 	// From another page (or a share link's /app/<id>), a real navigation

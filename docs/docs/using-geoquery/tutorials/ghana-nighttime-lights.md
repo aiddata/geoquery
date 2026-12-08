@@ -24,9 +24,9 @@ The dataset is added to your request as soon as you've chosen: the line under **
 
 ## 3. Review and submit
 
-1. Click **Continue to Review**. The Review page shows the 260 districts and the dataset, with 2 columns for each district.
-2. In the panel, give your request a name, such as `Ghana district lights 2022-2023`, and enter your email address (or sign in).
-3. Click **Submit Request**. Your request's page shows its progress, and we'll email you when it's ready.
+1. Click **Continue**. Explore your data shows the 260 districts and the dataset, with 2 columns for each district.
+2. Click **Get the data**. In the panel, give your request a name, such as `Ghana district lights 2022-2023`, and enter your email address (or sign in).
+3. Click **Submit Request**. **View request** opens its page, which shows its progress, and we'll email you when it's ready.
 
 ## 4. Read the results
 

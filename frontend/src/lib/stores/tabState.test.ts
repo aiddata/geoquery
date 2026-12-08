@@ -6,6 +6,7 @@ import { cart, type CartItem } from './cart';
 import { datasetChoices } from './datasetChoices';
 import { requestForm } from './requestForm';
 import { customBoundary } from './customBoundary';
+import { submittedRequest, requestContents } from './submittedRequest';
 
 const KEY = 'geoquery-working-request';
 
@@ -44,6 +45,7 @@ function resetStores() {
 	datasetChoices.clearAll();
 	requestForm.set({ name: null, email: '', boundaryConsent: false });
 	customBoundary.reset();
+	submittedRequest.set(null);
 }
 
 let stop: () => void;
@@ -58,6 +60,25 @@ afterEach(() => stop());
 const flush = () => listeners.get('pagehide')?.();
 
 describe('tab state', () => {
+	test('a refresh after submitting still knows the request was submitted', () => {
+		selection.replace([ghana2], [5, 7]);
+		cart.setItems([ntl]);
+		const contents = requestContents({ datasets: [ntl], fcIds: [12], featureIds: [5, 7] });
+		submittedRequest.set({ id: 'abc', email: 'a@example.org', warnings: ['x'], contents });
+		flush();
+
+		stop();
+		resetStores();
+		restoreTabState();
+
+		expect(get(submittedRequest)).toEqual({
+			id: 'abc',
+			email: 'a@example.org',
+			warnings: ['x'],
+			contents: { key: contents.key, customFeatures: null }
+		});
+	});
+
 	test('survives a refresh: selection, cart, choices and form', () => {
 		selection.replace([ghana2], [5, 7]);
 		cart.setItems([ntl]);

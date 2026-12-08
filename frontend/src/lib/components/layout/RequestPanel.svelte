@@ -9,12 +9,11 @@
 	import { customBoundary } from '#lib/stores/customBoundary.js';
 	import { cart, cartCount } from '#lib/stores/cart.js';
 	import { entryColumns } from '#lib/utils/outputColumns.js';
-	import type { Step } from '#lib/stores/ui.js';
+	import { isExploreView, type Step } from '#lib/stores/ui.js';
 	import ShareLinkButton from '#lib/components/ShareLinkButton.svelte';
 	import RecipeNotice from '#lib/components/layout/RecipeNotice.svelte';
 	import { recipeNotice } from '#lib/loadRecipe.js';
 	import { currentRecipe } from '#lib/recipe.js';
-	import { canVisualize, visualizeStepOffered } from '#lib/stores/visualize.js';
 
 	// The request's steps as one docked column, the same on every step
 	// page: the current step's section is expanded (its page passes the body),
@@ -140,7 +139,7 @@
 		reachable: boolean;
 		/** Second line of the collapsed header */
 		summary: Part[];
-		/** Lines under the header instead, one each: Review & Submit's request summary */
+		/** Lines under the header instead, one each: Explore's request summary */
 		lines?: Part[][];
 		/** Why a collapsed header can't be clicked yet */
 		blocked: string;
@@ -153,10 +152,14 @@
 			? [...plural(totalColumns, 'column'), ' across ', ...plural($cart.length, 'dataset selection')]
 			: ['No datasets added yet']
 	);
+	// The panel's open section: step 3, Explore your data, is open for each of
+	// its views (the hub, Review & Submit, Map & Visualize).
+	const panelStep = $derived<Step>(isExploreView(active) ? 'explore' : active);
+
 	// Where the request summary goes (GEO-151): on the boundary and dataset
-	// steps, together under Review & Submit, as what will be submitted; on
-	// Review, each under its own step, beside the review itself.
-	const summaryUnderReview = $derived(active !== 'review');
+	// steps, together under Explore your data, as what's been chosen; on step
+	// 3, each under its own step, beside the overview itself.
+	const summaryUnderReview = $derived(panelStep !== 'explore');
 
 	const sections = $derived<Section[]>([
 		{
@@ -176,43 +179,29 @@
 			blocked: 'Select boundaries first'
 		},
 		{
-			id: 'review',
+			id: 'explore',
 			number: 3,
-			title: 'Review & Submit',
+			title: 'Explore your data',
 			// Needs boundaries as well as a dataset: datasets can stay in the
 			// request after its boundaries are cleared
 			reachable: $canCustomize && $cartCount > 0,
 			summary: [],
 			lines: summaryUnderReview ? [boundarySummary, datasetSummary] : undefined,
 			blocked: $canCustomize ? 'Add a dataset first' : 'Select boundaries first'
-		},
-		// Beta: the selection's data on the map, before (or instead of)
-		// submitting. Reachable once there's something to show, like Review.
-		...($visualizeStepOffered
-			? [
-					{
-						id: 'visualize' as const,
-						number: 4,
-						title: 'Map & Visualize',
-						reachable: $canVisualize,
-						summary: [],
-						blocked: $customBoundary.active ? "A custom upload can't be mapped until it's submitted" : 'Add a dataset first'
-					}
-				]
-			: [])
+		}
 	]);
 
 	// Each step's state, shown by its badge (GEO-147): the open one; done, once
 	// it has something in it (boundaries chosen, a dataset in the request);
-	// reachable but not done; or not reachable yet. Review is never "done": it
-	// ends in submitting, which leaves these pages.
+	// reachable but not done; or not reachable yet. Explore is never "done":
+	// it's where the request is used, not something to fill in.
 	type StepState = 'active' | 'done' | 'reachable' | 'blocked';
 	const hasBoundaries = $derived(
 		($customBoundary.saved && $customBoundary.active) || ($selection?.resolvedFeatureIds.length ?? 0) > 0
 	);
-	const done = $derived<Record<Step, boolean>>({ map: hasBoundaries, search: $cartCount > 0, review: false, visualize: false });
+	const done = $derived<Partial<Record<Step, boolean>>>({ map: hasBoundaries, search: $cartCount > 0 });
 	const stateOf = (s: Section): StepState =>
-		s.id === active ? 'active' : !s.reachable ? 'blocked' : done[s.id] ? 'done' : 'reachable';
+		s.id === panelStep ? 'active' : !s.reachable ? 'blocked' : done[s.id] ? 'done' : 'reachable';
 	// Read before the title, as the badge is hidden from screen readers
 	const STATE_TEXT: Record<StepState, string> = {
 		active: '',
@@ -263,7 +252,7 @@
 	     the band, with smaller headings, so where you are reads at a glance -->
 	{#each sections as s (s.id)}
 		{@const state = stateOf(s)}
-		{#if s.id === active}
+		{#if s.id === panelStep}
 			<section
 				aria-labelledby="panel-{s.id}"
 				class="flex min-h-0 flex-1 flex-col border-b bg-card last:border-b-0"
@@ -307,8 +296,8 @@
 					{@render summaryLines(s)}
 					</span>
 				</span>
-				{#if s.id === 'review' || s.id === 'visualize'}
-					<!-- Moving on is the step page's own button (Continue to Review);
+				{#if s.id === 'explore'}
+					<!-- Moving on is the step page's own button (Continue);
 					     the header goes there too, but quietly. -->
 					<ArrowRight class="size-4 shrink-0 text-muted-foreground group-hover:text-foreground" aria-hidden="true" />
 				{:else}

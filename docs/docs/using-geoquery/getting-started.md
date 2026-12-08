@@ -4,7 +4,7 @@ description: "How to make a GeoQuery request: select boundaries, choose datasets
 
 # Getting Started
 
-GeoQuery takes you through three steps, shown in the panel on the left of the [GeoQuery application](https://geoquery.aiddata.wm.edu): **Select Boundaries**, **Customize Datasets** and **Review & Submit**. The step you're on is open, with a filled number; a finished step shows a check. Your choices are kept as you move between them, and through a refresh of the page.
+GeoQuery takes you through three steps, shown in the panel on the left of the [GeoQuery application](https://geoquery.aiddata.wm.edu): **Select Boundaries**, **Customize Datasets** and **Explore your data**. The step you're on is open, with a filled number; a finished step shows a check. Your choices are kept as you move between them, and through a refresh of the page.
 
 ## Submitting a request
 
@@ -20,9 +20,11 @@ GeoQuery takes you through three steps, shown in the panel on the left of the [G
 
     Datasets of events or locations, such as conflict events, can be in your request more than once, each **selection** with its own options and its own columns. Each selection has a card above the options, with a check mark when it's in your request. **New selection** keeps the current one and starts another. These datasets can also narrow which records count, under **Custom filters**.
 
-3. **Review.** Click **Continue to Review**, or **Review & Submit** in the panel. The Review page shows your boundaries, each dataset and its options, and how many rows your results will have. Use **Modify Boundary Sets**, **Add Another Dataset**, or **Edit options** on any dataset to make changes.
+3. **Explore your data.** Click **Continue**, or **Explore your data** in the panel. It shows your boundaries, each dataset and its options, and how many rows your results will have. Use **Modify Boundary Sets**, **Add Another Dataset**, or **Edit options** on any dataset to make changes. Above that, choose what to do next: **Get the data** to submit a request, or **Share** to copy a link to your selection. Beta testers can also **Map it** or **Chart it** to see the data straight away, without submitting anything.
 
-4. **Submit.** In the panel, give your request a name and enter your email address (if you're signed in, your account's email is used), then click **Submit Request**.
+4. **Submit.** From **Get the data**, give your request a name and enter your email address (if you're signed in, your account's email is used), then click **Submit Request**.
+
+    Your selections stay where they are after you submit, so you can go on to visualize them, or change them and submit another request. Until you change the boundaries or datasets, the button reads **Submitted**, so the same request isn't sent twice. **Start a new request** clears everything.
 
 5. **Download.** We'll email you a link when your results are ready. See [Using your results](results.md) for what's in the download and how to read it.
 
@@ -36,7 +38,7 @@ With several boundary sets selected, a dataset that covers some of them but not 
 
 ## Sharing a request
 
-**Copy share link**, at the bottom of the panel on every step, copies a short link to the request you're building. Anyone who opens the link gets their own copy of your boundaries, datasets and options, opened on the Review page, and can change it before submitting.
+**Copy share link**, at the bottom of the panel on every step, copies a short link to the request you're building. Anyone who opens the link gets their own copy of your boundaries, datasets and options, opened on Explore your data, and can change it before submitting.
 
 A share link is a snapshot. If you change your request after copying its link, the button changes to **Copy updated link**; the earlier link still opens the request as it was. Requests that use an uploaded boundary file can't be shared this way.
 
@@ -47,7 +49,7 @@ Once you've submitted a request, its page has two more ways to share it:
 
 ## Starting from a past request
 
-To build on an earlier request, open its page and choose **Duplicate request** › **Open in a new tab**. Its boundaries, datasets and options are loaded into a new request in a new tab, opened on the Review page, for you to change and submit. A request you were building in the first tab isn't touched. If anything in the earlier request is no longer available, GeoQuery tells you what was left out.
+To build on an earlier request, open its page and choose **Duplicate request** › **Open in a new tab**. Its boundaries, datasets and options are loaded into a new request in a new tab, opened on Explore your data, for you to change and submit. A request you were building in the first tab isn't touched. If anything in the earlier request is no longer available, GeoQuery tells you what was left out.
 
 ## Boundary files
 

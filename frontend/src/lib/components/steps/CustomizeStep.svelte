@@ -678,8 +678,8 @@
 			{:else}
 				<span></span>
 			{/if}
-			<Button size="sm" disabled={$cartCount === 0} onclick={() => goToStep('review')}>
-				Continue to Review
+			<Button size="sm" disabled={$cartCount === 0} onclick={() => goToStep('explore')}>
+				Continue
 				<ChevronRight />
 			</Button>
 		</div>

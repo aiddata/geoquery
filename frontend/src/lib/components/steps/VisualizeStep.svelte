@@ -1,6 +1,8 @@
 <script lang="ts">
 	import Seo from '#lib/components/layout/Seo.svelte';
 	import { onMount, onDestroy, untrack } from 'svelte';
+	import { page } from '$app/state';
+	import { goToStep } from '#lib/steps.js';
 	import { get } from 'svelte/store';
 	import * as maplibregl from 'maplibre-gl';
 	import '#lib/map/maplibreWorker.js';
@@ -29,10 +31,11 @@
 		PALETTES, DEFAULT_PALETTE, NO_VALUE_COLOR, quantileBreaks, equalBreaks, buildColorExpression,
 		fmt, prettyColumn, escapeHtml, computeStats
 	} from '#lib/viz.js';
-	import { AlertCircle, ChartColumn, Download, Map as MapIcon } from '@lucide/svelte';
+	import { AlertCircle, ArrowLeft, ChartColumn, Download, Map as MapIcon } from '@lucide/svelte';
 
-	// The fourth request step (beta): the boundaries and datasets chosen in the
-	// first two, on the map, before (or instead of) submitting them. The panel
+	// Map & Visualize (beta), a view of step 3, Explore your data (GEO-205): the
+	// boundaries and datasets chosen in the first two steps, on the map, before
+	// (or instead of) submitting them. The panel
 	// holds the styling; the map is the step's main area. Only what has already
 	// been computed can be shown: the rest arrives once the request is
 	// submitted, and the panel says so.
@@ -231,7 +234,14 @@
 	let mapReady = $state(false);
 	let fcOnMap = $state<string[]>([]);
 	let fittedExtent = '';
-	let activeTab = $state<'map' | 'charts'>('map');
+	// The map or the charts of the same data: which card on Explore opened
+	// this view (Map it or Chart it), so Back and Forward move between them
+	const activeTab = $derived<'map' | 'charts'>(page.state.vizView === 'charts' ? 'charts' : 'map');
+
+	// The charts, for Save images in the panel
+	let chartPanel = $state<{ exportAll: () => Promise<void> } | null>(null);
+	let chartCount = $state(0);
+	let exportingCharts = $state(false);
 	let popup: maplibregl.Popup | null = null;
 	let stopTheme: (() => void) | undefined;
 	const loadChartPanel = () => import('#lib/components/viz/ChartPanel.svelte');
@@ -396,6 +406,10 @@
 
 <div class="flex h-[calc(100dvh-var(--header-height,8rem))]">
 	<RequestPanel active="visualize" fill>
+		<Button variant="ghost" size="sm" class="-ml-2 self-start text-muted-foreground" onclick={() => goToStep('explore')}>
+			<ArrowLeft />
+			Other options
+		</Button>
 		{#if !$visualizeStepOffered}
 			<p class="text-sm text-muted-foreground">Mapping your selection is in beta and isn't available to everyone yet.</p>
 		{:else if !$canVisualize}
@@ -411,8 +425,7 @@
 			</Alert.Root>
 		{:else if data}
 			<Button size="sm" variant="outline" class="self-start md:hidden" onclick={openDetail}>
-				<MapIcon />
-				Show map
+				{#if activeTab === 'map'}<MapIcon />Show map{:else}<ChartColumn />Show charts{/if}
 			</Button>
 
 			{#if data.progress.pending > 0}
@@ -428,7 +441,7 @@
 						<div class="h-full rounded-full bg-primary transition-[width] duration-500" style:width="{pct}%"></div>
 					</div>
 					<p class="text-xs text-muted-foreground">
-						The map fills in as results are ready. You don't need to submit a request to see them.
+						{activeTab === 'map' ? 'The map fills' : 'The charts fill'} in as results are ready. You don't need to submit a request to see them.
 					</p>
 				</div>
 			{/if}
@@ -444,7 +457,8 @@
 				{#if data.progress.pending === 0}
 					<p class="text-sm text-muted-foreground">There's no data for these boundaries and datasets.</p>
 				{/if}
-			{:else}
+			{:else if activeTab === 'map'}
+				<!-- Map styling; the charts have their own options beside each chart -->
 				<section class="flex min-h-0 flex-col gap-1.5" aria-labelledby="viz-columns">
 					<h2 id="viz-columns" class="panel-title">Data</h2>
 					<div class="min-h-24 flex-1 space-y-2 overflow-y-auto">
@@ -593,40 +607,30 @@
 					{data.unavailable.join(', ')}, which use your own filters.
 				</p>
 			{/if}
+
+			{#if activeTab === 'map'}
+				<Button variant="outline" size="sm" class="self-start" onclick={saveImage} disabled={!mapReady} title="Save the map as a PNG">
+					<Download />
+					Save image
+				</Button>
+			{:else}
+				<Button
+					variant="outline"
+					size="sm"
+					class="self-start"
+					onclick={() => chartPanel?.exportAll()}
+					disabled={!chartPanel || chartCount === 0 || exportingCharts}
+					title="Save every chart as a PNG, in one zip file"
+				>
+					<Download />
+					{exportingCharts ? 'Saving…' : 'Save images'}
+				</Button>
+			{/if}
 		{/if}
 	</RequestPanel>
 
 	<div class="step-main relative flex min-w-0 flex-1 flex-col">
-		<DetailBack label="Styling" class="absolute left-4 top-14 z-20 shadow-card" />
-		<!-- Map or charts of the same data -->
-		<div class="flex items-center justify-end gap-1 border-b bg-card px-3 py-1.5">
-			<Button
-				variant="ghost"
-				size="sm"
-				onclick={() => (activeTab = 'map')}
-				aria-pressed={activeTab === 'map'}
-				class={activeTab === 'map' ? 'bg-muted text-foreground' : 'text-muted-foreground'}
-			>
-				<MapIcon />
-				Map
-			</Button>
-			<Button
-				variant="ghost"
-				size="sm"
-				onclick={() => (activeTab = 'charts')}
-				aria-pressed={activeTab === 'charts'}
-				disabled={!data || data.columns.length === 0}
-				class={activeTab === 'charts' ? 'bg-muted text-foreground' : 'text-muted-foreground'}
-			>
-				<ChartColumn />
-				Charts
-			</Button>
-			<span class="mx-1 h-5 w-px bg-border" aria-hidden="true"></span>
-			<Button variant="ghost" size="sm" onclick={saveImage} disabled={!mapReady || activeTab !== 'map'} title="Save the map as a PNG">
-				<Download />
-				Save image
-			</Button>
-		</div>
+		<DetailBack label={activeTab === 'map' ? 'Styling' : 'Options'} class="absolute left-4 top-4 z-20 shadow-card" />
 		<div class="relative min-h-0 flex-1">
 			<div bind:this={mapContainer} class="h-full w-full {activeTab !== 'map' ? 'invisible pointer-events-none' : ''}"></div>
 			{#if activeTab === 'map' && currentBreaks && activeColumn}
@@ -640,7 +644,7 @@
 			{#if activeTab === 'charts' && data}
 				<div class="absolute inset-0 z-10 overflow-auto bg-background">
 					{#await loadChartPanel() then { default: ChartPanel }}
-						<ChartPanel {data} />
+						<ChartPanel {data} inlineExport={false} bind:this={chartPanel} bind:chartCount bind:exporting={exportingCharts} />
 					{/await}
 				</div>
 			{/if}
