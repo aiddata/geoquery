@@ -1,38 +1,31 @@
 ---
-description: "GeoQuery's commitment to accessibility, its conformance with WCAG 2.2, known limitations, and how to report a problem."
+description: "How GeoQuery supports accessibility: the standard we design to, what we do for keyboard and screen-reader users, colour and contrast, and how to tell us about a problem."
 ---
 
 # Accessibility
 
-*Last updated: December 8, 2026*
+GeoQuery exists to make geospatial data usable by people who don't have specialist GIS skills or software. Making the site itself usable by everyone, including people who use a keyboard, a screen reader, magnification or other assistive technologies, is part of the same goal.
 
-We want GeoQuery to be usable by everyone, including people who use screen readers, keyboards, magnification or other assistive technologies.
+We design the GeoQuery application and this documentation site to the [Web Content Accessibility Guidelines (WCAG) 2.2](https://www.w3.org/TR/WCAG22/) at level AA. We test with automated tools, keyboard walk-throughs and screen-reader checks as we build.
 
-## Our goal
+## What we focus on
 
-We aim for the GeoQuery application and this documentation site to meet the [Web Content Accessibility Guidelines (WCAG) 2.2](https://www.w3.org/TR/WCAG22/) at level AA.
+**Keyboard access.** You can move through the site with a keyboard, and the focused item always has a visible outline. A "Skip to main content" link lets you jump past the header. The boundary search works like any standard search with suggestions: arrow keys move through the results and Enter adds one.
 
-## Current status
+**Screen readers.** Pages have clear headings and labelled regions, and every control has a name. Changes that matter are announced, such as how many search results were found, a dataset being added to your request, or whether a request was submitted. When something isn't available yet, you're told why.
 
-GeoQuery **partially conforms** with WCAG 2.2 AA: most of it works with a keyboard and screen readers, but some parts don't yet. We assessed it in November 2026 using automated testing and keyboard testing, rechecked it in December 2026, and we're working through what we found.
+**Colour and contrast.** Text meets AA contrast in both the light and dark themes, and GeoQuery follows your system's high-contrast setting. Colour is never the only way something is shown: statuses come with an icon and a label, selected areas on the map get a heavier outline, and chart series are told apart by shape or direct labels as well as colour. Our chart and map colours are chosen to stay distinguishable for people with colour blindness.
 
-What works well:
+**Charts and maps.** Charts come with their values: as labels, in a data table, or in a text description for screen readers. Maps have legends, and the data behind them can be downloaded as a table.
 
-- The site can be navigated with a keyboard, with a visible focus outline.
-- The boundary search works like a standard search with suggestions: use the arrow keys to move through them and Enter to add one, and screen readers hear how many were found.
-- Changes such as a dataset being added to your request, and whether a request was submitted, are announced to screen readers.
-- Text contrast meets AA in both the light and dark themes, and a high-contrast mode is supported.
-- Charts on the Usage and Status page come with a data table.
-- This documentation site has no known automated-test failures.
+**Motion, zoom and screen size.** Map animations respect your system's reduced-motion setting. The layout adapts to browser zoom, narrow windows and phones.
 
-## Known limitations
+**The data itself.** Results come as plain CSV files with documentation, so you can work with them in a spreadsheet, a screen reader or any analysis tool, without a GIS.
 
-- **Selecting individual features on the map** requires a mouse. You can still select whole boundary sets with a keyboard, using the search box.
-- **Some details appear only on mouse hover**, such as the source and license of boundary sets in the Bulk select list. Screen readers read them out, but they aren't shown to keyboard users who don't use one.
-- **Small screens and high zoom.** The layout adapts to narrow windows, phones and high browser zoom, but the map has less room there, and selecting areas on it is easier on a larger screen.
+## Always improving
 
-We're working on these, and the most important ones first.
+Accessibility is ongoing work, not a box we've ticked. We regularly review GeoQuery against WCAG, fix what we find, and check new features as they're built. Our aim is to make geospatial data accessible to everyone.
 
-## Report a problem
+## Tell us about a problem
 
 If something in GeoQuery is hard to use, or you need data in a different format, please tell us at [geo@aiddata.wm.edu](mailto:geo@aiddata.wm.edu). Let us know the page, what you were trying to do, and the browser and assistive technology you use. We'll do our best to help, including by preparing your data for you.

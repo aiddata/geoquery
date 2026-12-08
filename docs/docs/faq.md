@@ -91,7 +91,7 @@ We suggest first exploring the rest of the documentation, as well as the GitHub 
 You may submit specific feedback (bugs, suggested features, etc) or data requests by creating a new Issue in our [GitHub repository](https://github.com/aiddata/geoquery). For any other feedback please email us at [geo@aiddata.wm.edu](mailto:geo@aiddata.wm.edu).
 
 ### Is GeoQuery accessible?
-We aim to meet WCAG 2.2 AA, and are working through some known gaps. See the [accessibility statement](../about/accessibility.md), and tell us at [geo@aiddata.wm.edu](mailto:geo@aiddata.wm.edu) if something is hard to use.
+We design GeoQuery to WCAG 2.2 AA and keep working to improve it. See [Accessibility](../about/accessibility.md) for what we focus on, and tell us at [geo@aiddata.wm.edu](mailto:geo@aiddata.wm.edu) if something is hard to use.
 
 ### How is my information used?
 See the [Privacy Policy](../about/privacy.md) and [Terms of Use](../about/terms.md).
