@@ -18,7 +18,7 @@ description: "How GeoQuery's SvelteKit frontend is organised: routes, the stores
 
 | Route | Page |
 |---|---|
-| `/` | The home page (a placeholder for now), linking to the app |
+| `/` | The home page: a section per component in `lib/components/landing/`, with the example answers' numbers in `landing/examples.ts` |
 | `/app` | The request steps, one page ([The request steps](#the-request-steps)): Select Boundaries, Customize Datasets and Explore your data, whose views are the explore hub, Review & Submit, and Map & Visualize (beta) |
 | `/app/[slug]` | Opens a share link, after a confirmation if a request is in progress, then goes on to its step on `/app` |
 | `/requests/[id]` | One request: status, contents, download, **Copy results link** (the page's own address), and **Duplicate request**, which opens the request's share link in a new tab or copies it |

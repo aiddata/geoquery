@@ -1,12 +1,25 @@
 <script lang="ts">
+	// The home page (GEO-197). The header comes from the root layout; each band
+	// of the page is a component in lib/components/landing/, its words written
+	// in place. The numbers in the two example answers are in
+	// landing/examples.ts, and the Peru map's shapes in
+	// static/landing/peru-pop-change.json. The figures load from the stats
+	// snapshot. The colours (hero-bg, gold, band, div-1..5...) are layout.css
+	// tokens, so both themes follow the rest of the site.
 	import Seo from '#lib/components/layout/Seo.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
+	import Footer from '#lib/components/layout/Footer.svelte';
+	import Hero from '#lib/components/landing/Hero.svelte';
+	import HowItWorks from '#lib/components/landing/HowItWorks.svelte';
+	import AgentSection from '#lib/components/landing/AgentSection.svelte';
+	import AboutAidData from '#lib/components/landing/AboutAidData.svelte';
+	import Figures from '#lib/components/landing/Figures.svelte';
 </script>
 
-<!-- Placeholder until the home page is designed -->
 <Seo />
 
-<div class="container mx-auto max-w-2xl px-4 py-16 text-center">
-	<h1 class="mb-6 text-h2">AidData GeoQuery</h1>
-	<Button href="/app">Open GeoQuery</Button>
-</div>
+<Hero />
+<HowItWorks />
+<AgentSection />
+<AboutAidData />
+<Figures />
+<Footer />
