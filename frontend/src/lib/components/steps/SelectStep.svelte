@@ -193,7 +193,11 @@
 
 	// Shown in a browser's first session only (see lib/welcome.ts), and never to
 	// signed-in users, so it waits for the auth check rather than flashing open.
-	const welcomeAllowed = browser && welcomeEligible();
+	// Turned off for now (2026-12-08): the home page introduces GeoQuery. Set to
+	// true to bring the modal back; WelcomeModal and lib/welcome.ts are kept.
+	// Checked first, as welcomeEligible() records the visit in storage.
+	const WELCOME_ENABLED = false;
+	const welcomeAllowed = WELCOME_ENABLED && browser && welcomeEligible();
 	let welcomeClosed = $state(false);
 	const showWelcome = $derived(welcomeAllowed && !welcomeClosed && $auth.status === 'anonymous');
 	function closeWelcome() {

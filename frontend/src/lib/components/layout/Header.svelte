@@ -20,7 +20,7 @@
 	type NavLink = { label: string; href?: string; external?: boolean; docs?: boolean; onclick?: () => void };
 	const navLinks: NavLink[] = [
 		// The request steps (/app): the map, then customize and review
-		{ label: 'Home', href: '/app' },
+		{ label: 'Tool', href: '/app' },
 		// AidData's page, the data documentation, research and policies
 		{ label: 'About', href: '/about/', docs: true },
 		{ label: 'Docs', href: '/docs/', docs: true },

@@ -50,7 +50,7 @@
 
     <ul class="gq-header__nav" aria-label="Main">
       <li>
-        <a class="gq-header__link" href="{{ config.extra.app_url }}">Home</a>
+        <a class="gq-header__link" href="{{ config.extra.app_url | trim('/') }}/app">Tool</a>
       </li>
       {% for item in nav.items %}
         <li>

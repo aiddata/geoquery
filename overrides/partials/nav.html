@@ -39,8 +39,8 @@
   <ul class="md-nav__list" data-md-scrollfix>
     {% if config.extra.app_url %}
       <li class="md-nav__item gq-menu__home">
-        <a href="{{ config.extra.app_url | e }}" class="md-nav__link">
-          <span class="md-ellipsis">Home</span>
+        <a href="{{ config.extra.app_url | trim('/') | e }}/app" class="md-nav__link">
+          <span class="md-ellipsis">Tool</span>
         </a>
       </li>
     {% endif %}
