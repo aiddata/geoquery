@@ -23,7 +23,7 @@ from stats.builder import StatsBuilder
 class StatsDataViewTests(ReplicaReadsTestMixin, TestCase):
     """The stats endpoint must not query the database on request.
 
-    It serves a snapshot built every 15 minutes by default by build_stats_report. The page
+    It serves a snapshot built every 30 minutes by default by build_stats_report. The page
     previously polled a live endpoint for queue counts, which ran a GROUP BY
     over ~280M extract_tasks rows -- a global aggregate no filter can prune --
     at ~16s and millions of block reads per call. That made the page 504 as
@@ -180,9 +180,9 @@ class StatsScheduleTests(SimpleTestCase):
                 str(Path(__file__).resolve().parents[1] / "geoquery" / "settings.py")
             )
 
-    def test_default_is_every_15_minutes_and_expires_before_next_tick(self):
+    def test_default_is_every_30_minutes_and_expires_before_next_tick(self):
         entry = self.load_settings()["CELERY_BEAT_SCHEDULE"]["build-stats-report"]
-        self.assertEqual(entry["schedule"], 900)
+        self.assertEqual(entry["schedule"], 1800)
         self.assertGreater(entry["options"]["expires"], 0)
         self.assertLess(entry["options"]["expires"], entry["schedule"])
 

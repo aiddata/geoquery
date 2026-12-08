@@ -19,7 +19,7 @@
 	let loading = $state(true);
 	let error = $state('');
 
-	// The snapshot is rebuilt on a schedule (every 15 minutes by default): computing these
+	// The snapshot is rebuilt on a schedule (every 30 minutes by default): computing these
 	// counts per request meant aggregating ~280M rows, so nothing here polls it.
 	async function load() {
 		loading = true;

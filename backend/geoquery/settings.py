@@ -673,7 +673,7 @@ if EXTRACT_TASK_LEASE_SECONDS <= 120:
 # last snapshot without ever rebuilding it. Each build reads every
 # extract_tasks partition, and with no standby that read lands on the primary
 # and evicts the claim's index pages from the page cache.
-STATS_REPORT_INTERVAL_SECONDS = int(os.environ.get("STATS_REPORT_INTERVAL_SECONDS", "900"))
+STATS_REPORT_INTERVAL_SECONDS = int(os.environ.get("STATS_REPORT_INTERVAL_SECONDS", "1800"))
 if STATS_REPORT_INTERVAL_SECONDS < 0:
     raise ImproperlyConfigured("STATS_REPORT_INTERVAL_SECONDS must be 0 (disabled) or positive")
 STATS_REPORT_ENABLED = STATS_REPORT_INTERVAL_SECONDS > 0
@@ -743,9 +743,15 @@ CELERY_BEAT_SCHEDULE = {
         "task": "analytics.tasks.maintenance.manage_processing_task_errors",
         "schedule": crontab(minute="5-59/10"),
     },
+    # Recovers a request whose sweep died mid-build (a deploy restarting the
+    # workers, say). It was an hourly interval, which counted from Beat's start:
+    # every deploy pushed it back, so d2ff3331, interrupted by the 0.101.31
+    # rollout, would have sat idle for an hour after its claim went stale.
+    # On the clock like the two above, between the :07 request sweep and the
+    # :10 task reaper.
     "reset-stale-requests": {
         "task": "analytics.tasks.maintenance.reset_stale_requests",
-        "schedule": 3600,
+        "schedule": crontab(minute="8-59/10"),
     },
     # Regenerates the data docs bundle (datasets.docs). The docs workflow
     # downloads it at 06:00 UTC, an hour later; see .github/workflows/docs.yml.

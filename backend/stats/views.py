@@ -2,7 +2,7 @@
 
 The stats page lives in the SvelteKit app at ``/stats``. This endpoint gives it
 the payload, read from a snapshot that
-``analytics.tasks.maintenance.build_stats_report`` regenerates every 15 minutes by default
+``analytics.tasks.maintenance.build_stats_report`` regenerates every 30 minutes by default
 at ``settings.STATS_REPORT_PATH``. Setting ``STATS_REPORT_INTERVAL_SECONDS=0``
 disables the rebuild. The endpoint then keeps serving the last snapshot.
 

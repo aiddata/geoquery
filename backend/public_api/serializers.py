@@ -131,7 +131,7 @@ class PublicBoundaryPresetSerializer(serializers.Serializer):
 
 
 # ── Stats (GEO-98) ───────────────────────────────────────────────────────────
-# A stable public shape over the 15-minute snapshot the /stats page reads
+# A stable public shape over the 30-minute snapshot the /stats page reads
 # (stats.builder). The snapshot's own layout can change with the page; these
 # don't, so sites showing GeoQuery's figures keep working.
 
@@ -204,7 +204,7 @@ class PublicStatsTopBoundarySetSerializer(serializers.Serializer):
 
 class PublicStatsSerializer(serializers.Serializer):
     generated_at = serializers.DateTimeField(
-        allow_null=True, help_text="When these figures were computed. They're refreshed every 15 minutes."
+        allow_null=True, help_text="When these figures were computed. They're refreshed every 30 minutes."
     )
     requests = PublicStatsRequestsSerializer()
     extracts = PublicStatsExtractsSerializer()
@@ -245,12 +245,12 @@ class PublicStatsStatusSerializer(serializers.Serializer):
         choices=["healthy", "backlogged", "delayed"],
         help_text=(
             "backlogged: the oldest unfinished request has waited longer than backlog_after_seconds. "
-            "delayed: the 15-minute figures have stopped refreshing. If this endpoint can't be reached, "
+            "delayed: the 30-minute figures have stopped refreshing. If this endpoint can't be reached, "
             "treat GeoQuery as offline."
         ),
     )
     unfinished_requests = serializers.IntegerField(help_text="Requests submitted and not yet finished.")
     oldest_wait_seconds = serializers.IntegerField(help_text="How long the oldest unfinished request has waited.")
     backlog_after_seconds = serializers.IntegerField()
-    snapshot_age_seconds = serializers.IntegerField(allow_null=True, help_text="Age of the 15-minute figures.")
+    snapshot_age_seconds = serializers.IntegerField(allow_null=True, help_text="Age of the 30-minute figures.")
     checked_at = serializers.DateTimeField()

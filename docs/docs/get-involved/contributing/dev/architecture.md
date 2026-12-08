@@ -31,7 +31,7 @@ GeoQuery is a SvelteKit frontend and a Django backend sharing one PostgreSQL + P
 | `catalog` | Catalogs: named bundles of datasets, boundary sets and processing options that non-public access is granted on |
 | `public_api` | The read-only public API under `/api/public/v1/` ([APIs](apis.md)) |
 | `stac_api` | The STAC API under `/api/stac/v1/` |
-| `stats` | The 15-minute stats snapshot and the live status check behind `/stats` |
+| `stats` | The 30-minute stats snapshot and the live status check behind `/stats` |
 | `visualize` | The beta map/visualize views and notebook export |
 | `mcp_server` | The MCP server: tools, prompts, guides, OAuth |
 
