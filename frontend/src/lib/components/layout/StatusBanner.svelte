@@ -1,31 +1,10 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
 	import { banner } from '#lib/config/status.js';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import { X, Info, AlertTriangle, AlertCircle } from '@lucide/svelte';
+	import { Info, AlertTriangle, AlertCircle } from '@lucide/svelte';
 
-	// Dismissing the banner lasts until its message changes: the message is
-	// what's remembered, so a new notice shows again to people who closed the
-	// last one.
-	const STORAGE_KEY = 'geoquery-banner-dismissed';
-	let dismissed = $state(false);
-
-	onMount(() => {
-		try {
-			dismissed = localStorage.getItem(STORAGE_KEY) === banner.message;
-		} catch {
-			// Storage blocked: it shows until closed, each visit
-		}
-	});
-
-	function dismiss() {
-		dismissed = true;
-		try {
-			localStorage.setItem(STORAGE_KEY, banner.message);
-		} catch {
-			// Storage blocked: closed for this visit only
-		}
-	}
+	// Shown on every page while enabled, with no way to close it: a remembered
+	// dismissal could only be read after the page loads, so a closed notice
+	// flashed on each full page load (e.g. coming from the docs site).
 
 	const icons = { info: Info, warning: AlertTriangle, error: AlertCircle };
 	// design-system.md §11 site-wide banner
@@ -35,10 +14,10 @@
 		error: 'bg-danger text-white',
 	};
 
-	// Published as --banner-height (0 once closed), so pages that fill the
-	// screen below the header leave room for it too
+	// Published as --banner-height, so pages that fill the screen below the
+	// header leave room for it too
 	let bannerHeight = $state(0);
-	const shown = $derived(banner.enabled && !dismissed);
+	const shown = banner.enabled;
 	$effect(() => {
 		document.documentElement.style.setProperty('--banner-height', `${shown ? bannerHeight : 0}px`);
 	});
@@ -51,7 +30,7 @@
 	<section
 		bind:offsetHeight={bannerHeight}
 		aria-label="Service notice"
-		class="relative z-50 flex items-center justify-center gap-2 py-2 pr-12 pl-4 text-sm {style}"
+		class="relative z-50 flex items-center justify-center gap-2 px-4 py-2 text-sm {style}"
 	>
 		<Icon class="h-4 w-4 shrink-0" aria-hidden="true" />
 		<span>
@@ -62,14 +41,5 @@
 				>
 			{/if}
 		</span>
-		<Button
-			variant="ghost"
-			size="icon-sm"
-			onclick={dismiss}
-			class="absolute right-2 text-current hover:bg-current/10 hover:text-current focus-visible:outline-current"
-			aria-label="Dismiss"
-		>
-			<X />
-		</Button>
 	</section>
 {/if}

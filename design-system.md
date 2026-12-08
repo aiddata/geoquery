@@ -864,7 +864,7 @@ Reversible removal, such as taking an item out of the request, is a ghost icon b
 **Never hand-roll a button or field.** Use `<Button href>` for links that look like buttons. These are hand-rolled today:
 
 - SupportBanner's "Contact our partnerships team" link
-- The StatusBanner and SupportBanner dismiss buttons
+- The SupportBanner dismiss button
 - The viz pages' `.viz-btn-primary`, `.viz-select` and `.viz-input`
 
 ### Forms
@@ -1010,5 +1010,5 @@ In addition to §4 and §5:
 - Every control is reachable and operable from the keyboard, with a visible focus ring (§7).
 - Overlays close with Escape and return focus to their trigger. bits-ui does this; don't override it.
 - Every icon-only control has an accessible name at every breakpoint (§10).
-- Touch targets are at least 24×24px. The banner dismiss buttons are 20px and 22px today.
+- Touch targets are at least 24×24px. The SupportBanner dismiss button is smaller today.
 - Color never carries meaning alone: status pills have icons and words, map selection has a heavier outline, and chart series have direct labels.

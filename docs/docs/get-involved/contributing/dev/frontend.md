@@ -97,7 +97,7 @@ Authentication goes through django-allauth's headless API (`lib/allauth.ts`, `st
 
 Both are switched on in `lib/config/status.ts`, which is built into the frontend image, so turning either on, off or changing its text means a commit and a frontend deploy.
 
-- **`banner`** shows `StatusBanner` (`lib/components/layout/`), a slim bar above the header on every page, rendered by the root layout. Set `enabled`, a `type` (`info`, `warning` or `error`, coloured as in `design-system.md` §11) and the `message`. Visitors can dismiss it until they next load the page.
+- **`banner`** shows `StatusBanner` (`lib/components/layout/`), a slim bar above the header on every page, rendered by the root layout. Set `enabled`, a `type` (`info`, `warning` or `error`, coloured as in `design-system.md` §11) and the `message`. It shows on every page while enabled, with no way to close it.
 - **`maintenance`** takes the web app offline: `hooks.server.ts` redirects every page to `/maintenance` (307), which shows the `heading`, the `message` and, if set, `estimatedReturn`. It only covers the SvelteKit app. `/api/…` and request downloads go to the backend directly, so the API, the MCP server and the workers keep running unless they're scaled down separately.
 
 Nothing switches these on by itself. If the backend can't be reached, the app still loads: `initAuth()` treats the visitor as signed out, and only the pages that fetch something show an error. `/stats` is the one place that says so, showing **Offline** when `/api/stats/status/` fails.
