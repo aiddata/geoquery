@@ -27,7 +27,7 @@
 	];
 </script>
 
-<section class="bg-band py-16 md:py-20" aria-labelledby="agent-heading">
+<section class="py-16 md:py-20" aria-labelledby="agent-heading">
 	<div class="mx-auto grid max-w-6xl items-center gap-12 px-6 lg:grid-cols-[1fr_1fr]">
 		<div>
 			<h2 id="agent-heading" class="text-h2">Your agent can access GeoQuery, too</h2>

@@ -12,7 +12,6 @@
 	import HowItWorks from '#lib/components/landing/HowItWorks.svelte';
 	import AgentSection from '#lib/components/landing/AgentSection.svelte';
 	import AboutAidData from '#lib/components/landing/AboutAidData.svelte';
-	import Datasets from '#lib/components/landing/Datasets.svelte';
 	import Figures from '#lib/components/landing/Figures.svelte';
 </script>
 
@@ -20,8 +19,7 @@
 
 <Hero />
 <HowItWorks />
+<Figures />
 <AgentSection />
 <AboutAidData />
-<Datasets />
-<Figures />
 <Footer />

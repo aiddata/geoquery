@@ -4,7 +4,7 @@
 	import aiddataLogoWhite from '#lib/assets/aiddata_logo_white.png';
 </script>
 
-<section class="py-16 md:py-20" aria-labelledby="experts-heading">
+<section class="bg-band py-16 md:py-20" aria-labelledby="experts-heading">
 	<div class="mx-auto flex max-w-6xl flex-col gap-10 px-6 md:flex-row md:items-center md:gap-14">
 		<a
 			href="https://www.aiddata.org/"
