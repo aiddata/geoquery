@@ -95,8 +95,11 @@ class LateCommitCase(TransactionTestCase):
 class LateCommitTests(LateCommitCase):
     def test_a_pair_cursor_comes_back_for_a_late_feature(self):
         dataset, _, _ = make_dataset("late")
-        fc, _ = make_collection("late-fc", 2)
-        other, _ = make_collection("late-other", 0)
+        # Not first-pass: a change to a first-pass collection would put the
+        # pair back on lap 1, and lap 2 would then restart from 0 and stop
+        # before the held collection instead of passing the late feature.
+        fc, _ = make_collection("late-fc", 2, level=5)
+        other, _ = make_collection("late-other", 0, level=5)
         settle_inputs()
         late, later = self.interleave(fc, other)
         pair = ExtractTaskBuildProgress.objects.get(dataset_id=dataset.id)

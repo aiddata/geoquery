@@ -38,8 +38,8 @@ class Command(BaseCommand):
                 row["checkpoint"] = jsonb(row["checkpoint"])
             cursor.execute(
                 """
-                SELECT id, dataset_id, po_id, resource_ids, first_pass_cursor_fm_id, cursor_fm_id,
-                       retry_after, last_error
+                SELECT id, dataset_id, po_id, resource_ids, lap, cursor_fm_id, retry_after,
+                       last_error
                 FROM extract_task_build_progress
                 WHERE current AND last_error IS NOT NULL
                 ORDER BY retry_after LIMIT %s
@@ -48,6 +48,11 @@ class Command(BaseCommand):
             )
             columns = [c[0] for c in cursor.description]
             report["pair_errors"] = [dict(zip(columns, row)) for row in cursor.fetchall()]
+            # Lap 1 walks first-pass collections (ADM0-3), lap 2 everything.
+            cursor.execute(
+                "SELECT lap, count(*) FROM extract_task_build_progress WHERE current GROUP BY lap"
+            )
+            report["pair_laps"] = {f"lap {lap}": n for lap, n in sorted(cursor.fetchall())}
 
         if options["json"]:
             self.stdout.write(json.dumps(report, default=str, indent=2))
@@ -56,6 +61,7 @@ class Command(BaseCommand):
         for kind, values in sorted(report["scopes"].items()):
             self.stdout.write(f"{kind} scopes: {values}")
         self.stdout.write(f"leases: {report['leases']}")
+        self.stdout.write(f"pairs: {report['pair_laps']}")
         for row in report["dirty"]:
             self.stdout.write(f"  dirty {row['kind']} {row['object_id']}: {row}")
         for row in report["pair_errors"]:

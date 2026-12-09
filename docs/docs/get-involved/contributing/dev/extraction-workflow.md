@@ -42,7 +42,7 @@ Code references are to files under `backend/`.
 | Term | Meaning |
 |---|---|
 | **Cursor** (`cursor_fm_id`) | Per pair: how far through the fm_ids this pair has **accounted for**. Every eligible feature below it has a task row, is in an outstanding lease, or is covered by a pending rewind. It does *not* mean "finished". |
-| **First-pass cursor** (`first_pass_cursor_fm_id`) | The same promise, over first-pass collections only: those with no ADM level, or one at or below `EXTRACT_FIRST_PASS_MAX_LEVEL` (3). A pair walks it to the end before its full cursor moves, so ADM0–3 are done before the ADM4–5 features (India's ADM5 alone is two thirds of all features). Its effective value is the greater of the two cursors. Every rewind lowers both. |
+| **Lap** (`lap`) | Per pair: 1 or 2. On lap 1 the cursor walks only **first-pass** collections: ADM0–3 (`EXTRACT_FIRST_PASS_MAX_LEVEL`, default 3) and collections without a level, so a cursor on lap 1 accounts for those alone. When lap 1 reaches the end of feat_map, the pair goes to lap 2 with its cursor back at 0, and lap 2 walks everything. A pair on lap 2 has accounted for every first-pass feature, wherever its cursor is, so any rewind that may cover first-pass features puts it back on lap 1: a dataset's rewind or targeted reset, or a change to a first-pass collection. A change to any other collection only lowers its cursor. |
 | **Cap** | The highest fm_id a pair may scan up to: `extract_eligible_max_fm_id()`, the highest fm_id in any non-upload collection. For a non-global dataset it's also limited by that dataset's coverage watermark. |
 | **Window** | One scan of up to `EXTRACT_TASK_LEASE_SCAN_WINDOW` (100,000) id positions after the cursor, within one transaction. |
 | **Page** | The features one lease covers: at most `EXTRACT_TASK_LEASE_PAGE_SIZE` (256), and fewer for slow pairs. |
@@ -115,7 +115,7 @@ Code references are to files under `backend/`.
 
 | Table | Key columns | Role |
 |---|---|---|
-| `extract_task_build_progress` (**pairs**) | `resource_ids`, `po_id`, `dataset_id`, `bucket`, `current`, `priority`, **`cursor_fm_id`**, **`first_pass_cursor_fm_id`**, `seconds_per_feature`, `last_error`, `retry_after` | One row per pair, unique on `(resource_ids, po_id)`. The old builder's table, reused. |
+| `extract_task_build_progress` (**pairs**) | `resource_ids`, `po_id`, `dataset_id`, `bucket`, `current`, `priority`, **`cursor_fm_id`**, **`lap`**, `seconds_per_feature`, `last_error`, `retry_after` | One row per pair, unique on `(resource_ids, po_id)`. The old builder's table, reused. |
 | `extract_task_leases` | `progress_id` (the pair), `dataset_id`, `resource_ids`, `po_id`, **`fm_ids int[]`**, **`token`**, **`input_generations`** (epochs, JSON), `leased_at`, **`leased_until`**, `retry_after`, **`attempts`**, `last_error` | Outstanding pages. Hundreds of rows, not billions. |
 | `extract_coverage_progress` | `dataset_id` (primary key), **`covered_up_to_fm_id`**, `extent_hash` | One watermark per non-global dataset |
 | `coverage` | `(geom_id, dataset_id)`, `status` 0/1 | Cached containment answers |
@@ -254,9 +254,10 @@ leaves them alone until `manage.py initialize_extract_work` has finished them.
 
 - **Coverage watermark:** non-global datasets get one, created at 0 or lowered
   to `rewind_from`. Global datasets have it deleted.
-- **Pair cursors** above `rewind_from` are lowered to it.
+- **Pair cursors** above `rewind_from` are lowered to it, and every pair of the
+  dataset goes back to lap 1.
 - **Targeted items:** the current pairs that use a logged resource or option
-  go back to cursor 0.
+  go back to cursor 0 on lap 1.
 - **If any reset or item was involved**, every lease of the dataset is
   **re-tokened and expired**: new token, due now, attempts reset to 0. Purely
   additive changes leave leases alone.
@@ -268,6 +269,9 @@ leaves them alone until `manage.py initialize_extract_work` has finished them.
 - **Then lower** those above `rewind_from`. Locking all of them before
   comparing catches a lease claim or coverage chunk that was about to move
   past the rewind point.
+- **If the collection is first-pass**, every pair on lap 2 also goes back to
+  lap 1, wherever its cursor is: lap 2 vouches for first-pass features
+  everywhere.
 - **Leases with a deleted or invalidated feature:** deleted features are
   removed from them, and they're re-tokened. Leases left empty are deleted.
 
@@ -409,17 +413,15 @@ transaction:
 #### 3b. Leasing a new page
 
 1. **Read the cap**, `extract_eligible_max_fm_id()`.
-2. **Find up to 64 candidate pairs**, ordered by `priority DESC`, then pairs
-   still in their first pass before any in their second, then `id`. A
-   candidate:
+2. **Find up to 64 candidate pairs**, ordered by `priority DESC, lap, id`, so
+   every pair on lap 1 comes before any pair on lap 2: the ADM0–3 boundaries
+   of every dataset are done before any dataset's ADM4–5. A candidate:
     - is current, and past its `retry_after` backoff;
     - has an active dataset and option, and an available dataset state;
     - isn't named by a targeted invalidation;
-    - has its cursor below its cap: the first-pass cursor while its first
-      pass is unfinished, the full cursor after. For a non-global dataset the
-      cap is limited by the watermark, and no watermark means no work; a first
-      pass that has caught up with the watermark waits for coverage rather
-      than starting the second pass early.
+    - has its cursor below its cap, or is on lap 1 with its cap at the end of
+      feat_map (the scan then starts its lap 2). For a non-global dataset the
+      cap is limited by the watermark, and no watermark means no work.
 3. **For each pair, scan up to 10 empty windows** before trying the next pair.
 
 **`_scan_window`**, one transaction with a 60 s statement timeout and 5 s lock
@@ -428,22 +430,22 @@ timeout:
 1. **Share-lock the dataset's state row.** Skip the pair if the dataset is
    unavailable.
 2. **Lock the pair row** exclusively, skipping it if locked, and read its
-   cursor, the watermark, `is_global` and its pace. The order matters: a
+   cursor, lap, the watermark, `is_global` and its pace. A pair on lap 1 whose
+   cursor is at the end of feat_map goes to lap 2 with its cursor at 0, and the
+   window counts as empty. The order matters: a
    collection publish locks every current pair before lowering cursors.
    Because the scan holds the pair first, the publish either waits for this
    scan to commit and then lowers the cursor, or has already committed and the
    scan sees the lowered value.
-3. **Choose the cursor.** Until the first-pass cursor (at least the full
-   cursor) reaches the end of feat_map, the scan walks it; after, the full
-   cursor. Set the window to `(cursor, min(cursor + scan window, cap)]`.
-4. **Find the collections that have features in the window**, share-lock their
+3. **Set the window** to `(cursor, min(cursor + scan window, cap)]`.
+4. **Find the collections that have features in the window** (on lap 1, only
+   the first-pass ones: nothing else can hold lap 1 back), share-lock their
    state rows (skipping locked ones), and compute the **barrier**, as in
-   coverage. The window ends just below it. In the first pass, only
-   first-pass collections count, both here and in the page query: the
-   first-pass cursor vouches for nothing else.
+   coverage. The window ends just below it.
 5. **Collect this pair's outstanding lease members** within the window.
 6. **Run the page query** (`_PAGE_SQL`), keeping features that:
-    - are in an available, active, non-upload collection;
+    - are in an available, active, non-upload collection, and a first-pass
+      one on lap 1;
     - aren't named by a targeted invalidation;
     - have coverage status 1, for non-global datasets only;
     - aren't already in an outstanding lease of this pair;
@@ -457,7 +459,8 @@ timeout:
    *different* array, nothing is leased, the cursor stays put, and the pair
    gets `last_error` and a 300 s `retry_after`.
 8. **Move the cursor** to the last fm_id leased if the page is full, or to the
-   end of the window if not.
+   end of the window if not. On lap 1, a move to the end of feat_map instead
+   starts lap 2: lap 2, cursor 0.
 9. **Insert the lease** with `fm_ids`, a new token, `input_generations` (the
    epochs read under the share-locks), `leased_until = now + 1,800 s` and
    `attempts = 1`. With nothing to lease, commit just the cursor move. That's
@@ -561,8 +564,8 @@ Why a page can be given back, and whether it counts as an attempt:
   touches it again unless an input change resets it.
 - **A failed feature:** a status -1 row. The error sweep returns it to pending
   while it has attempts left, and a later task-row claim retries it.
-- **The pair:** its cursor has moved on. When it reaches the cap, the pair
-  drops out of the candidates until a publish lowers the cursor.
+- **The pair:** its cursor has moved on. When it reaches the cap on lap 2, the
+  pair drops out of the candidates until a publish lowers the cursor.
 
 ---
 

@@ -55,7 +55,7 @@ class SelectionAvailabilityTests(ReplicaReadsTestMixin, TestCase):
     def setUp(self):
         settle()
 
-    def pair(self, po=None, cursor=None, resource=None, current=True):
+    def pair(self, po=None, cursor=None, resource=None, current=True, lap=1):
         po = po or self.po
         return ExtractTaskBuildProgress.objects.create(
             resource_ids=[(resource or self.resource).id],
@@ -63,6 +63,7 @@ class SelectionAvailabilityTests(ReplicaReadsTestMixin, TestCase):
             dataset_id=po.dataset_id,
             current=current,
             cursor_fm_id=self.max_fm_id if cursor is None else cursor,
+            lap=lap,
         )
 
     def task(self, fm, po=None, status=1, resource=None):
@@ -134,24 +135,35 @@ class SelectionAvailabilityTests(ReplicaReadsTestMixin, TestCase):
         self.assertEqual(result.options, {})
         self.assertEqual(result.datasets, {})
 
-    # -- the first-pass cursor (GEO-199) -----------------------------------------
+    # -- laps (GEO-199) ---------------------------------------------------------
 
-    def test_a_first_pass_cursor_vouches_for_a_first_pass_selection(self):
-        FeatureCollection.objects.filter(pk=self.fc.pk).update(group_level=2)
-        ExtractTaskBuildProgress.objects.filter(pk=self.pair(cursor=0).pk).update(
-            first_pass_cursor_fm_id=self.max_fm_id
-        )
+    def test_a_second_lap_pair_vouches_for_a_first_pass_selection_wherever_its_cursor_is(self):
+        self.pair(cursor=0, lap=2)
 
         result = self.available()
 
         self.assertEqual(result.datasets, {self.dataset.id: 3})
         self.assertEqual(result.live_dataset_ids, frozenset())
 
-    def test_a_first_pass_cursor_vouches_for_nothing_deferred(self):
+    def test_a_second_lap_cursor_past_an_adm5_selection_vouches_for_it(self):
         FeatureCollection.objects.filter(pk=self.fc.pk).update(group_level=5)
-        ExtractTaskBuildProgress.objects.filter(pk=self.pair(cursor=0).pk).update(
-            first_pass_cursor_fm_id=self.max_fm_id
-        )
+        self.pair(lap=2)
+
+        result = self.available()
+
+        self.assertEqual(result.datasets, {self.dataset.id: 3})
+        self.assertEqual(result.live_dataset_ids, frozenset())
+
+    def test_a_second_lap_cursor_short_of_an_adm5_selection_reads_tasks(self):
+        FeatureCollection.objects.filter(pk=self.fc.pk).update(group_level=5)
+        self.pair(cursor=0, lap=2)
+        self.task(self.fms[0])
+
+        self.assert_reads_tasks(self.available())
+
+    def test_a_first_lap_cursor_vouches_for_no_adm5_selection(self):
+        FeatureCollection.objects.filter(pk=self.fc.pk).update(group_level=5)
+        self.pair()
         self.task(self.fms[0])
 
         self.assert_reads_tasks(self.available())
