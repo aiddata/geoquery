@@ -120,6 +120,7 @@ nav = [
             { "Container Images" = "docs/get-involved/contributing/dev/deploying/kubernetes/container.md" },
             { "Helm Chart" = "docs/get-involved/contributing/dev/deploying/kubernetes/helm-chart.md" },
             { "Cluster Operations" = "docs/get-involved/contributing/dev/deploying/kubernetes/development.md" },
+            { "Maintenance Page" = "docs/get-involved/contributing/dev/deploying/kubernetes/maintenance.md" },
             { "Ingest Data" = "docs/get-involved/contributing/dev/deploying/kubernetes/ingest-data.md" },
             { "Monitoring" = "docs/get-involved/contributing/dev/services/grafana/index.md" },
             { "Viewing the Dashboard" = "docs/get-involved/contributing/dev/services/grafana/installation.md" },
