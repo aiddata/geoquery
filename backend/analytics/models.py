@@ -212,6 +212,14 @@ class ExtractTaskBuildProgress(models.Model):
     See analytics.tasks.leases for the claim that advances it and
     analytics.sync for the rewinds.
 
+    first_pass_cursor_fm_id is the same promise for first-pass features only:
+    those of collections with no ADM level or one at or below
+    EXTRACT_FIRST_PASS_MAX_LEVEL (GEO-199). A pair walks it to the end before
+    cursor_fm_id, so the boundaries most selections use are done first rather
+    than waiting behind hundreds of thousands of ADM5 features. Its effective
+    value is GREATEST(first_pass_cursor_fm_id, cursor_fm_id), since the full
+    cursor accounts for first-pass features too. Every rewind lowers both.
+
     current is False for retired pairs. Their rows are kept: tasks name them
     in pair_id, and an identical set can become current again (A -> B -> A),
     in which case its cursor restarts at 0. Dataset or option inactivity does
@@ -234,6 +242,7 @@ class ExtractTaskBuildProgress(models.Model):
     current = models.BooleanField(default=False, db_default=False)
     priority = models.IntegerField(default=0, db_default=0)
     cursor_fm_id = models.IntegerField(default=0, db_default=0)
+    first_pass_cursor_fm_id = models.IntegerField(default=0, db_default=0)
     last_error = models.CharField(max_length=200, blank=True, null=True)
     retry_after = models.DateTimeField(db_default=Now())
     # Moving average of a page's compute time per feature, which sizes this

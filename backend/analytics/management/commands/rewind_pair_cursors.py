@@ -40,7 +40,8 @@ class Command(BaseCommand):
                 datasets = sorted(set(options["datasets"]))
             cursor.execute(
                 """
-                SELECT dataset_id, count(*) FILTER (WHERE cursor_fm_id > %s)
+                SELECT dataset_id,
+                       count(*) FILTER (WHERE GREATEST(cursor_fm_id, first_pass_cursor_fm_id) > %s)
                 FROM extract_task_build_progress
                 WHERE current AND dataset_id = ANY(%s::int[])
                 GROUP BY dataset_id ORDER BY dataset_id

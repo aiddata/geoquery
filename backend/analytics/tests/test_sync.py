@@ -215,6 +215,21 @@ class PublishTests(TestCase):
             CoverageProgress.objects.get(dataset_id=local_ds.id).covered_up_to_fm_id, added.id - 1,
         )
 
+    def test_a_collection_change_rewinds_first_pass_cursors_too(self):
+        """A pair part way through its first pass has a full cursor of 0 and
+        a first-pass cursor ahead of the change: the rewind must reach it."""
+        make_dataset("rw-first-pass")
+        fc, _ = make_collection("rw-first-pass-fc", 2, level=1)
+        settle_inputs()
+        ExtractTaskBuildProgress.objects.update(cursor_fm_id=0, first_pass_cursor_fm_id=10_000)
+
+        added = FeatMap.objects.create(fc=fc, geom=Feature.objects.create(shape=Point(2, 2)))
+        settle_inputs()
+        for pair in ExtractTaskBuildProgress.objects.filter(current=True):
+            self.assertEqual(
+                (pair.cursor_fm_id, pair.first_pass_cursor_fm_id), (0, added.id - 1), pair
+            )
+
     def test_an_invalidating_dataset_change_retokens_its_leases_and_an_additive_one_does_not(self):
         dataset, po, (resource,) = make_dataset("tok")
         other, _, _ = make_dataset("tok-other")

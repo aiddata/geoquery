@@ -38,7 +38,8 @@ class Command(BaseCommand):
                 row["checkpoint"] = jsonb(row["checkpoint"])
             cursor.execute(
                 """
-                SELECT id, dataset_id, po_id, resource_ids, cursor_fm_id, retry_after, last_error
+                SELECT id, dataset_id, po_id, resource_ids, first_pass_cursor_fm_id, cursor_fm_id,
+                       retry_after, last_error
                 FROM extract_task_build_progress
                 WHERE current AND last_error IS NOT NULL
                 ORDER BY retry_after LIMIT %s

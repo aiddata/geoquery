@@ -28,6 +28,10 @@ ExtractTaskLease for the rest):
   rewinds), a feature a pending targeted reset names, or a collection being
   reset as a whole above its rewind_from. Publishing those changes rewinds
   the cursor below what they cover.
+- The first-pass cursor follows the same rules over first-pass collections
+  only (analytics.first_pass), and moves only while the pair's first pass is
+  unfinished; the full cursor moves only after it is. Every rewind lowers
+  both.
 - Every write to a lease is fenced on its token under the lease's row lock.
 - A lease is deleted only by its completion (or terminal failure), by sync
   when its pair is retired, or when every member feature was deleted.
@@ -59,6 +63,7 @@ from django.db import (
 from analytics import metrics
 from analytics.changes import UNAVAILABLE_SQL, Generations, InputStateMissing, lock_states, recheck
 from analytics.coverage import barrier_for
+from analytics.first_pass import first_pass_sql
 from analytics.tasks.processing import (
     _COPY_RESULTS, _failure_summary, _op_kwargs, _result_rows, get_batch_func, get_func,
 )
@@ -369,21 +374,30 @@ def _fail_terminally(cursor, lease_id, dataset_id, resource_ids, po_id, period,
 
 
 # A current pair of an active, available dataset and an active option, due,
-# untouched by a pending targeted reset, with cursor below its cap: the
-# highest eligible feature id for a global dataset, or the coverage watermark
-# for a non-global one (no watermark, no work).
+# untouched by a pending targeted reset, with work below its cap: the highest
+# eligible feature id for a global dataset, or the coverage watermark for a
+# non-global one (no watermark, no work). A pair whose first pass is
+# unfinished has work while its first-pass cursor is below the cap; one whose
+# first pass is done, while its full cursor is. Pairs with first-pass work
+# come before every pair in its second pass (GEO-199), so the common
+# boundaries of every dataset are done before any pair's ADM4-5.
 _CANDIDATE_PAIRS_SQL = f"""
-    SELECT p.id
-    FROM extract_task_build_progress p
-    JOIN datasets d ON d.id = p.dataset_id AND d.active
-    JOIN processing_options po ON po.id = p.po_id AND po.active
-    JOIN extract_input_state s
-      ON s.kind = 'dataset' AND s.object_id = p.dataset_id AND NOT {UNAVAILABLE_SQL}
-    LEFT JOIN extract_coverage_progress cp ON cp.dataset_id = p.dataset_id
-    WHERE p.current AND p.retry_after <= now() AND {_PAIR_VALID}
-      AND p.cursor_fm_id < CASE WHEN d.is_global THEN %(max_fm_id)s
-                                ELSE LEAST(%(max_fm_id)s, COALESCE(cp.covered_up_to_fm_id, 0)) END
-    ORDER BY p.priority DESC, p.id
+    SELECT id FROM (
+        SELECT p.id, p.priority, p.cursor_fm_id,
+               GREATEST(p.first_pass_cursor_fm_id, p.cursor_fm_id) AS first_pass_at,
+               CASE WHEN d.is_global THEN %(max_fm_id)s
+                    ELSE LEAST(%(max_fm_id)s, COALESCE(cp.covered_up_to_fm_id, 0)) END AS cap
+        FROM extract_task_build_progress p
+        JOIN datasets d ON d.id = p.dataset_id AND d.active
+        JOIN processing_options po ON po.id = p.po_id AND po.active
+        JOIN extract_input_state s
+          ON s.kind = 'dataset' AND s.object_id = p.dataset_id AND NOT {UNAVAILABLE_SQL}
+        LEFT JOIN extract_coverage_progress cp ON cp.dataset_id = p.dataset_id
+        WHERE p.current AND p.retry_after <= now() AND {_PAIR_VALID}
+    ) c
+    WHERE CASE WHEN c.first_pass_at < %(max_fm_id)s THEN c.first_pass_at < c.cap
+               ELSE c.cursor_fm_id < c.cap END
+    ORDER BY c.priority DESC, c.first_pass_at >= %(max_fm_id)s, c.id
     LIMIT 64
 """
 
@@ -392,9 +406,11 @@ _PAIR_SQL = """
     FROM extract_task_build_progress WHERE id = %s
 """
 
-_WINDOW_COLLECTIONS_SQL = """
-    SELECT fm.fc_id, min(fm.id)
+def _window_collections_sql():
+    return f"""
+    SELECT fm.fc_id, min(fm.id), bool_or({first_pass_sql("fc")})
     FROM feat_map fm
+    JOIN feature_collections fc ON fc.id = fm.fc_id
     WHERE fm.id > %s AND fm.id <= %s
     GROUP BY fm.fc_id
 """
@@ -507,7 +523,8 @@ def _scan_window(pair_id, max_fm_id):
             # collection) never deadlocks us.
             cursor.execute(
                 """
-                SELECT p.cursor_fm_id, cp.covered_up_to_fm_id, d.is_global, p.seconds_per_feature
+                SELECT p.cursor_fm_id, p.first_pass_cursor_fm_id, cp.covered_up_to_fm_id,
+                       d.is_global, p.seconds_per_feature
                 FROM extract_task_build_progress p
                 JOIN datasets d ON d.id = p.dataset_id
                 LEFT JOIN extract_coverage_progress cp ON cp.dataset_id = p.dataset_id
@@ -519,20 +536,32 @@ def _scan_window(pair_id, max_fm_id):
             locked = cursor.fetchone()
             if locked is None:
                 return "skip"
-            cursor_fm_id, covered, is_global, pace = locked
+            full_cursor, first_cursor, covered, is_global, pace = locked
             cap = max_fm_id if is_global else min(max_fm_id, covered or 0)
+            # The first pass walks first-pass collections only, to the very
+            # end of feat_map, before the full cursor moves (GEO-199). A
+            # non-global dataset whose first pass has caught up with its
+            # coverage waits for coverage rather than starting its second
+            # pass early.
+            first_pass = max(first_cursor, full_cursor) < max_fm_id
+            cursor_fm_id = max(first_cursor, full_cursor) if first_pass else full_cursor
+            cursor_column = "first_pass_cursor_fm_id" if first_pass else "cursor_fm_id"
             if cursor_fm_id >= cap:
                 return "skip"
             scan_end = min(cursor_fm_id + settings.EXTRACT_TASK_LEASE_SCAN_WINDOW, cap)
-            cursor.execute(_WINDOW_COLLECTIONS_SQL, [cursor_fm_id, scan_end])
+            cursor.execute(_window_collections_sql(), [cursor_fm_id, scan_end])
             window = sorted(cursor.fetchall(), key=lambda r: r[1])
+            if first_pass:
+                # The first-pass cursor vouches for nothing else, so nothing
+                # else may hold it back.
+                window = [row for row in window if row[2]]
 
-            collections = sorted(fc_id for fc_id, _ in window)
+            collections = sorted(fc_id for fc_id, _, _ in window)
             cursor.execute(_COLLECTION_STATES_SQL, [collections])
             states = {object_id: tuple(rest) for object_id, *rest in cursor.fetchall()}
             # Each collection's lowest feature in the window decides whether
             # the scan may pass it; see coverage.barrier_for.
-            barrier = barrier_for([(min_id, fc_id) for fc_id, min_id in window], states)
+            barrier = barrier_for([(min_id, fc_id) for fc_id, min_id, _ in window], states)
             end = scan_end if barrier is None else min(scan_end, barrier - 1)
             if end <= cursor_fm_id:
                 return "skip"
@@ -578,7 +607,8 @@ def _scan_window(pair_id, max_fm_id):
             full = len(fm_ids) == params["page_size"]
             new_cursor = fm_ids[-1] if full else end
             cursor.execute(
-                "UPDATE extract_task_build_progress SET cursor_fm_id = %s, last_error = NULL WHERE id = %s",
+                f"UPDATE extract_task_build_progress SET {cursor_column} = %s, last_error = NULL "
+                "WHERE id = %s",
                 [new_cursor, pair_id],
             )
             if not fm_ids:

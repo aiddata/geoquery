@@ -500,6 +500,9 @@ the contracts that matter for anything touching the database.
 - **A cursor means accounted for, not finished.** Every eligible feature below a
   pair's `cursor_fm_id` has a task row, is in an outstanding lease, or is covered
   by a pending rewind. Deleting a lease must leave one of those true.
+  `first_pass_cursor_fm_id` promises the same over first-pass collections only
+  (no ADM level, or at most `EXTRACT_FIRST_PASS_MAX_LEVEL`), which a pair
+  walks first. Every rewind lowers both.
 - **A lease is a page of work with an owner.** `extract_task_leases` holds the
   pages being computed: hundreds of rows, not billions. A worker can only
   complete a lease whose `token` still matches; anything that changes ownership

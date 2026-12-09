@@ -388,6 +388,7 @@ _UPSERT_PAIR_SQL = """
     ON CONFLICT (resource_ids, po_id) DO UPDATE SET
         current = true,
         cursor_fm_id = CASE WHEN p.current THEN p.cursor_fm_id ELSE 0 END,
+        first_pass_cursor_fm_id = CASE WHEN p.current THEN p.first_pass_cursor_fm_id ELSE 0 END,
         last_error = CASE WHEN p.current THEN p.last_error ELSE NULL END,
         retry_after = CASE WHEN p.current THEN p.retry_after ELSE now() END,
         dataset_id = EXCLUDED.dataset_id,
@@ -782,13 +783,16 @@ def _publish_dataset(cursor, scope):
     if scope.rewind_from is not None:
         cursor.execute(
             """
-            UPDATE extract_task_build_progress SET cursor_fm_id = %s
+            UPDATE extract_task_build_progress
+            SET cursor_fm_id = LEAST(cursor_fm_id, %(to)s),
+                first_pass_cursor_fm_id = LEAST(first_pass_cursor_fm_id, %(to)s)
             WHERE id IN (
                 SELECT id FROM extract_task_build_progress
-                WHERE dataset_id = %s AND cursor_fm_id > %s
+                WHERE dataset_id = %(dataset_id)s
+                  AND GREATEST(cursor_fm_id, first_pass_cursor_fm_id) > %(to)s
                 ORDER BY id FOR UPDATE)
             """,
-            [scope.rewind_from, dataset_id, scope.rewind_from],
+            {"to": scope.rewind_from, "dataset_id": dataset_id},
         )
     if scope.items:
         # The logged options' and resources' current pairs lost the tasks the
@@ -796,10 +800,11 @@ def _publish_dataset(cursor, scope):
         # whose tasks were all request-linked are rescanned for nothing.
         cursor.execute(
             """
-            UPDATE extract_task_build_progress SET cursor_fm_id = 0
+            UPDATE extract_task_build_progress SET cursor_fm_id = 0, first_pass_cursor_fm_id = 0
             WHERE id IN (
                 SELECT p.id FROM extract_task_build_progress p
-                WHERE p.dataset_id = %(dataset_id)s AND p.current AND p.cursor_fm_id > 0
+                WHERE p.dataset_id = %(dataset_id)s AND p.current
+                  AND GREATEST(p.cursor_fm_id, p.first_pass_cursor_fm_id) > 0
                   AND EXISTS (
                       SELECT 1 FROM extract_invalid_items i
                       WHERE i.scope_kind = 'dataset' AND i.scope_id = p.dataset_id
@@ -840,8 +845,13 @@ def _publish_collection(cursor, scope):
         # also account for features it skipped while this collection was dirty.
         cursor.execute("SELECT 1 FROM extract_task_build_progress WHERE current ORDER BY id FOR UPDATE")
         cursor.execute(
-            "UPDATE extract_task_build_progress SET cursor_fm_id = %s WHERE current AND cursor_fm_id > %s",
-            [rewind, rewind],
+            """
+            UPDATE extract_task_build_progress
+            SET cursor_fm_id = LEAST(cursor_fm_id, %(to)s),
+                first_pass_cursor_fm_id = LEAST(first_pass_cursor_fm_id, %(to)s)
+            WHERE current AND GREATEST(cursor_fm_id, first_pass_cursor_fm_id) > %(to)s
+            """,
+            {"to": rewind},
         )
     # Leases holding a feature this change invalidated, or one that no
     # longer exists. Sync runs on the primary, so a missing feat_map row is a

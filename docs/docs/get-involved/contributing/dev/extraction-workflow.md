@@ -42,6 +42,7 @@ Code references are to files under `backend/`.
 | Term | Meaning |
 |---|---|
 | **Cursor** (`cursor_fm_id`) | Per pair: how far through the fm_ids this pair has **accounted for**. Every eligible feature below it has a task row, is in an outstanding lease, or is covered by a pending rewind. It does *not* mean "finished". |
+| **First-pass cursor** (`first_pass_cursor_fm_id`) | The same promise, over first-pass collections only: those with no ADM level, or one at or below `EXTRACT_FIRST_PASS_MAX_LEVEL` (3). A pair walks it to the end before its full cursor moves, so ADM0–3 are done before the ADM4–5 features (India's ADM5 alone is two thirds of all features). Its effective value is the greater of the two cursors. Every rewind lowers both. |
 | **Cap** | The highest fm_id a pair may scan up to: `extract_eligible_max_fm_id()`, the highest fm_id in any non-upload collection. For a non-global dataset it's also limited by that dataset's coverage watermark. |
 | **Window** | One scan of up to `EXTRACT_TASK_LEASE_SCAN_WINDOW` (100,000) id positions after the cursor, within one transaction. |
 | **Page** | The features one lease covers: at most `EXTRACT_TASK_LEASE_PAGE_SIZE` (256), and fewer for slow pairs. |
@@ -114,7 +115,7 @@ Code references are to files under `backend/`.
 
 | Table | Key columns | Role |
 |---|---|---|
-| `extract_task_build_progress` (**pairs**) | `resource_ids`, `po_id`, `dataset_id`, `bucket`, `current`, `priority`, **`cursor_fm_id`**, `seconds_per_feature`, `last_error`, `retry_after` | One row per pair, unique on `(resource_ids, po_id)`. The old builder's table, reused. |
+| `extract_task_build_progress` (**pairs**) | `resource_ids`, `po_id`, `dataset_id`, `bucket`, `current`, `priority`, **`cursor_fm_id`**, **`first_pass_cursor_fm_id`**, `seconds_per_feature`, `last_error`, `retry_after` | One row per pair, unique on `(resource_ids, po_id)`. The old builder's table, reused. |
 | `extract_task_leases` | `progress_id` (the pair), `dataset_id`, `resource_ids`, `po_id`, **`fm_ids int[]`**, **`token`**, **`input_generations`** (epochs, JSON), `leased_at`, **`leased_until`**, `retry_after`, **`attempts`**, `last_error` | Outstanding pages. Hundreds of rows, not billions. |
 | `extract_coverage_progress` | `dataset_id` (primary key), **`covered_up_to_fm_id`**, `extent_hash` | One watermark per non-global dataset |
 | `coverage` | `(geom_id, dataset_id)`, `status` 0/1 | Cached containment answers |
@@ -408,13 +409,17 @@ transaction:
 #### 3b. Leasing a new page
 
 1. **Read the cap**, `extract_eligible_max_fm_id()`.
-2. **Find up to 64 candidate pairs**, ordered by `priority DESC, id`. A
+2. **Find up to 64 candidate pairs**, ordered by `priority DESC`, then pairs
+   still in their first pass before any in their second, then `id`. A
    candidate:
     - is current, and past its `retry_after` backoff;
     - has an active dataset and option, and an available dataset state;
     - isn't named by a targeted invalidation;
-    - has its cursor below its cap. For a non-global dataset the cap is
-      limited by the watermark, and no watermark means no work.
+    - has its cursor below its cap: the first-pass cursor while its first
+      pass is unfinished, the full cursor after. For a non-global dataset the
+      cap is limited by the watermark, and no watermark means no work; a first
+      pass that has caught up with the watermark waits for coverage rather
+      than starting the second pass early.
 3. **For each pair, scan up to 10 empty windows** before trying the next pair.
 
 **`_scan_window`**, one transaction with a 60 s statement timeout and 5 s lock
@@ -428,10 +433,14 @@ timeout:
    Because the scan holds the pair first, the publish either waits for this
    scan to commit and then lowers the cursor, or has already committed and the
    scan sees the lowered value.
-3. **Set the window** to `(cursor, min(cursor + scan window, cap)]`.
+3. **Choose the cursor.** Until the first-pass cursor (at least the full
+   cursor) reaches the end of feat_map, the scan walks it; after, the full
+   cursor. Set the window to `(cursor, min(cursor + scan window, cap)]`.
 4. **Find the collections that have features in the window**, share-lock their
    state rows (skipping locked ones), and compute the **barrier**, as in
-   coverage. The window ends just below it.
+   coverage. The window ends just below it. In the first pass, only
+   first-pass collections count, both here and in the page query: the
+   first-pass cursor vouches for nothing else.
 5. **Collect this pair's outstanding lease members** within the window.
 6. **Run the page query** (`_PAGE_SQL`), keeping features that:
     - are in an available, active, non-upload collection;

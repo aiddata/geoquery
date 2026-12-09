@@ -134,6 +134,28 @@ class SelectionAvailabilityTests(ReplicaReadsTestMixin, TestCase):
         self.assertEqual(result.options, {})
         self.assertEqual(result.datasets, {})
 
+    # -- the first-pass cursor (GEO-199) -----------------------------------------
+
+    def test_a_first_pass_cursor_vouches_for_a_first_pass_selection(self):
+        FeatureCollection.objects.filter(pk=self.fc.pk).update(group_level=2)
+        ExtractTaskBuildProgress.objects.filter(pk=self.pair(cursor=0).pk).update(
+            first_pass_cursor_fm_id=self.max_fm_id
+        )
+
+        result = self.available()
+
+        self.assertEqual(result.datasets, {self.dataset.id: 3})
+        self.assertEqual(result.live_dataset_ids, frozenset())
+
+    def test_a_first_pass_cursor_vouches_for_nothing_deferred(self):
+        FeatureCollection.objects.filter(pk=self.fc.pk).update(group_level=5)
+        ExtractTaskBuildProgress.objects.filter(pk=self.pair(cursor=0).pk).update(
+            first_pass_cursor_fm_id=self.max_fm_id
+        )
+        self.task(self.fms[0])
+
+        self.assert_reads_tasks(self.available())
+
     # -- falling back to the tasks ----------------------------------------------
 
     def assert_reads_tasks(self, result, expected=1):

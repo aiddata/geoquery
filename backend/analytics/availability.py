@@ -14,6 +14,9 @@ below it is accounted for: it has a task row, sits in an outstanding lease, or
 belongs to a scope whose durable rewind is still pending (see
 ExtractTaskBuildProgress). Rule those last two out (no overlapping lease, both
 scopes clean), and every eligible feature at or below the cursor has a task.
+A pair's first-pass cursor (GEO-199) makes the same promise for first-pass
+collections only, so a selection made up entirely of those may be vouched for
+by it as well: the effective cursor is then the greater of the two.
 So when, for every extract type of a dataset, some current pair's cursor has
 passed the selection's highest feature, the features processed are exactly the
 eligible ones: all of them for a global dataset, the covered ones
@@ -60,6 +63,7 @@ from django.db import connections, transaction
 from django.db.models import Q
 
 from analytics.changes import only_valid
+from analytics.first_pass import first_pass_sql
 from analytics.models import ExtractTask, ExtractTaskBuildProgress
 
 logger = logging.getLogger(__name__)
@@ -73,7 +77,8 @@ _CLEAN_STATE_SQL = """
     AND NOT (s.reset_tasks OR s.reset_coverage OR s.bootstrap_pending)
 """
 
-_SELECTION_SQL = f"""
+def _selection_sql():
+    return f"""
     SELECT
         (SELECT count(*) FROM feat_map fm WHERE fm.fc_id = ANY(%(fc_ids)s::int[])),
         (SELECT max(fm.id) FROM feat_map fm WHERE fm.fc_id = ANY(%(fc_ids)s::int[])),
@@ -85,12 +90,15 @@ _SELECTION_SQL = f"""
            AND {_CLEAN_STATE_SQL}),
         EXISTS (SELECT 1 FROM extract_invalid_items i
                 JOIN feat_map fm ON fm.id = i.item_id
-                WHERE i.item_kind = 'feature' AND fm.fc_id = ANY(%(fc_ids)s::int[]))
+                WHERE i.item_kind = 'feature' AND fm.fc_id = ANY(%(fc_ids)s::int[])),
+        NOT EXISTS (SELECT 1 FROM feature_collections fc
+                    WHERE fc.id = ANY(%(fc_ids)s::int[]) AND NOT {first_pass_sql("fc")})
 """
 
 # One row per requested extract type: how far its furthest current pair has
-# walked feat_map (NULL with no current pair), and whether anything about its
-# dataset or its in-flight work stops that cursor from vouching for it.
+# walked feat_map (NULL with no current pair), and how far over first-pass
+# collections; and whether anything about its dataset or its in-flight work
+# stops those cursors from vouching for it.
 _OPTIONS_SQL = f"""
     WITH in_flight AS (
         SELECT DISTINCT l.po_id
@@ -101,6 +109,9 @@ _OPTIONS_SQL = f"""
     )
     SELECT po.dataset_id, po.id, d.is_global,
            (SELECT max(p.cursor_fm_id) FROM extract_task_build_progress p
+            WHERE p.po_id = po.id AND p.current),
+           (SELECT max(GREATEST(p.first_pass_cursor_fm_id, p.cursor_fm_id))
+            FROM extract_task_build_progress p
             WHERE p.po_id = po.id AND p.current),
            EXISTS (SELECT 1 FROM extract_input_state s
                    WHERE s.kind = 'dataset' AND s.object_id = po.dataset_id
@@ -178,13 +189,19 @@ def selection_availability(
     params = {"fc_ids": fc_ids, "po_ids": po_ids}
     with _one_snapshot(using):
         with connections[using].cursor() as cursor:
-            cursor.execute(_SELECTION_SQL, params)
-            total, max_fm_id, never_leased, clean_collections, invalid_features = cursor.fetchone()
+            cursor.execute(_selection_sql(), params)
+            (total, max_fm_id, never_leased, clean_collections, invalid_features,
+             all_first_pass) = cursor.fetchone()
             if not total or not po_ids:
                 return Availability(total_features=total)
 
             cursor.execute(_OPTIONS_SQL, params)
-            options = cursor.fetchall()
+            # One cursor per option from here: the first-pass one when every
+            # selected collection is first-pass, the full one otherwise.
+            options = [
+                (dataset_id, po_id, is_global, first_pass_to if all_first_pass else walked_to, *rest)
+                for dataset_id, po_id, is_global, walked_to, first_pass_to, *rest in cursor.fetchall()
+            ]
 
             selection_trusted = not (
                 force_live

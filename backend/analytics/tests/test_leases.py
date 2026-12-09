@@ -76,7 +76,8 @@ class ClaimTests(LeaseTestCase):
         self.assertEqual(row.token, lease.token)
         self.assertEqual(row.input_generations, lease.generations.as_json())
         self.pair.refresh_from_db()
-        self.assertEqual(self.pair.cursor_fm_id, self.fms[-1].id)
+        # The collection has no ADM level, so it is walked in the first pass.
+        self.assertEqual(self.pair.first_pass_cursor_fm_id, self.fms[-1].id)
         self.assertIsNone(claim_lease())
 
     @override_settings(EXTRACT_TASK_LEASE_PAGE_SIZE=3, EXTRACT_TASK_LEASE_BLOCK_SIZE=3)
@@ -85,7 +86,7 @@ class ClaimTests(LeaseTestCase):
         self.assertEqual(first.fm_ids, [fm.id for fm in self.fms[:3]])
         self.assertEqual(second.fm_ids, [fm.id for fm in self.fms[3:6]])
         self.pair.refresh_from_db()
-        self.assertEqual(self.pair.cursor_fm_id, self.fms[5].id)
+        self.assertEqual(self.pair.first_pass_cursor_fm_id, self.fms[5].id)
 
     def test_a_scan_window_bounds_each_claim(self):
         start = self.fms[0].id - 1
@@ -96,11 +97,14 @@ class ClaimTests(LeaseTestCase):
 
     def test_a_claim_yields_after_ten_empty_windows(self):
         start = self.fms[0].id - 100
-        ExtractTaskBuildProgress.objects.filter(id=self.pair.id).update(cursor_fm_id=start)
+        ExtractTaskBuildProgress.objects.filter(id=self.pair.id).update(
+            cursor_fm_id=start, first_pass_cursor_fm_id=start
+        )
         with self.settings(EXTRACT_TASK_LEASE_SCAN_WINDOW=2):
             self.assertIsNone(claim_lease())
         self.pair.refresh_from_db()
-        self.assertEqual(self.pair.cursor_fm_id, start + 20)
+        # A first pass starts from the full cursor, and moves its own.
+        self.assertEqual(self.pair.first_pass_cursor_fm_id, start + 20)
 
     def test_windows_with_nothing_to_lease_advance_the_cursor(self):
         for fm in self.fms:
@@ -591,3 +595,76 @@ class HashCollisionTests(TestCase):
         self.assertFalse(ExtractTask.objects.filter(dataset_id=self.dataset.id, pair_id=self.pair.id).exists())
         self.pair.refresh_from_db()
         self.assertIn("collision", self.pair.last_error)
+
+
+class FirstPassTests(LeaseTestCase):
+    """GEO-199: a pair walks first-pass collections (no ADM level, or one at
+    or below EXTRACT_FIRST_PASS_MAX_LEVEL) before anything else.
+
+    The ADM5 collection is created first, so its features have the lowest
+    ids: in plain feat_map order they would be leased first.
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.dataset, cls.po, (cls.resource,) = make_dataset("first-pass")
+        cls.adm5, cls.adm5_fms = make_collection("fp-adm5", 4, level=5)
+        cls.adm1, cls.adm1_fms = make_collection("fp-adm1", 2, level=1)
+        cls.other, cls.other_fms = make_collection("fp-no-level", 1)
+        settle_inputs()
+        cls.pair = ExtractTaskBuildProgress.objects.get(dataset_id=cls.dataset.id, current=True)
+        cls.first_ids = sorted(fm.id for fm in cls.adm1_fms + cls.other_fms)
+        cls.max_id = max(fm.id for fm in cls.adm5_fms + cls.adm1_fms + cls.other_fms)
+
+    def test_the_first_pass_leases_only_first_pass_collections(self):
+        lease = claim_lease()
+        self.assertEqual(lease.fm_ids, self.first_ids)
+        self.pair.refresh_from_db()
+        self.assertEqual(self.pair.first_pass_cursor_fm_id, self.max_id)
+        self.assertEqual(self.pair.cursor_fm_id, 0)
+
+    def test_the_second_pass_does_the_rest(self):
+        claim_lease()
+        lease = claim_lease()
+        self.assertEqual(lease.fm_ids, [fm.id for fm in self.adm5_fms])
+        self.pair.refresh_from_db()
+        self.assertEqual(self.pair.cursor_fm_id, self.max_id)
+        self.assertIsNone(claim_lease())
+
+    @override_settings(EXTRACT_FIRST_PASS_MAX_LEVEL=5)
+    def test_the_cut_off_is_a_setting(self):
+        lease = claim_lease()
+        self.assertEqual(lease.fm_ids, sorted([fm.id for fm in self.adm5_fms] + self.first_ids))
+
+    def test_every_pair_finishes_its_first_pass_before_any_starts_its_second(self):
+        """The older pair would come first by id; its first pass is done, so
+        the newer pair's first pass goes ahead of its second."""
+        newer, _, _ = make_dataset("first-pass-newer")
+        settle_inputs()
+        newer_pair = ExtractTaskBuildProgress.objects.get(dataset_id=newer.id, current=True)
+        self.assertLess(self.pair.id, newer_pair.id)
+        ExtractTaskBuildProgress.objects.filter(id=self.pair.id).update(
+            first_pass_cursor_fm_id=self.max_id
+        )
+        lease = claim_lease()
+        self.assertEqual(lease.progress_id, newer_pair.id)
+        self.assertEqual(lease.fm_ids, self.first_ids)
+
+    def test_a_new_first_pass_collection_is_walked_before_the_second_pass(self):
+        ExtractTaskBuildProgress.objects.filter(id=self.pair.id).update(
+            first_pass_cursor_fm_id=self.max_id
+        )
+        _, added = make_collection("fp-adm2-later", 2, level=2)
+        settle_inputs()
+        lease = claim_lease()
+        self.assertEqual(lease.fm_ids, [fm.id for fm in added])
+
+    def test_a_deferred_collection_being_reset_does_not_hold_up_the_first_pass(self):
+        """Its features come first, and a collection being reset stops a scan
+        just before its lowest one. The first-pass cursor vouches for nothing
+        in it, so the first pass carries on past it."""
+        ExtractInputState.objects.filter(kind="collection", object_id=self.adm5.id).update(
+            reset_tasks=True
+        )
+        lease = claim_lease()
+        self.assertEqual(lease.fm_ids, self.first_ids)
