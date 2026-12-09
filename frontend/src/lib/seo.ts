@@ -1,5 +1,5 @@
 /** The production origin. Canonical and Open Graph URLs always point here. */
-export const SITE_URL = 'https://geoquery.aiddata.wm.edu';
+export const SITE_URL = 'https://prod.geoquery.org';
 
 export const SITE_NAME = 'AidData GeoQuery';
 

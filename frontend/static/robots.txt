@@ -4,5 +4,8 @@
 User-agent: *
 Disallow:
 
-Sitemap: https://geoquery.aiddata.wm.edu/sitemap.xml
+Sitemap: https://prod.geoquery.org/sitemap.xml
+# The docs' sitemap lists their pages on this host (/docs/, /about/, /updates/),
+# but it is only served by the Pages site itself: this host's /sitemap.xml is
+# the app's. Listing it here is what lets search engines accept it.
 Sitemap: https://docs.geoquery.org/sitemap.xml
