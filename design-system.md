@@ -44,9 +44,10 @@ A three-band triangle icon (gold `#F0B323`, dark green `#17493A`, sage `#70A095`
 
 - `geoquery_logo.svg`: for light backgrounds.
 - `geoquery_logo_white.svg`: for dark backgrounds (the artwork's inverse version). It has white lettering, and the middle band is lightened to `#3A7C67` so it still shows.
-- `favicon.svg` (the app's and the docs') and `geoquery_mark_white.svg` (app only): the icon on its own, for the favicon and narrow headers. The white mark is the inverse icon.
+- `favicon.svg`: the icon on its own, for the favicon (app and docs).
+- `geoquery_wordmark.svg` and `geoquery_wordmark_white.svg` (app only): the logo with the icon cut out. The app header switches to these only on screens too narrow for the full logo (under about 330px wide, such as 320px phones).
 
-The source artwork is `geoquery_logo_AL.zip`. It also has compact versions without the bar and a one-color black version; neither is used yet. In the header the logo has a soft glow (`--logo-glow`, turned off in high contrast). The logo's gold is its own color, not the `gold` token.
+The source artwork is `geoquery_logo_AL.zip`. It also has compact versions without the bar and a one-color black version; neither is used yet. The logo's gold is its own color, not the `gold` token.
 
 ---
 

@@ -33,7 +33,6 @@
   --foreground: #00231b;
   --muted-foreground: #495965;
   --eyebrow: #806536;
-  --logo-glow: drop-shadow(0 0 4px rgb(113 161 148 / .3));
   --danger-text: #b3122a;
 
   /* Lines and controls */
@@ -82,7 +81,6 @@
   --foreground: #fcfbfa;
   --muted-foreground: #d8dcdb;
   --eyebrow: #c9aa76;
-  --logo-glow: drop-shadow(0 0 10px rgb(255 255 255 / .28));
   --danger-text: #ff9aa6;
   --border: #3d5c52;
   --input: #70a095;
@@ -347,8 +345,6 @@ html {
 }
 .gq-header__home img {
   height: calc(1.7 * var(--gq-lh));
-  /* A soft halo to lift the logo off the header, as in the app */
-  filter: var(--logo-glow);
 }
 .gq-header__logo-dark,
 [data-md-color-scheme="slate"] .gq-header__logo-light {
@@ -887,14 +883,12 @@ html .md-footer-meta.md-typeset a:not(:focus, :hover),
     --muted-foreground: #2e3b44;
     --link: #00664f;
     --eyebrow: #5c4100;
-    --logo-glow: none;
     --input: #00231b;
   }
   [data-md-color-scheme="slate"] {
     --muted-foreground: #eef0ef;
     --link: #d4ecd0;
     --eyebrow: #e0cba6;
-    --logo-glow: none;
     --input: #b8ddb1;
   }
   .md-typeset a,

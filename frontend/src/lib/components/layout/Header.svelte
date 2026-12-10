@@ -6,8 +6,8 @@
 	import { ChevronUp, Menu as MenuIcon } from '@lucide/svelte';
 	import geoqueryLogo from '#lib/assets/geoquery_logo.svg';
 	import geoqueryLogoWhite from '#lib/assets/geoquery_logo_white.svg';
-	import geoqueryMark from '#lib/assets/favicon.svg';
-	import geoqueryMarkWhite from '#lib/assets/geoquery_mark_white.svg';
+	import geoqueryWordmark from '#lib/assets/geoquery_wordmark.svg';
+	import geoqueryWordmarkWhite from '#lib/assets/geoquery_wordmark_white.svg';
 
 	// Shown as text links on wide screens and in the menu on narrower ones.
 	// The same four links, in the same order, as the docs' header
@@ -62,22 +62,24 @@
 	class="sticky top-0 z-50 w-full border-b-[3px] border-gold bg-card shadow-card [--lh:calc(var(--text-base--line-height)*1em)]"
 >
 	<!-- Main Header -->
-	<!-- A size container, so the GeoQuery wordmark can drop out only when the
-	     row itself has no room left beside the controls. -->
+	<!-- A size container, so the GeoQuery logo can shrink to the room the row
+	     leaves beside the controls. -->
 	<div class="@container flex min-h-[calc(3*var(--lh))] items-center justify-between gap-3 px-4">
 		<!-- GeoQuery's logo; in dark mode, the inverse version (white lettering,
-		     lighter middle band). AidData's logo is in the footer. 24.5rem of
-		     content box (padding excluded) fits the ~250px logo, the row gap and
-		     the three icon-only controls (~128px); below that only the icon shows.
-		     A soft glow (.gq-logo-glow, layout.css) lifts it off the header. -->
-		<a href="/" class="gq-logo-glow flex shrink-0 items-center" aria-label="GeoQuery home">
-			<span class="hidden @min-[24.5rem]:contents">
-				<img src={geoqueryLogo} alt="" class="h-[calc(1.7*var(--lh))] w-auto dark:hidden" />
-				<img src={geoqueryLogoWhite} alt="" class="hidden h-[calc(1.7*var(--lh))] w-auto dark:block" />
+		     lighter middle band). AidData's logo is in the footer. The logo is
+		     1.7 lines tall where there's room; on narrow screens it shrinks to
+		     fit the row (100cqw) less the icon-only controls and gap (7rem).
+		     6.15 and 4.53 are the logo's and the wordmark's width:height ratios.
+		     Below 18.5rem the full logo would drop under ~30px tall, so the icon
+		     goes and the wordmark alone fills the room. -->
+		<a href="/" class="flex min-w-0 shrink-0 items-center" aria-label="GeoQuery home">
+			<span class="hidden @min-[18.5rem]:contents">
+				<img src={geoqueryLogo} alt="" class="h-[min(calc(1.7*var(--lh)),calc((100cqw_-_7rem)/6.15))] w-auto dark:hidden" />
+				<img src={geoqueryLogoWhite} alt="" class="hidden h-[min(calc(1.7*var(--lh)),calc((100cqw_-_7rem)/6.15))] w-auto dark:block" />
 			</span>
-			<span class="contents @min-[24.5rem]:hidden">
-				<img src={geoqueryMark} alt="" class="h-[calc(1.4*var(--lh))] w-auto dark:hidden" />
-				<img src={geoqueryMarkWhite} alt="" class="hidden h-[calc(1.4*var(--lh))] w-auto dark:block" />
+			<span class="contents @min-[18.5rem]:hidden">
+				<img src={geoqueryWordmark} alt="" class="h-[min(calc(1.7*var(--lh)),calc((100cqw_-_7rem)/4.53))] w-auto dark:hidden" />
+				<img src={geoqueryWordmarkWhite} alt="" class="hidden h-[min(calc(1.7*var(--lh)),calc((100cqw_-_7rem)/4.53))] w-auto dark:block" />
 			</span>
 		</a>
 

@@ -40,7 +40,6 @@
     --accent-foreground: #00231b;
     --muted-foreground: #495965;
     --eyebrow: #806536;
-    --logo-glow: drop-shadow(0 0 4px rgb(113 161 148 / .3));
     --danger-text: #b3122a;
 
     /* Lines and controls */
@@ -138,7 +137,6 @@
         --accent-foreground: #fcfbfa;
         --muted-foreground: #d8dcdb;
         --eyebrow: #c9aa76;
-        --logo-glow: drop-shadow(0 0 10px rgb(255 255 255 / .28));
         --danger-text: #ff9aa6;
 
         --border: #3d5c52;
@@ -181,7 +179,6 @@
         --muted-foreground: #2e3b44;
         --link: #00664f;
         --eyebrow: #5c4100;
-        --logo-glow: none;
         --warning-text: #5c4100;
         --border: #7b8985;
         --input: #00231b;
@@ -192,7 +189,6 @@
             --muted-foreground: #eef0ef;
             --link: #d4ecd0;
             --eyebrow: #e0cba6;
-            --logo-glow: none;
             --warning-text: #e0cba6;
             --border: #70a095;
             --input: #b8ddb1;
@@ -296,12 +292,6 @@
     --text-h1: clamp(1.9rem, 4vw, 2.6rem);
     --text-h1--line-height: 1.12;
     --text-h1--letter-spacing: -0.01em;
-}
-
-/* A soft halo around the GeoQuery logo in the header, to lift it off the
-   background (the dark green band in dark mode especially); none in high contrast */
-@utility gq-logo-glow {
-    filter: var(--logo-glow);
 }
 
 /* Raised card surface (§2) for elements that aren't the Card component: panels, list rows, floating boxes */
