@@ -40,13 +40,13 @@ Contrast ratios are WCAG 2.x, computed from the hex values. Colorblind checks us
 
 ### The GeoQuery logo
 
-A three-band triangle (sage `#71a194`, dark green `#2b4740`, gold `#efb225`) beside the GeoQuery wordmark in `#333333`. The files are in `frontend/src/lib/assets/` and `docs/assets/images/`:
+A three-band triangle icon (gold `#F0B323`, dark green `#17493A`, sage `#70A095`) beside the GeoQuery wordmark in `#333333`, with a three-color bar under "uery". The files are in `frontend/src/lib/assets/` and `docs/assets/images/`:
 
 - `geoquery_logo.svg`: for light backgrounds.
-- `geoquery_logo_white.svg`: for dark backgrounds. White lettering, and a thin light outline (`#e8f0ec`) round the triangle so the dark band doesn't vanish.
-- `favicon.svg` and `geoquery_mark_white.svg`: the triangle alone, for the favicon and narrow headers.
+- `geoquery_logo_white.svg`: for dark backgrounds (the artwork's inverse version). It has white lettering, and the middle band is lightened to `#3A7C67` so it still shows.
+- `favicon.svg` (the app's and the docs') and `geoquery_mark_white.svg` (app only): the icon on its own, for the favicon and narrow headers. The white mark is the inverse icon.
 
-The wordmark is outlined Nunito Sans (weight 680), standing in for the original artwork's typeface, with a hand-drawn flat-tailed Q. In the header the logo has a soft glow (`--logo-glow`; none in high contrast). The logo's gold is its own: it isn't the `gold` token.
+The source artwork is `geoquery_logo_AL.zip`. It also has compact versions without the bar and a one-color black version; neither is used yet. In the header the logo has a soft glow (`--logo-glow`, turned off in high contrast). The logo's gold is its own color, not the `gold` token.
 
 ---
 

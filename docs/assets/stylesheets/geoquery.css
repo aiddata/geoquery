@@ -346,7 +346,7 @@ html {
   width: auto;
 }
 .gq-header__home img {
-  height: calc(2.1 * var(--gq-lh));
+  height: calc(1.7 * var(--gq-lh));
   /* A soft halo to lift the logo off the header, as in the app */
   filter: var(--logo-glow);
 }
@@ -359,7 +359,7 @@ html {
 }
 @media screen and (max-width: 47.9375em) {
   .gq-header__home img {
-    height: calc(1.7 * var(--gq-lh));
+    height: calc(1.4 * var(--gq-lh));
   }
 }
 

@@ -65,20 +65,19 @@
 	<!-- A size container, so the GeoQuery wordmark can drop out only when the
 	     row itself has no room left beside the controls. -->
 	<div class="@container flex min-h-[calc(3*var(--lh))] items-center justify-between gap-3 px-4">
-		<!-- GeoQuery's logo; in dark mode, white lettering and a light outline
-		     round the triangle so its dark band reads. AidData's logo is in the
-		     footer. 26.5rem of content box (padding excluded) fits the ~280px logo,
-		     the row gap and the three icon-only controls (~128px); below that only
-		     the triangle shows. A soft glow (.gq-logo-glow, layout.css) lifts it off
-		     the header. -->
+		<!-- GeoQuery's logo; in dark mode, the inverse version (white lettering,
+		     lighter middle band). AidData's logo is in the footer. 24.5rem of
+		     content box (padding excluded) fits the ~250px logo, the row gap and
+		     the three icon-only controls (~128px); below that only the icon shows.
+		     A soft glow (.gq-logo-glow, layout.css) lifts it off the header. -->
 		<a href="/" class="gq-logo-glow flex shrink-0 items-center" aria-label="GeoQuery home">
-			<span class="hidden @min-[26.5rem]:contents">
-				<img src={geoqueryLogo} alt="" class="h-[calc(2.1*var(--lh))] w-auto dark:hidden" />
-				<img src={geoqueryLogoWhite} alt="" class="hidden h-[calc(2.1*var(--lh))] w-auto dark:block" />
+			<span class="hidden @min-[24.5rem]:contents">
+				<img src={geoqueryLogo} alt="" class="h-[calc(1.7*var(--lh))] w-auto dark:hidden" />
+				<img src={geoqueryLogoWhite} alt="" class="hidden h-[calc(1.7*var(--lh))] w-auto dark:block" />
 			</span>
-			<span class="contents @min-[26.5rem]:hidden">
-				<img src={geoqueryMark} alt="" class="h-[calc(1.7*var(--lh))] w-auto dark:hidden" />
-				<img src={geoqueryMarkWhite} alt="" class="hidden h-[calc(1.7*var(--lh))] w-auto dark:block" />
+			<span class="contents @min-[24.5rem]:hidden">
+				<img src={geoqueryMark} alt="" class="h-[calc(1.4*var(--lh))] w-auto dark:hidden" />
+				<img src={geoqueryMarkWhite} alt="" class="hidden h-[calc(1.4*var(--lh))] w-auto dark:block" />
 			</span>
 		</a>
 
