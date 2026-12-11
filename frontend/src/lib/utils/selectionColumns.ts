@@ -30,6 +30,28 @@ export function mergeColumns(
 	return { ...next, features };
 }
 
+/**
+ * `data` with the values of `columns` replaced by `values` (per feature id,
+ * from fetchSelectionValues). A feature missing from `values` has none.
+ */
+export function mergeValues(
+	data: SelectionPayload,
+	values: Record<string, Record<string, string | number | null>>,
+	columns: string[]
+): SelectionPayload {
+	const features: SelectionPayload['features'] = {};
+	for (const [id, record] of Object.entries(data.features)) {
+		const merged = { ...record };
+		for (const col of columns) {
+			const value = values[id]?.[col];
+			if (value === undefined) delete merged[col];
+			else merged[col] = value;
+		}
+		features[id] = merged;
+	}
+	return { ...data, features };
+}
+
 /** The columns a set of chart cards draws */
 export function cardColumns(cards: ChartCard[]): string[] {
 	const cols = new Set<string>();

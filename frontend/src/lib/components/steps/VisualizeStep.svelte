@@ -21,14 +21,14 @@
 	import { canVisualize, visualizeStepOffered } from '#lib/stores/visualize.js';
 	import { openDetail } from '#lib/stepDetail.js';
 	import { requestDatasets } from '#lib/utils/requestDatasets.js';
-	import { mergeColumns } from '#lib/utils/selectionColumns.js';
+	import { mergeColumns, mergeValues } from '#lib/utils/selectionColumns.js';
 	import { parseMeasure } from '#lib/utils/measures.js';
 	import { basemapStyle, followTheme } from '#lib/map/basemap.js';
 	import { addChoroplethLayers, refreshChoroplethTheme, fcFillId, fcLineId, fcSourceId } from '#lib/map/choropleth.js';
 	import { exportMapImage as drawMapExport } from '#lib/map/exportMapImage.js';
 	import { protomapsApiKey } from '#lib/map/protomapsKey.js';
 	import { resolvedTheme } from '#lib/stores/theme.js';
-	import { boundaryTileUrl, fetchFeatureIds, fetchSelectionData, type SelectionLayer, type SelectionPayload } from '#lib/api.js';
+	import { boundaryTileUrl, fetchFeatureIds, fetchSelectionData, fetchSelectionValues, type SelectionLayer, type SelectionPayload } from '#lib/api.js';
 	import {
 		PALETTES, DEFAULT_PALETTE, NO_VALUE_COLOR, quantileBreaks, equalBreaks, buildColorExpression,
 		fmt, prettyColumn, escapeHtml, computeStats
@@ -218,12 +218,11 @@
 		for (const col of missing) requested.add(col);
 		untrack(() => fetchingCols++);
 		const q = JSON.parse(key) as NonNullable<typeof query>;
-		fetchSelectionData({ ...q, columns: missing })
-			.then((result) => {
-				if (queryKey !== key || dataKey !== key) return;
-				data = mergeColumns(data, result, missing);
+		fetchSelectionValues({ ...q, columns: missing })
+			.then((values) => {
+				if (queryKey !== key || dataKey !== key || !data) return;
+				data = mergeValues(data, values, missing);
 				for (const col of missing) loadedCols.add(col);
-				syncChoices(result.layers);
 			})
 			.catch(console.error)
 			.finally(() => {

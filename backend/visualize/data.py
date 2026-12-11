@@ -19,7 +19,7 @@ from features.models import Feature, FeatMap
 from analytics.availability import Availability, selection_availability
 from analytics.models import ProcessingOption
 from analytics.services import RequestPlan, plan_progress, requested_resource_ids, resolve_request_plan
-from datasets.models import Dataset
+from datasets.models import Dataset, DatasetResource
 
 # Every read here is of finished extraction results and the boundaries and
 # metadata around them, so none of it needs read-after-write consistency, and
@@ -251,6 +251,10 @@ _EXPLORE_DEFAULT_KWARGS_SQL = "    AND et.kwargs IS NULL\n"
 # Values for named columns only (build_explore_data's ``columns``): the
 # visualize step asks for what it is showing rather than every column.
 _EXPLORE_COLUMN_FILTER_SQL = "    AND dr.name || '.' || ed.name = ANY(%s)\n"
+# With it, the tasks for the named columns' resources, before their results
+# are read: the column filter alone applies after every result has been
+# looked up, which is most of the query's time.
+_EXPLORE_TASK_RESOURCE_FILTER_SQL = "    AND et.resource_ids && %s::int[]\n"
 
 
 def _aggregate_data_rows(data_rows: list[dict], features: dict[str, dict]):
@@ -440,6 +444,63 @@ def build_request_data(request) -> dict:
     }
 
 
+def _explore_filters(fc_ids, po_ids, resource_ids, geom_ids, default_kwargs_only) -> tuple[str, list]:
+    """The WHERE narrowing build_explore_data's queries share, and its params."""
+    dataset_ids = _dataset_ids_for(po_ids)
+    filters = ""
+    params = [fc_ids, po_ids, dataset_ids, dataset_ids]
+    if resource_ids is not None:
+        filters += _EXPLORE_RESOURCE_FILTER_SQL
+        params.append(resource_ids)
+    if geom_ids is not None:
+        filters += _EXPLORE_FEATURE_FILTER_SQL
+        params.append(geom_ids)
+    if default_kwargs_only:
+        filters += _EXPLORE_DEFAULT_KWARGS_SQL
+    return filters, params
+
+
+def _explore_values_query(filters: str, params: list, columns: list[str] | None) -> tuple[str, list]:
+    sql = _EXPLORE_EXTRACT_DATA_SQL + filters
+    params = list(params)
+    if columns is not None:
+        # Column names start with their resource's name, which is unique
+        names = {col.partition(".")[0] for col in columns}
+        resource_ids = list(
+            DatasetResource.objects.using(_DB).filter(name__in=names).values_list("id", flat=True)
+        )
+        sql += _EXPLORE_TASK_RESOURCE_FILTER_SQL + _EXPLORE_COLUMN_FILTER_SQL
+        params += [resource_ids, list(columns)]
+    # Singleton rows first, so a current pair's grouped value for the same
+    # cell is applied after them and kept.
+    sql += "    ORDER BY preferred\n"
+    return sql, params
+
+
+def build_explore_values(
+    fc_ids: list[int],
+    po_ids: list[int],
+    columns: list[str],
+    resource_ids: list[int] | None = None,
+    geom_ids: list[int] | None = None,
+    default_kwargs_only: bool = False,
+) -> dict[str, dict]:
+    """Only the values of ``columns``, per feature id: what build_explore_data
+    would put in its features for them, without listing the columns or
+    describing the features again. For a caller that already has those and
+    is filling in a column (the visualize step)."""
+    if not columns:
+        return {}
+    filters, params = _explore_filters(fc_ids, po_ids, resource_ids, geom_ids, default_kwargs_only)
+    sql, params = _explore_values_query(filters, params, columns)
+    with connections[_DB].cursor() as cursor:
+        cursor.execute(sql, params)
+        rows = _dictfetchall(cursor)
+    features: dict[str, dict] = {str(row["geom_id"]): {} for row in rows}
+    _aggregate_data_rows(rows, features)
+    return features
+
+
 def build_explore_data(
     fc_ids: list[int],
     po_ids: list[int],
@@ -466,25 +527,8 @@ def build_explore_data(
     ``columns`` limits the values sent to those columns. Every computed column
     is still listed and described, so the caller can ask for others later.
     """
-    dataset_ids = _dataset_ids_for(po_ids)
-    filters = ""
-    params = [fc_ids, po_ids, dataset_ids, dataset_ids]
-    if resource_ids is not None:
-        filters += _EXPLORE_RESOURCE_FILTER_SQL
-        params.append(resource_ids)
-    if geom_ids is not None:
-        filters += _EXPLORE_FEATURE_FILTER_SQL
-        params.append(geom_ids)
-    if default_kwargs_only:
-        filters += _EXPLORE_DEFAULT_KWARGS_SQL
-    values_sql = _EXPLORE_EXTRACT_DATA_SQL + filters
-    values_params = list(params)
-    if columns is not None:
-        values_sql += _EXPLORE_COLUMN_FILTER_SQL
-        values_params.append(list(columns))
-    # Singleton rows first, so a current pair's grouped value for the same
-    # cell is applied after them and kept.
-    values_sql += "    ORDER BY preferred\n"
+    filters, params = _explore_filters(fc_ids, po_ids, resource_ids, geom_ids, default_kwargs_only)
+    values_sql, values_params = _explore_values_query(filters, params, columns)
 
     with _one_snapshot():
         feature_filter = {"fc_id__in": fc_ids}
@@ -533,7 +577,12 @@ def build_explore_data(
 
 
 def build_selection_data(
-    user, fc_ids: list[int], feature_ids: list[int], datasets: list[dict], columns: list[str] | None = None
+    user,
+    fc_ids: list[int],
+    feature_ids: list[int],
+    datasets: list[dict],
+    columns: list[str] | None = None,
+    values_only: bool = False,
 ) -> dict:
     """The visualize step's payload: the values already computed for a
     selection and cart that haven't been submitted as a request.
@@ -551,6 +600,8 @@ def build_selection_data(
 
     ``columns`` limits the values sent to the columns the page is showing
     (see build_explore_data); ``columns`` and ``layers`` still list them all.
+    With ``values_only`` as well, the payload is just ``features`` with those
+    values (build_explore_values): the page fetching a column it has listed.
 
     The caller narrows ``fc_ids`` to collections the user may see;
     ``resolve_request_plan`` applies the same rule to datasets and features.
@@ -565,6 +616,13 @@ def build_selection_data(
             continue
         po_ids.update(po.id for po in resolved.pos)
         resource_ids.update(r.id for r in resolved.resources)
+
+    if values_only:
+        features = build_explore_values(
+            fc_ids, sorted(po_ids), columns or [], sorted(resource_ids),
+            geom_ids=feature_ids, default_kwargs_only=True,
+        )
+        return {"features": features}
 
     payload = build_explore_data(
         fc_ids,

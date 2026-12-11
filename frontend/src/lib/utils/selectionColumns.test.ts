@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { SelectionPayload } from '#lib/api.js';
-import { cardColumns, mergeColumns } from './selectionColumns';
+import { cardColumns, mergeColumns, mergeValues } from './selectionColumns';
 
 function payload(columns: string[], features: SelectionPayload['features']): SelectionPayload {
 	return {
@@ -43,6 +43,22 @@ describe('mergeColumns', () => {
 
 		expect(mergeColumns(prev, next, []).features['1']).toEqual({ name: 'One', fc: 'fc', a: 3 });
 		expect(mergeColumns(null, next, [])).toBe(next);
+	});
+});
+
+describe('mergeValues', () => {
+	test('fills in the columns fetched and leaves the rest', () => {
+		const data = payload(['a', 'b'], {
+			'1': { name: 'One', fc: 'fc', b: 2 },
+			'2': { name: 'Two', fc: 'fc', a: 5, b: 3 }
+		});
+
+		const merged = mergeValues(data, { '1': { a: 1 } }, ['a']);
+
+		expect(merged.features['1']).toEqual({ name: 'One', fc: 'fc', a: 1, b: 2 });
+		// No value came for feature 2: an old one isn't kept
+		expect(merged.features['2']).toEqual({ name: 'Two', fc: 'fc', b: 3 });
+		expect(merged.columns).toEqual(['a', 'b']);
 	});
 });
 

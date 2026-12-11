@@ -13,6 +13,7 @@ from django.contrib.auth import get_user_model
 from visualize.data import (
     build_explore_available,
     build_explore_data,
+    build_explore_values,
     build_request_data,
     build_selection_data,
 )
@@ -449,6 +450,36 @@ class VisualizeDataTestCase(ReplicaReadsTestMixin, TestCase):
             result["features"][str(self.feature.id)], {"name": "Feature A", "fc": "fc1", "boundary.iso": "ABC"}
         )
 
+    def test_build_explore_values_sends_only_the_values_of_the_columns_asked_for(self):
+        wanted = DatasetResource.objects.create(dataset=self.dataset, name="ds1-v1", path="a.tif")
+        other = DatasetResource.objects.create(dataset=self.dataset, name="ds1-v2", path="b.tif")
+        self._task(self.fm, wanted, 1.0)
+        self._task(self.fm, other, 2.0)
+
+        values = build_explore_values([self.fc.id], [self.po.id], ["ds1-v1.mean"])
+
+        self.assertEqual(values, {str(self.feature.id): {"ds1-v1.mean": 1.0}})
+        self.assertEqual(build_explore_values([self.fc.id], [self.po.id], []), {})
+
+    def test_build_explore_values_reads_a_column_from_a_grouped_task(self):
+        # A grouped task covering the column's resource and another one
+        wanted = DatasetResource.objects.create(dataset=self.dataset, name="ds1-g1", path="a.tif")
+        other = DatasetResource.objects.create(dataset=self.dataset, name="ds1-g2", path="b.tif")
+        pair = ExtractTaskBuildProgress.objects.create(
+            resource_ids=[wanted.id, other.id], po=self.po, dataset_id=self.dataset.id, current=True,
+        )
+        task = ExtractTask.objects.create(
+            resource_ids=[wanted.id, other.id], dataset_id=self.dataset.id, fm=self.fm, po=self.po,
+            status=1, pair_id=pair.id,
+        )
+        ExtractData.objects.create(
+            dataset_id=self.dataset.id, extract_task=task, name="mean", float_values=[1.5, 2.5]
+        )
+
+        values = build_explore_values([self.fc.id], [self.po.id], ["ds1-g1.mean"])
+
+        self.assertEqual(values, {str(self.feature.id): {"ds1-g1.mean": 1.5}})
+
     def _make_public(self):
         """resolve_request_plan only resolves what the caller may see."""
         Dataset.objects.filter(pk=self.dataset.pk).update(public=True)
@@ -597,6 +628,12 @@ class VisualizeDataTestCase(ReplicaReadsTestMixin, TestCase):
         record = result["features"][str(self.feature.id)]
         self.assertEqual(record["ds1-s1.mean"], 1.0)
         self.assertNotIn("ds1-s2.mean", record)
+
+        values = build_selection_data(
+            user, [self.fc.id], [self.feature.id], [{"datasetName": "ds1", "extractTypes": ["mean"]}],
+            columns=["ds1-s2.mean"], values_only=True,
+        )
+        self.assertEqual(values, {"features": {str(self.feature.id): {"ds1-s2.mean": 2.0}}})
 
     def test_compute_selection_queues_the_missing_tasks_without_a_request(self):
         from visualize.tasks import compute_selection

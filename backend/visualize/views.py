@@ -131,7 +131,7 @@ class SelectionDataView(APIView):
     """
     POST /api/visualize/selection/
         {"fcIds": [...], "featureIds": [...], "datasets": [...], "compute": true,
-         "columns": [...]}
+         "columns": [...], "valuesOnly": true}
 
     The visualize step's data: values computed so far for the boundaries and
     datasets chosen in the request steps, with no request submitted.
@@ -146,6 +146,8 @@ class SelectionDataView(APIView):
     With ``columns``, features carry values for those columns only; the page
     asks for what it shows. ``columns`` and ``layers`` in the response still
     list every column computed so far. Without it, every value is sent.
+    With ``valuesOnly`` too, the response is just ``{"features": {id: {column:
+    value}}}``: for filling in a column the page already lists.
     """
 
     # Authentication left at the project default so catalog grants resolve.
@@ -170,13 +172,20 @@ class SelectionDataView(APIView):
             not isinstance(columns, list) or not all(isinstance(c, str) for c in columns)
         ):
             return Response({"error": "columns must be a list of strings"}, status=400)
+        values_only = body.get("valuesOnly") is True
+        if values_only and columns is None:
+            return Response({"error": "valuesOnly needs columns"}, status=400)
 
         fc_ids = list(
             visible_feature_collections(request.user)
             .filter(id__in=fc_ids)
             .values_list("id", flat=True)
         )
-        payload = build_selection_data(request.user, fc_ids, feature_ids, datasets, columns=columns)
+        payload = build_selection_data(
+            request.user, fc_ids, feature_ids, datasets, columns=columns, values_only=values_only
+        )
+        if values_only:
+            return Response(payload)
         payload["computing"] = False
         if body.get("compute") is True and payload.get("progress", {}).get("pending"):
             compute_selection.delay(

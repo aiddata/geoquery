@@ -81,6 +81,7 @@ class BetaGateTests(TestCase):
             {"fcIds": [1], "featureIds": [1], "datasets": ["x"]},
             {"fcIds": [1], "featureIds": [1], "datasets": [{"datasetName": "x"}], "columns": "a.mean"},
             {"fcIds": [1], "featureIds": [1], "datasets": [{"datasetName": "x"}], "columns": [1]},
+            {"fcIds": [1], "featureIds": [1], "datasets": [{"datasetName": "x"}], "valuesOnly": True},
         ):
             with self.subTest(body=body):
                 response = self.client.post(url, body, content_type="application/json")
@@ -121,6 +122,26 @@ class BetaGateTests(TestCase):
         )
 
         self.assertEqual(build.call_args.kwargs["columns"], ["r.mean"])
+        self.assertFalse(build.call_args.kwargs["values_only"])
+
+    @mock.patch("visualize.views.compute_selection")
+    @mock.patch("visualize.views.build_selection_data", return_value={"features": {}})
+    def test_selection_values_only_returns_just_the_values(self, build, compute):
+        from features.models import FeatureCollection
+
+        fc = FeatureCollection.objects.create(name="shown4", path="/x", active=True, public=True)
+        self.sign_in_beta_tester()
+
+        response = self.client.post(
+            reverse("visualize:selection-data"),
+            {"fcIds": [fc.id], "featureIds": [5], "datasets": [{"datasetName": "x"}], "columns": ["r.mean"],
+             "valuesOnly": True, "compute": True},
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.json(), {"features": {}})
+        self.assertTrue(build.call_args.kwargs["values_only"])
+        compute.delay.assert_not_called()
 
     @mock.patch("visualize.views.compute_selection")
     @mock.patch("visualize.views.build_selection_data")
