@@ -14,7 +14,7 @@
 {/snippet}
 
 <section class="mx-auto max-w-6xl px-6 py-16 md:py-20" aria-labelledby="how-heading">
-	<h2 id="how-heading" class="max-w-2xl text-h2">From a question to an answer in three steps…</h2>
+	<h2 id="how-heading" class="max-w-2xl text-h2">From a question to an answer in three steps.</h2>
 	<ol class="mt-10 grid gap-8 md:grid-cols-3">
 		<li>
 			{@render step(1, 'Select boundary')}
@@ -45,7 +45,7 @@
 	</ol>
 
 	<div class="mt-20" role="group" aria-labelledby="reproduce-heading">
-		<h2 id="reproduce-heading" class="text-center text-h2">…with results you can reproduce.</h2>
+		<h2 id="reproduce-heading" class="text-right text-h2">With results you can reproduce.</h2>
 		<div class="mt-10 grid gap-6 md:grid-cols-2">
 			<article class="card-surface flex flex-col p-6">
 				<Link2 class="size-6 text-primary" aria-hidden="true" />
