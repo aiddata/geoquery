@@ -591,6 +591,11 @@ export async function fetchSelectionData(payload: {
 	datasets: RequestDataset[];
 	/** Queue whatever isn't computed yet */
 	compute?: boolean;
+	/**
+	 * Send values only for these columns. `columns` and `layers` still list
+	 * every column computed so far. Left out, every value is sent.
+	 */
+	columns?: string[];
 }): Promise<SelectionPayload> {
 	const response = await apiFetch('/api/visualize/selection/', {
 		method: 'POST',

@@ -130,7 +130,8 @@ class ExploreDataView(APIView):
 class SelectionDataView(APIView):
     """
     POST /api/visualize/selection/
-        {"fcIds": [...], "featureIds": [...], "datasets": [...], "compute": true}
+        {"fcIds": [...], "featureIds": [...], "datasets": [...], "compute": true,
+         "columns": [...]}
 
     The visualize step's data: values computed so far for the boundaries and
     datasets chosen in the request steps, with no request submitted.
@@ -141,6 +142,10 @@ class SelectionDataView(APIView):
 
     With ``compute``, whatever is still pending is queued at request priority
     (``compute_selection``), so the page can poll without it until done.
+
+    With ``columns``, features carry values for those columns only; the page
+    asks for what it shows. ``columns`` and ``layers`` in the response still
+    list every column computed so far. Without it, every value is sent.
     """
 
     # Authentication left at the project default so catalog grants resolve.
@@ -160,13 +165,18 @@ class SelectionDataView(APIView):
             return Response({"error": "fcIds, featureIds and datasets are required"}, status=400)
         if not all(isinstance(d, dict) for d in datasets):
             return Response({"error": "datasets must be a list of objects"}, status=400)
+        columns = body.get("columns")
+        if columns is not None and (
+            not isinstance(columns, list) or not all(isinstance(c, str) for c in columns)
+        ):
+            return Response({"error": "columns must be a list of strings"}, status=400)
 
         fc_ids = list(
             visible_feature_collections(request.user)
             .filter(id__in=fc_ids)
             .values_list("id", flat=True)
         )
-        payload = build_selection_data(request.user, fc_ids, feature_ids, datasets)
+        payload = build_selection_data(request.user, fc_ids, feature_ids, datasets, columns=columns)
         payload["computing"] = False
         if body.get("compute") is True and payload.get("progress", {}).get("pending"):
             compute_selection.delay(

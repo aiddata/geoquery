@@ -21,6 +21,7 @@
 	import { canVisualize, visualizeStepOffered } from '#lib/stores/visualize.js';
 	import { openDetail } from '#lib/stepDetail.js';
 	import { requestDatasets } from '#lib/utils/requestDatasets.js';
+	import { mergeColumns } from '#lib/utils/selectionColumns.js';
 	import { parseMeasure } from '#lib/utils/measures.js';
 	import { basemapStyle, followTheme } from '#lib/map/basemap.js';
 	import { addChoroplethLayers, refreshChoroplethTheme, fcFillId, fcLineId, fcSourceId } from '#lib/map/choropleth.js';
@@ -43,9 +44,21 @@
 	onMount(() => currentStep.set('visualize'));
 
 	// ── Data for the selection and cart ───────────────────────────────────────
+	// Values come only for the columns on screen (GEO-219): every column is
+	// listed from the start, and the values for one are fetched the first time
+	// the map, the popup or a chart shows it. Polling refreshes those.
 	let data = $state<SelectionPayload | null>(null);
+	// The query `data` answers, so values for one selection aren't merged into another's
+	let dataKey = $state<string | null>(null);
 	let loading = $state(false);
 	let loadError = $state('');
+	// Columns `data` has values for, and columns being fetched
+	let loadedCols = new Set<string>();
+	let requestedCols = new Set<string>();
+	let fetchingCols = $state(0);
+	// The columns the charts draw, once they've been opened
+	let chartCols = $state<string[]>([]);
+	let chartsOpened = $state(false);
 
 	// Boundaries are saved as they're picked, so a whole boundary set's
 	// features may not be resolved yet (a reload, say): resolve them here,
@@ -86,12 +99,21 @@
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		loading = true;
 		loadError = '';
+		loadedCols = new Set();
+		requestedCols = new Set();
 
 		const load = async (compute: boolean, wait: number) => {
+			// The first load asks for whatever is on screen already (nothing on a
+			// first visit; the mapped column when the cart changes); polls
+			// refresh what has been loaded since
+			const first = compute;
+			const sent = first ? untrack(() => wantedColumns) : [...loadedCols];
 			try {
-				const result = await fetchSelectionData({ ...q, compute });
+				const result = await fetchSelectionData({ ...q, compute, columns: sent });
 				if (cancelled) return;
-				data = result;
+				data = mergeColumns(first ? null : data, result, sent);
+				dataKey = key;
+				for (const col of sent) loadedCols.add(col);
 				syncChoices(result.layers);
 				if (result.progress.pending > 0) {
 					timer = setTimeout(() => load(false, Math.min(wait * 1.5, POLL_MAX_MS)), wait);
@@ -177,6 +199,37 @@
 			if (col) cols.push(col);
 		}
 		return cols;
+	});
+
+	// Every column on screen: mapped, in the popup, or in a chart
+	const wantedColumns = $derived([...new Set([...popupColumns, ...(chartsOpened ? chartCols : [])])]);
+
+	// Fetch the values for columns on screen that haven't been loaded yet
+	$effect(() => {
+		const key = queryKey;
+		const current = data;
+		const wanted = wantedColumns;
+		if (!key || !current || dataKey !== key) return;
+		const missing = wanted.filter(
+			(col) => current.columns.includes(col) && !loadedCols.has(col) && !requestedCols.has(col)
+		);
+		if (!missing.length) return;
+		const requested = requestedCols;
+		for (const col of missing) requested.add(col);
+		untrack(() => fetchingCols++);
+		const q = JSON.parse(key) as NonNullable<typeof query>;
+		fetchSelectionData({ ...q, columns: missing })
+			.then((result) => {
+				if (queryKey !== key || dataKey !== key) return;
+				data = mergeColumns(data, result, missing);
+				for (const col of missing) loadedCols.add(col);
+				syncChoices(result.layers);
+			})
+			.catch(console.error)
+			.finally(() => {
+				for (const col of missing) requested.delete(col);
+				fetchingCols--;
+			});
 	});
 
 	// New datasets start on their first computed measure and latest computed
@@ -382,6 +435,11 @@
 	$effect(() => {
 		void activeColumn; void currentPalette; void currentMethod; void fcOnMap; void data;
 		if (mapReady) void applyColors();
+	});
+
+	// Kept once opened, so going back and forth doesn't rebuild the charts
+	$effect(() => {
+		if (activeTab === 'charts') chartsOpened = true;
 	});
 
 	// The canvas has no size while the charts cover it: resize on return
@@ -640,6 +698,11 @@
 				<div class="pointer-events-none absolute inset-0 z-10 flex items-center justify-center" aria-hidden="true">
 					<Loading label="Loading the data for your selection…" class="card-surface px-6 py-5" />
 				</div>
+			{:else if activeTab === 'map' && fetchingCols > 0}
+				<!-- While the values for a newly shown column load -->
+				<div class="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+					<Loading label="Loading values…" class="card-surface px-6 py-5" />
+				</div>
 			{/if}
 			{#if activeTab === 'map' && currentBreaks && activeColumn}
 				<div class="card-surface absolute bottom-6 left-3 z-10 w-56 p-3">
@@ -649,12 +712,27 @@
 					<MapLegend palette={PALETTES[currentPalette].colors} breaks={currentBreaks} />
 				</div>
 			{/if}
-			{#if activeTab === 'charts' && data}
-				<div class="absolute inset-0 z-10 overflow-auto bg-background">
+			{#if chartsOpened && data}
+				<div
+					class="absolute inset-0 z-10 overflow-auto bg-background {activeTab !== 'charts' ? 'invisible pointer-events-none' : ''}"
+				>
 					{#await loadChartPanel()}
 						<Loading label="Loading charts…" class="h-full justify-center" />
 					{:then { default: ChartPanel }}
-						<ChartPanel {data} inlineExport={false} bind:this={chartPanel} bind:chartCount bind:exporting={exportingCharts} />
+						<ChartPanel
+							{data}
+							inlineExport={false}
+							bind:this={chartPanel}
+							bind:chartCount
+							bind:exporting={exportingCharts}
+							onColumns={(cols) => (chartCols = cols)}
+						/>
+						{#if fetchingCols > 0}
+							<!-- While the values for the charts' columns load -->
+							<div class="absolute inset-0 flex items-center justify-center bg-background">
+								<Loading label="Loading charts…" />
+							</div>
+						{/if}
 					{/await}
 				</div>
 			{/if}

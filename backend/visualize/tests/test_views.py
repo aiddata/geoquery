@@ -79,6 +79,8 @@ class BetaGateTests(TestCase):
             {"fcIds": [], "featureIds": [1], "datasets": [{"datasetName": "x"}]},
             {"fcIds": ["a"], "featureIds": [1], "datasets": [{"datasetName": "x"}]},
             {"fcIds": [1], "featureIds": [1], "datasets": ["x"]},
+            {"fcIds": [1], "featureIds": [1], "datasets": [{"datasetName": "x"}], "columns": "a.mean"},
+            {"fcIds": [1], "featureIds": [1], "datasets": [{"datasetName": "x"}], "columns": [1]},
         ):
             with self.subTest(body=body):
                 response = self.client.post(url, body, content_type="application/json")
@@ -103,6 +105,22 @@ class BetaGateTests(TestCase):
         self.assertEqual(fc_ids, [visible.id])
         self.assertEqual(feature_ids, [5])
         self.assertEqual(datasets, [{"datasetName": "x"}])
+        self.assertIsNone(build.call_args.kwargs["columns"])
+
+    @mock.patch("visualize.views.build_selection_data", return_value={"columns": []})
+    def test_selection_data_passes_the_columns_asked_for(self, build):
+        from features.models import FeatureCollection
+
+        fc = FeatureCollection.objects.create(name="shown3", path="/x", active=True, public=True)
+        self.sign_in_beta_tester()
+
+        self.client.post(
+            reverse("visualize:selection-data"),
+            {"fcIds": [fc.id], "featureIds": [5], "datasets": [{"datasetName": "x"}], "columns": ["r.mean"]},
+            content_type="application/json",
+        )
+
+        self.assertEqual(build.call_args.kwargs["columns"], ["r.mean"])
 
     @mock.patch("visualize.views.compute_selection")
     @mock.patch("visualize.views.build_selection_data")

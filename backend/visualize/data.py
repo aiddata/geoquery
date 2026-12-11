@@ -175,9 +175,7 @@ _REQUEST_EXTRACT_DATA_SQL = """
 # inputs and results remain valid. "preferred" marks a current pair's
 # result, so where a feature has both that and a singleton request task for
 # the same resource, the pair's value wins (see _aggregate_data_rows).
-_EXPLORE_EXTRACT_DATA_SQL = """
-    SELECT
-        fm.geom_id AS geom_id,
+_EXPLORE_COLUMN_FIELDS_SQL = """
         dr.name AS resource_name,
         dr.label AS resource_label,
         d.short_name AS dataset_short_name,
@@ -186,11 +184,8 @@ _EXPLORE_EXTRACT_DATA_SQL = """
         po.dataset_id AS po_dataset_id,
         po.short_name AS po_short_name,
         et.kwargs AS task_kwargs,
-        ed.name AS name,
-        u.int_value AS int_value,
-        u.float_value AS float_value,
-        u.str_value AS str_value,
-        cardinality(et.resource_ids) > 1 AS preferred
+        ed.name AS name"""
+_EXPLORE_FROM_SQL = """
     FROM extract_data ed
     INNER JOIN extract_valid_tasks et
         ON et.dataset_id = ed.dataset_id AND et.id = ed.extract_task_id
@@ -219,6 +214,25 @@ _EXPLORE_EXTRACT_DATA_SQL = """
            OR EXISTS (SELECT 1 FROM extract_task_build_progress p
                       WHERE p.id = et.pair_id AND p.current))
 """
+_EXPLORE_EXTRACT_DATA_SQL = f"""
+    SELECT
+        fm.geom_id AS geom_id,{_EXPLORE_COLUMN_FIELDS_SQL},
+        u.int_value AS int_value,
+        u.float_value AS float_value,
+        u.str_value AS str_value,
+        cardinality(et.resource_ids) > 1 AS preferred{_EXPLORE_FROM_SQL}"""
+
+# The columns the same rows make, with what _aggregate_data_rows needs to
+# describe them, but no values: for a caller asking for values of only some
+# columns (build_explore_data's ``columns``). The value fields come back NULL
+# so the rows go through _aggregate_data_rows unchanged.
+_EXPLORE_COLUMNS_SQL = f"""
+    SELECT DISTINCT
+        NULL::int AS geom_id,{_EXPLORE_COLUMN_FIELDS_SQL},
+        NULL::int AS int_value,
+        NULL::float AS float_value,
+        NULL::text AS str_value,
+        false AS preferred{_EXPLORE_FROM_SQL}"""
 
 # Optional narrowing appended to _EXPLORE_EXTRACT_DATA_SQL when the caller
 # names specific resources (the MCP server's `years=`/`resources=` arguments).
@@ -233,6 +247,10 @@ _EXPLORE_RESOURCE_FILTER_SQL = "    AND u.resource_id = ANY(%s)\n"
 # for the defaults the selection asked for.
 _EXPLORE_FEATURE_FILTER_SQL = "    AND fm.geom_id = ANY(%s)\n"
 _EXPLORE_DEFAULT_KWARGS_SQL = "    AND et.kwargs IS NULL\n"
+
+# Values for named columns only (build_explore_data's ``columns``): the
+# visualize step asks for what it is showing rather than every column.
+_EXPLORE_COLUMN_FILTER_SQL = "    AND dr.name || '.' || ed.name = ANY(%s)\n"
 
 
 def _aggregate_data_rows(data_rows: list[dict], features: dict[str, dict]):
@@ -428,6 +446,7 @@ def build_explore_data(
     resource_ids: list[int] | None = None,
     geom_ids: list[int] | None = None,
     default_kwargs_only: bool = False,
+    columns: list[str] | None = None,
 ) -> dict:
     """Build the visualization payload for the explore page.
 
@@ -443,30 +462,43 @@ def build_explore_data(
     visualize step's selection can be part of a boundary set), and
     ``default_kwargs_only`` drops results computed with custom options; see
     build_selection_data.
+
+    ``columns`` limits the values sent to those columns. Every computed column
+    is still listed and described, so the caller can ask for others later.
     """
     dataset_ids = _dataset_ids_for(po_ids)
-    sql = _EXPLORE_EXTRACT_DATA_SQL
+    filters = ""
     params = [fc_ids, po_ids, dataset_ids, dataset_ids]
     if resource_ids is not None:
-        sql += _EXPLORE_RESOURCE_FILTER_SQL
+        filters += _EXPLORE_RESOURCE_FILTER_SQL
         params.append(resource_ids)
     if geom_ids is not None:
-        sql += _EXPLORE_FEATURE_FILTER_SQL
+        filters += _EXPLORE_FEATURE_FILTER_SQL
         params.append(geom_ids)
     if default_kwargs_only:
-        sql += _EXPLORE_DEFAULT_KWARGS_SQL
+        filters += _EXPLORE_DEFAULT_KWARGS_SQL
+    values_sql = _EXPLORE_EXTRACT_DATA_SQL + filters
+    values_params = list(params)
+    if columns is not None:
+        values_sql += _EXPLORE_COLUMN_FILTER_SQL
+        values_params.append(list(columns))
     # Singleton rows first, so a current pair's grouped value for the same
     # cell is applied after them and kept.
-    sql += "    ORDER BY preferred\n"
+    values_sql += "    ORDER BY preferred\n"
 
     with _one_snapshot():
         feature_filter = {"fc_id__in": fc_ids}
         if geom_ids is not None:
             feature_filter["geom_id__in"] = geom_ids
         features, fc_names_set = _feature_rows(**feature_filter)
+        data_rows = []
         with connections[_DB].cursor() as cursor:
-            cursor.execute(sql, params)
-            data_rows = _dictfetchall(cursor)
+            if columns is not None:
+                cursor.execute(_EXPLORE_COLUMNS_SQL + filters, params)
+                data_rows += _dictfetchall(cursor)
+            if columns is None or columns:
+                cursor.execute(values_sql, values_params)
+                data_rows += _dictfetchall(cursor)
         bbox = _bbox_for(features)
 
     data_cols_set, po_keys_per_col, col_dataset_titles, col_temporal, col_kwargs = (
@@ -500,7 +532,9 @@ def build_explore_data(
     }
 
 
-def build_selection_data(user, fc_ids: list[int], feature_ids: list[int], datasets: list[dict]) -> dict:
+def build_selection_data(
+    user, fc_ids: list[int], feature_ids: list[int], datasets: list[dict], columns: list[str] | None = None
+) -> dict:
     """The visualize step's payload: the values already computed for a
     selection and cart that haven't been submitted as a request.
 
@@ -514,6 +548,9 @@ def build_selection_data(user, fc_ids: list[int], feature_ids: list[int], datase
     A dataset with custom options (a feature dataset's filters) is listed in
     ``unavailable`` instead: its values are computed for the request that asks
     for them, so there is nothing to show before submitting.
+
+    ``columns`` limits the values sent to the columns the page is showing
+    (see build_explore_data); ``columns`` and ``layers`` still list them all.
 
     The caller narrows ``fc_ids`` to collections the user may see;
     ``resolve_request_plan`` applies the same rule to datasets and features.
@@ -535,6 +572,7 @@ def build_selection_data(user, fc_ids: list[int], feature_ids: list[int], datase
         sorted(resource_ids),
         geom_ids=feature_ids,
         default_kwargs_only=True,
+        columns=columns,
     )
     computable = RequestPlan(resolved=[r for r in plan.resolved if r.task_kwargs is None])
     progress = plan_progress(computable)

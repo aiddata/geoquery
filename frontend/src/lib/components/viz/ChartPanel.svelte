@@ -11,6 +11,7 @@
 	import ColumnSelect from './ColumnSelect.svelte';
 	import OptionSelect from './OptionSelect.svelte';
 	import { type ChartCard, type SingleColCard, type TimeSeriesCard, type ScatterCard, type CorrelationCard, CHART_TYPES } from './chartTypes';
+	import { cardColumns } from '#lib/utils/selectionColumns.js';
 	import Histogram from './charts/Histogram.svelte';
 	import RankedBar from './charts/RankedBar.svelte';
 	import BinaryBar from './charts/BinaryBar.svelte';
@@ -31,17 +32,26 @@
 		chartCount?: number;
 		/** An export is in progress (read-only) */
 		exporting?: boolean;
+		/**
+		 * Told the columns the charts draw whenever they change, for a page
+		 * that loads values only for the columns it shows (Map & Visualize)
+		 */
+		onColumns?: (columns: string[]) => void;
 	}
 	let {
 		data,
 		inlineExport = true,
 		chartCount = $bindable(0),
-		exporting = $bindable(false)
+		exporting = $bindable(false),
+		onColumns
 	}: Props = $props();
 
 	let chartCards = $state<ChartCard[]>([]);
 	$effect(() => {
 		chartCount = chartCards.length;
+	});
+	$effect(() => {
+		onColumns?.(cardColumns(chartCards));
 	});
 	let showAddPicker = $state(false);
 	let newCardCol = $state('');
