@@ -3,6 +3,7 @@
 	import { features } from '#lib/stores/features.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import Seo from '#lib/components/layout/Seo.svelte';
+	import Loading from '#lib/components/layout/Loading.svelte';
 	import { FlaskConical, Home, FileText } from '@lucide/svelte';
 
 	// /viz is a beta feature (see #lib/stores/features). Children don't render,
@@ -16,8 +17,8 @@
 <!-- The pages set their own titles; until one renders, the gate needs one -->
 {#if !$features.ready}
 	<Seo title="Visualization" noindex />
-	<div class="flex min-h-[calc(100dvh-var(--header-height,5rem)-var(--banner-height,0px))] items-center justify-center text-sm text-muted-foreground" role="status">
-		Loading…
+	<div class="flex min-h-[calc(100dvh-var(--header-height,5rem)-var(--banner-height,0px))] items-center justify-center">
+		<Loading />
 	</div>
 {:else if $features.has('visualize')}
 	{@render children()}

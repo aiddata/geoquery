@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Seo from '#lib/components/layout/Seo.svelte';
+	import Loading from '#lib/components/layout/Loading.svelte';
 	import { onMount, onDestroy, untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { goToStep } from '#lib/steps.js';
@@ -417,7 +418,7 @@
 				Select boundaries and add at least one dataset, and they'll be mapped here.
 			</p>
 		{:else if loading && !data}
-			<p class="text-sm text-muted-foreground">Loading the data for your selection…</p>
+			<Loading size="sm" label="Loading the data for your selection…" />
 		{:else if loadError}
 			<Alert.Root variant="destructive">
 				<AlertCircle />
@@ -633,6 +634,13 @@
 		<DetailBack label={activeTab === 'map' ? 'Styling' : 'Options'} class="absolute left-4 top-4 z-20 shadow-card" />
 		<div class="relative min-h-0 flex-1">
 			<div bind:this={mapContainer} class="h-full w-full {activeTab !== 'map' ? 'invisible pointer-events-none' : ''}"></div>
+			{#if loading && !data && $canVisualize}
+				<!-- Over the empty map while the selection's data loads; the sidebar
+				     says the same for screen readers -->
+				<div class="pointer-events-none absolute inset-0 z-10 flex items-center justify-center" aria-hidden="true">
+					<Loading label="Loading the data for your selection…" class="card-surface px-6 py-5" />
+				</div>
+			{/if}
 			{#if activeTab === 'map' && currentBreaks && activeColumn}
 				<div class="card-surface absolute bottom-6 left-3 z-10 w-56 p-3">
 					<p class="mb-1.5 text-sm font-bold text-balance text-foreground">
@@ -643,7 +651,9 @@
 			{/if}
 			{#if activeTab === 'charts' && data}
 				<div class="absolute inset-0 z-10 overflow-auto bg-background">
-					{#await loadChartPanel() then { default: ChartPanel }}
+					{#await loadChartPanel()}
+						<Loading label="Loading charts…" class="h-full justify-center" />
+					{:then { default: ChartPanel }}
 						<ChartPanel {data} inlineExport={false} bind:this={chartPanel} bind:chartCount bind:exporting={exportingCharts} />
 					{/await}
 				</div>
