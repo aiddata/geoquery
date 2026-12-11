@@ -19,7 +19,9 @@ from django.db import connections, transaction
 from features.models import Feature, FeatMap
 from analytics.availability import Availability, selection_availability
 from analytics.models import ProcessingOption
-from analytics.services import RequestPlan, plan_progress, requested_resource_ids, resolve_request_plan
+from analytics.services import (
+    RequestPlan, ResolvedDataset, plan_progress, requested_resource_ids, resolve_request_plan,
+)
 from datasets.models import Dataset, DatasetResource, Mapping
 
 # Every read here is of finished extraction results and the boundaries and
@@ -567,7 +569,7 @@ def _result_names(po: ProcessingOption, class_names: list[str]) -> list[str]:
 
 @dataclass(frozen=True)
 class _PlannedColumn:
-    resolved: object  # ResolvedDataset
+    resolved: ResolvedDataset
     po: ProcessingOption
     resource: DatasetResource
     task_set: tuple[int, int, tuple[int, ...]]  # (dataset_id, po_id, resource_ids)
@@ -706,8 +708,9 @@ def _selection_layers(resolved: list, columns: list[str]) -> list[dict]:
     the column holding each measure for each period.
 
     Columns are ``<resource name>.<result name>`` and resource names are
-    unique, so the resource half finds the dataset and period. A measure or
-    period with no column yet hasn't been computed.
+    unique, so the resource half finds the dataset and period. Every planned
+    column is listed, computed or not; ``col_progress`` in the payload says
+    which have results.
     """
     layers: list[dict] = []
     owner: dict[str, tuple[dict, str]] = {}
