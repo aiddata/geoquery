@@ -10,6 +10,7 @@ function payload(columns: string[], features: SelectionPayload['features']): Sel
 		col_descriptions: {},
 		col_dataset_titles: {},
 		col_temporal: {},
+		col_progress: {},
 		features,
 		bbox: null,
 		unavailable: [],

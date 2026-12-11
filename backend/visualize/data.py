@@ -10,6 +10,7 @@ from __future__ import annotations
 from datasets.measures import split_measure
 
 import json
+from dataclasses import dataclass
 from contextlib import contextmanager
 
 from django.contrib.gis.db.models import Extent
@@ -19,7 +20,7 @@ from features.models import Feature, FeatMap
 from analytics.availability import Availability, selection_availability
 from analytics.models import ProcessingOption
 from analytics.services import RequestPlan, plan_progress, requested_resource_ids, resolve_request_plan
-from datasets.models import Dataset, DatasetResource
+from datasets.models import Dataset, DatasetResource, Mapping
 
 # Every read here is of finished extraction results and the boundaries and
 # metadata around them, so none of it needs read-after-write consistency, and
@@ -175,7 +176,9 @@ _REQUEST_EXTRACT_DATA_SQL = """
 # inputs and results remain valid. "preferred" marks a current pair's
 # result, so where a feature has both that and a singleton request task for
 # the same resource, the pair's value wins (see _aggregate_data_rows).
-_EXPLORE_COLUMN_FIELDS_SQL = """
+_EXPLORE_EXTRACT_DATA_SQL = """
+    SELECT
+        fm.geom_id AS geom_id,
         dr.name AS resource_name,
         dr.label AS resource_label,
         d.short_name AS dataset_short_name,
@@ -184,8 +187,11 @@ _EXPLORE_COLUMN_FIELDS_SQL = """
         po.dataset_id AS po_dataset_id,
         po.short_name AS po_short_name,
         et.kwargs AS task_kwargs,
-        ed.name AS name"""
-_EXPLORE_FROM_SQL = """
+        ed.name AS name,
+        u.int_value AS int_value,
+        u.float_value AS float_value,
+        u.str_value AS str_value,
+        cardinality(et.resource_ids) > 1 AS preferred
     FROM extract_data ed
     INNER JOIN extract_valid_tasks et
         ON et.dataset_id = ed.dataset_id AND et.id = ed.extract_task_id
@@ -214,25 +220,6 @@ _EXPLORE_FROM_SQL = """
            OR EXISTS (SELECT 1 FROM extract_task_build_progress p
                       WHERE p.id = et.pair_id AND p.current))
 """
-_EXPLORE_EXTRACT_DATA_SQL = f"""
-    SELECT
-        fm.geom_id AS geom_id,{_EXPLORE_COLUMN_FIELDS_SQL},
-        u.int_value AS int_value,
-        u.float_value AS float_value,
-        u.str_value AS str_value,
-        cardinality(et.resource_ids) > 1 AS preferred{_EXPLORE_FROM_SQL}"""
-
-# The columns the same rows make, with what _aggregate_data_rows needs to
-# describe them, but no values: for a caller asking for values of only some
-# columns (build_explore_data's ``columns``). The value fields come back NULL
-# so the rows go through _aggregate_data_rows unchanged.
-_EXPLORE_COLUMNS_SQL = f"""
-    SELECT DISTINCT
-        NULL::int AS geom_id,{_EXPLORE_COLUMN_FIELDS_SQL},
-        NULL::int AS int_value,
-        NULL::float AS float_value,
-        NULL::text AS str_value,
-        false AS preferred{_EXPLORE_FROM_SQL}"""
 
 # Optional narrowing appended to _EXPLORE_EXTRACT_DATA_SQL when the caller
 # names specific resources (the MCP server's `years=`/`resources=` arguments).
@@ -248,8 +235,8 @@ _EXPLORE_RESOURCE_FILTER_SQL = "    AND u.resource_id = ANY(%s)\n"
 _EXPLORE_FEATURE_FILTER_SQL = "    AND fm.geom_id = ANY(%s)\n"
 _EXPLORE_DEFAULT_KWARGS_SQL = "    AND et.kwargs IS NULL\n"
 
-# Values for named columns only (build_explore_data's ``columns``): the
-# visualize step asks for what it is showing rather than every column.
+# Values for named columns only (build_explore_values): the visualize step
+# asks for what it is showing rather than every column.
 _EXPLORE_COLUMN_FILTER_SQL = "    AND dr.name || '.' || ed.name = ANY(%s)\n"
 # With it, the tasks for the named columns' resources, before their results
 # are read: the column filter alone applies after every result has been
@@ -507,7 +494,6 @@ def build_explore_data(
     resource_ids: list[int] | None = None,
     geom_ids: list[int] | None = None,
     default_kwargs_only: bool = False,
-    columns: list[str] | None = None,
 ) -> dict:
     """Build the visualization payload for the explore page.
 
@@ -519,30 +505,20 @@ def build_explore_data(
     DatasetResources (i.e. particular years). ``None`` means every resource,
     which is what the explore page passes -- its behaviour is unchanged.
 
-    ``geom_ids`` narrows to particular features of those collections (the
-    visualize step's selection can be part of a boundary set), and
-    ``default_kwargs_only`` drops results computed with custom options; see
-    build_selection_data.
-
-    ``columns`` limits the values sent to those columns. Every computed column
-    is still listed and described, so the caller can ask for others later.
+    ``geom_ids`` narrows to particular features of those collections, and
+    ``default_kwargs_only`` drops results computed with custom options.
     """
     filters, params = _explore_filters(fc_ids, po_ids, resource_ids, geom_ids, default_kwargs_only)
-    values_sql, values_params = _explore_values_query(filters, params, columns)
+    sql, params = _explore_values_query(filters, params, None)
 
     with _one_snapshot():
         feature_filter = {"fc_id__in": fc_ids}
         if geom_ids is not None:
             feature_filter["geom_id__in"] = geom_ids
         features, fc_names_set = _feature_rows(**feature_filter)
-        data_rows = []
         with connections[_DB].cursor() as cursor:
-            if columns is not None:
-                cursor.execute(_EXPLORE_COLUMNS_SQL + filters, params)
-                data_rows += _dictfetchall(cursor)
-            if columns is None or columns:
-                cursor.execute(values_sql, values_params)
-                data_rows += _dictfetchall(cursor)
+            cursor.execute(sql, params)
+            data_rows = _dictfetchall(cursor)
         bbox = _bbox_for(features)
 
     data_cols_set, po_keys_per_col, col_dataset_titles, col_temporal, col_kwargs = (
@@ -576,6 +552,58 @@ def build_explore_data(
     }
 
 
+def _result_names(po: ProcessingOption, class_names: list[str]) -> list[str]:
+    """The names a processing option's results are stored under, as the
+    worker writes them: the option's short name, or for a categorical
+    function one per class of the dataset's mappings (``_categorical_output``).
+
+    A raster value missing from the mappings is stored too, under its raw
+    value; those aren't listed (GEO-220).
+    """
+    if "categorical" in po.function:
+        return [f"{po.short_name}_{name}" for name in class_names]
+    return [po.short_name]
+
+
+@dataclass(frozen=True)
+class _PlannedColumn:
+    resolved: object  # ResolvedDataset
+    po: ProcessingOption
+    resource: DatasetResource
+    task_set: tuple[int, int, tuple[int, ...]]  # (dataset_id, po_id, resource_ids)
+
+
+def _planned_columns(resolved_list: list) -> dict[str, _PlannedColumn]:
+    """Every column a plan's tasks produce, computed or not:
+    ``<resource name>.<result name>`` for each task set's resources. Result
+    names are fixed by the processing option (and a categorical dataset's
+    mappings), so no results need reading to list them."""
+    class_names: dict[int, list[str]] = {}
+    for dataset_id, name in (
+        Mapping.objects.using(_DB)
+        .filter(dataset_id__in={r.dataset.id for r in resolved_list})
+        .order_by("dataset_id", "map_val")
+        .values_list("dataset_id", "map_name")
+    ):
+        class_names.setdefault(dataset_id, []).append(name)
+
+    planned: dict[str, _PlannedColumn] = {}
+    for resolved in resolved_list:
+        resources = {r.id: r for r in resolved.resources}
+        names = class_names.get(resolved.dataset.id, [])
+        for task_set in resolved.task_sets:
+            key = (resolved.dataset.id, task_set.po.id, tuple(task_set.resource_ids))
+            for resource_id in task_set.resource_ids:
+                resource = resources.get(resource_id)
+                if resource is None:
+                    continue
+                for name in _result_names(task_set.po, names):
+                    planned.setdefault(
+                        f"{resource.name}.{name}", _PlannedColumn(resolved, task_set.po, resource, key)
+                    )
+    return planned
+
+
 def build_selection_data(
     user,
     fc_ids: list[int],
@@ -590,61 +618,86 @@ def build_selection_data(
     ``datasets`` is the cart in the shape ``POST /api/analytics/requests/``
     takes, resolved by the same ``resolve_request_plan`` a submission uses, so
     the map shows the same processing options and resources (years) the
-    request would. Nothing is created here: whatever hasn't been computed yet
-    is absent, ``progress`` counts it, and the view queues it
-    (``visualize.tasks.compute_selection``) so the map fills in as it lands.
+    request would. Nothing is created here: ``progress`` counts what isn't
+    computed yet, and the view queues it (``visualize.tasks.compute_selection``)
+    so the map fills in as it lands.
+
+    ``columns`` lists every column the plan produces, computed or not, from
+    the plan alone (_planned_columns); ``col_progress`` says how far each has
+    got. Features carry values for the ``columns`` argument only (every column
+    when it's None). With ``values_only``, the payload is just those values,
+    per feature (build_explore_values): the page filling in a column it lists.
 
     A dataset with custom options (a feature dataset's filters) is listed in
     ``unavailable`` instead: its values are computed for the request that asks
     for them, so there is nothing to show before submitting.
 
-    ``columns`` limits the values sent to the columns the page is showing
-    (see build_explore_data); ``columns`` and ``layers`` still list them all.
-    With ``values_only`` as well, the payload is just ``features`` with those
-    values (build_explore_values): the page fetching a column it has listed.
-
     The caller narrows ``fc_ids`` to collections the user may see;
     ``resolve_request_plan`` applies the same rule to datasets and features.
     """
     plan = resolve_request_plan(user, feature_ids, datasets)
-    po_ids: set[int] = set()
-    resource_ids: set[int] = set()
-    unavailable: list[str] = []
-    for resolved in plan.resolved:
-        if resolved.task_kwargs is not None:
-            unavailable.append(resolved.spec.get("name") or resolved.dataset.title or resolved.dataset.name)
-            continue
-        po_ids.update(po.id for po in resolved.pos)
-        resource_ids.update(r.id for r in resolved.resources)
+    computable = [r for r in plan.resolved if r.task_kwargs is None]
+    unavailable = [
+        r.spec.get("name") or r.dataset.title or r.dataset.name
+        for r in plan.resolved
+        if r.task_kwargs is not None
+    ]
+    po_ids = sorted({po.id for r in computable for po in r.pos})
+    resource_ids = sorted({res.id for r in computable for res in r.resources})
+    planned = _planned_columns(computable)
+    wanted = sorted(planned) if columns is None else [c for c in columns if c in planned]
+
+    def values():
+        return build_explore_values(
+            fc_ids, po_ids, wanted, resource_ids, geom_ids=feature_ids, default_kwargs_only=True,
+        )
 
     if values_only:
-        features = build_explore_values(
-            fc_ids, sorted(po_ids), columns or [], sorted(resource_ids),
-            geom_ids=feature_ids, default_kwargs_only=True,
-        )
-        return {"features": features}
+        return {"features": values()}
 
-    payload = build_explore_data(
-        fc_ids,
-        sorted(po_ids),
-        sorted(resource_ids),
-        geom_ids=feature_ids,
-        default_kwargs_only=True,
-        columns=columns,
-    )
-    computable = RequestPlan(resolved=[r for r in plan.resolved if r.task_kwargs is None])
-    progress = plan_progress(computable)
+    progress = plan_progress(RequestPlan(resolved=computable))
+    with _one_snapshot():
+        features, fc_names = _feature_rows(fc_id__in=fc_ids, geom_id__in=feature_ids)
+        for geom_id, record in values().items():
+            if geom_id in features:
+                features[geom_id].update(record)
+        bbox = _bbox_for(features)
 
-    payload["progress"] = {
-        "total": progress.total,
-        "done": progress.done,
-        "failed": progress.failed,
-        "pending": progress.pending,
+    data_cols = sorted(planned)
+    col_groups: dict[str, list[str]] = {}
+    for col in data_cols:
+        col_groups.setdefault(planned[col].resource.name, []).append(col)
+    col_progress = {}
+    for col in data_cols:
+        done, failed = progress.by_task_set.get(planned[col].task_set, (0, 0))
+        col_progress[col] = {"total": len(planned[col].resolved.fms), "done": done, "failed": failed}
+
+    return {
+        "fc_names": sorted(fc_names),
+        "columns": data_cols,
+        "col_groups": col_groups,
+        "col_descriptions": _col_descriptions_for(
+            {col: (p.po.dataset_id, p.po.short_name) for col, p in planned.items()}
+        ),
+        "col_filter_desc": {},
+        "col_dataset_titles": {
+            col: p.resolved.dataset.short_name or p.resolved.dataset.title or p.resolved.dataset.name or ""
+            for col, p in planned.items()
+        },
+        "col_temporal": {col: p.resource.label for col, p in planned.items() if p.resource.label},
+        "col_progress": col_progress,
+        "features": features,
+        "bbox": bbox,
+        "progress": {
+            "total": progress.total,
+            "done": progress.done,
+            "failed": progress.failed,
+            "pending": progress.pending,
+        },
+        "unavailable": unavailable,
+        "warnings": plan.warnings,
+        "layers": _selection_layers(computable, data_cols),
     }
-    payload["unavailable"] = unavailable
-    payload["warnings"] = plan.warnings
-    payload["layers"] = _selection_layers(computable.resolved, payload["columns"])
-    return payload
 
 
 def _selection_layers(resolved: list, columns: list[str]) -> list[dict]:

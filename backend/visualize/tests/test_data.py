@@ -423,33 +423,6 @@ class VisualizeDataTestCase(ReplicaReadsTestMixin, TestCase):
         self.assertEqual(default_only["columns"], [])
         self.assertEqual(everything["columns"], ["ds1-kw.mean"])
 
-    def test_build_explore_data_can_send_values_for_some_columns_only(self):
-        wanted = DatasetResource.objects.create(dataset=self.dataset, name="ds1-c1", label="2020", path="a.tif")
-        other = DatasetResource.objects.create(dataset=self.dataset, name="ds1-c2", label="2021", path="b.tif")
-        self._task(self.fm, wanted, 1.0)
-        self._task(self.fm, other, 2.0)
-
-        result = build_explore_data([self.fc.id], [self.po.id], columns=["ds1-c1.mean"])
-
-        # Every computed column is still listed, with its metadata...
-        self.assertEqual(result["columns"], ["ds1-c1.mean", "ds1-c2.mean"])
-        self.assertEqual(result["col_temporal"], {"ds1-c1.mean": "2020", "ds1-c2.mean": "2021"})
-        # ...but values come only for the one asked for
-        record = result["features"][str(self.feature.id)]
-        self.assertEqual(record["ds1-c1.mean"], 1.0)
-        self.assertNotIn("ds1-c2.mean", record)
-
-    def test_build_explore_data_with_no_columns_lists_them_without_values(self):
-        resource = DatasetResource.objects.create(dataset=self.dataset, name="ds1-n1", path="a.tif")
-        self._task(self.fm, resource, 1.0)
-
-        result = build_explore_data([self.fc.id], [self.po.id], columns=[])
-
-        self.assertEqual(result["columns"], ["ds1-n1.mean"])
-        self.assertEqual(
-            result["features"][str(self.feature.id)], {"name": "Feature A", "fc": "fc1", "boundary.iso": "ABC"}
-        )
-
     def test_build_explore_values_sends_only_the_values_of_the_columns_asked_for(self):
         wanted = DatasetResource.objects.create(dataset=self.dataset, name="ds1-v1", path="a.tif")
         other = DatasetResource.objects.create(dataset=self.dataset, name="ds1-v2", path="b.tif")
@@ -604,10 +577,19 @@ class VisualizeDataTestCase(ReplicaReadsTestMixin, TestCase):
         [layer] = result["layers"]
         self.assertEqual(layer["title"], "Rain")
         self.assertEqual([m["key"] for m in layer["measures"]], ["mean", "max"])
-        # Time order, not name order; the 2021 period isn't computed yet
+        # Time order, not name order
         self.assertEqual([p["label"] for p in layer["periods"]], ["2020", "2021"])
-        self.assertEqual(layer["cells"], {"mean": {"ds1-b": "ds1-b.mean"}})
-        self.assertNotIn(later.name, layer["cells"]["mean"])
+        # Every planned column, computed or not; col_progress says which are
+        self.assertEqual(
+            layer["cells"],
+            {
+                "mean": {"ds1-a": "ds1-a.mean", "ds1-b": "ds1-b.mean"},
+                "max": {"ds1-a": "ds1-a.max", "ds1-b": "ds1-b.max"},
+            },
+        )
+        self.assertEqual(result["col_progress"]["ds1-b.mean"], {"total": 1, "done": 1, "failed": 0})
+        self.assertEqual(result["col_progress"]["ds1-a.mean"], {"total": 1, "done": 0, "failed": 0})
+        self.assertEqual(result["col_temporal"]["ds1-a.max"], "2021")
 
     def test_build_selection_data_sends_values_only_for_the_columns_asked_for(self):
         self._make_public()
@@ -634,6 +616,57 @@ class VisualizeDataTestCase(ReplicaReadsTestMixin, TestCase):
             columns=["ds1-s2.mean"], values_only=True,
         )
         self.assertEqual(values, {"features": {str(self.feature.id): {"ds1-s2.mean": 2.0}}})
+
+    def test_build_selection_data_lists_planned_columns_before_any_are_computed(self):
+        self._make_public()
+        DatasetResource.objects.create(dataset=self.dataset, name="ds1-p1", label="2020", path="a.tif")
+        user = get_user_model().objects.create_user(username="viz8", email="viz8@example.com")
+
+        result = build_selection_data(
+            user, [self.fc.id], [self.feature.id], [{"datasetName": "ds1", "extractTypes": ["mean"]}]
+        )
+
+        self.assertEqual(result["columns"], ["ds1-p1.mean"])
+        self.assertEqual(result["col_progress"], {"ds1-p1.mean": {"total": 1, "done": 0, "failed": 0}})
+        self.assertEqual(result["col_dataset_titles"]["ds1-p1.mean"], self.dataset.short_name or self.dataset.title or self.dataset.name)
+        self.assertNotIn("ds1-p1.mean", result["features"][str(self.feature.id)])
+
+    def test_build_selection_data_names_categorical_columns_from_the_mappings(self):
+        from datasets.models import Mapping
+
+        self._make_public()
+        Dataset.objects.filter(pk=self.dataset.pk).update(mapped=True)
+        Mapping.objects.create(dataset=self.dataset, map_val=2, map_name="water")
+        Mapping.objects.create(dataset=self.dataset, map_val=1, map_name="forest")
+        ProcessingOption.objects.create(
+            dataset=self.dataset, short_name="categorical", function="rasterstats_default_categorical",
+            active=True, public=True,
+        )
+        DatasetResource.objects.create(dataset=self.dataset, name="ds1-lc", path="a.tif")
+        user = get_user_model().objects.create_user(username="viz9", email="viz9@example.com")
+
+        result = build_selection_data(
+            user, [self.fc.id], [self.feature.id], [{"datasetName": "ds1", "extractTypes": ["categorical"]}]
+        )
+
+        self.assertEqual(result["columns"], ["ds1-lc.categorical_forest", "ds1-lc.categorical_water"])
+
+    def test_build_selection_data_counts_progress_per_column(self):
+        self._make_public()
+        done = DatasetResource.objects.create(dataset=self.dataset, name="ds1-c1", path="a.tif")
+        failed = DatasetResource.objects.create(dataset=self.dataset, name="ds1-c2", path="b.tif")
+        self._task(self.fm, done, 1.0)
+        ExtractTask.objects.create(
+            resource_ids=[failed.id], dataset_id=self.dataset.id, fm=self.fm, po=self.po, status=-1,
+        )
+        user = get_user_model().objects.create_user(username="viz10", email="viz10@example.com")
+
+        result = build_selection_data(
+            user, [self.fc.id], [self.feature.id], [{"datasetName": "ds1", "extractTypes": ["mean"]}]
+        )
+
+        self.assertEqual(result["col_progress"]["ds1-c1.mean"], {"total": 1, "done": 1, "failed": 0})
+        self.assertEqual(result["col_progress"]["ds1-c2.mean"], {"total": 1, "done": 0, "failed": 1})
 
     def test_compute_selection_queues_the_missing_tasks_without_a_request(self):
         from visualize.tasks import compute_selection

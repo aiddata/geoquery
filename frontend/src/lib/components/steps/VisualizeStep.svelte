@@ -153,6 +153,11 @@
 
 	const layers = $derived(data?.layers ?? []);
 
+	// A column with at least one feature's result; every planned column is listed
+	function computed(col: string | null | undefined): boolean {
+		return !!col && (data?.col_progress[col]?.done ?? 0) > 0;
+	}
+
 	function columnFor(layer: SelectionLayer, choice: Choice | undefined): string | null {
 		if (!choice) return null;
 		const period = layer.periods[choice.period];
@@ -211,7 +216,7 @@
 		const wanted = wantedColumns;
 		if (!key || !current || dataKey !== key) return;
 		const missing = wanted.filter(
-			(col) => current.columns.includes(col) && !loadedCols.has(col) && !requestedCols.has(col)
+			(col) => computed(col) && !loadedCols.has(col) && !requestedCols.has(col)
 		);
 		if (!missing.length) return;
 		const requested = requestedCols;
@@ -241,15 +246,19 @@
 				updated[layer.key] = kept;
 				continue;
 			}
-			const measure = layer.measures.find((m) => layer.cells[m.key])?.key ?? layer.measures[0]?.key ?? '';
+			const hasComputed = (key: string) => Object.values(layer.cells[key] ?? {}).some(computed);
+			const measure = layer.measures.find((m) => hasComputed(m.key))?.key ?? layer.measures[0]?.key ?? '';
 			const byPeriod = layer.cells[measure] ?? {};
 			let period = layer.periods.length - 1;
-			while (period > 0 && !byPeriod[layer.periods[period].key]) period--;
+			while (period > 0 && !computed(byPeriod[layer.periods[period].key])) period--;
 			updated[layer.key] = { measure, period: Math.max(period, 0) };
 		}
 		choices = updated;
 		if (!next.some((l) => l.key === mappedLayer)) {
-			mappedLayer = next.find((l) => Object.keys(l.cells).length > 0)?.key ?? next[0]?.key ?? null;
+			mappedLayer =
+				next.find((l) => Object.values(l.cells).some((byPeriod) => Object.values(byPeriod).some(computed)))?.key ??
+				next[0]?.key ??
+				null;
 		}
 		hoverLayers = new Set([...hoverLayers].filter((k) => next.some((l) => l.key === k)));
 	}
@@ -511,7 +520,7 @@
 				</p>
 			{/if}
 
-			{#if data.columns.length === 0}
+			{#if !data.columns.some(computed)}
 				{#if data.progress.pending === 0}
 					<p class="text-sm text-muted-foreground">There's no data for these boundaries and datasets.</p>
 				{/if}
@@ -580,7 +589,7 @@
 														<!-- One tick per time period: a single value is picked, not a range -->
 														{#each layer.periods as p, i (p.key)}
 															<span
-																class="period-tick {layer.cells[choice.measure]?.[p.key] ? '' : 'period-tick-missing'}"
+																class="period-tick {computed(layer.cells[choice.measure]?.[p.key]) ? '' : 'period-tick-missing'}"
 																style="--at: {i / (layer.periods.length - 1)}"
 																aria-hidden="true"
 															></span>
@@ -605,11 +614,14 @@
 											{/if}
 										</div>
 
-									{#if !col}
-										<p class="mt-1 text-xs text-muted-foreground">
-											{data.progress.pending > 0 ? 'Still computing this one.' : 'No results for this measure and time period.'}
+									{@const colProgress = col ? data.col_progress[col] : undefined}
+									{#if colProgress && colProgress.done + colProgress.failed < colProgress.total}
+										<p class="mt-1 text-xs text-muted-foreground tabular-nums">
+											Still computing this one: {colProgress.done.toLocaleString()} of {colProgress.total.toLocaleString()} features.
 										</p>
-									{:else if partialCols.has(col)}
+									{:else if !computed(col)}
+										<p class="mt-1 text-xs text-muted-foreground">No results for this measure and time period.</p>
+									{:else if col && partialCols.has(col)}
 										<p class="mt-1 flex items-center gap-1.5 text-xs text-warning-text">
 											<AlertCircle class="size-3.5 shrink-0" aria-hidden="true" />
 											Only some features have a value; the rest are grey.

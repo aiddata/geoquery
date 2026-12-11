@@ -567,6 +567,11 @@ export interface SelectionPayload extends VizPayload {
 	unavailable: string[];
 	/** The selection's results so far, counted in extract tasks */
 	progress: { total: number; done: number; failed: number; pending: number };
+	/**
+	 * Per column, counted in features: `columns` lists every column the cart
+	 * produces, computed or not
+	 */
+	col_progress: Record<string, { total: number; done: number; failed: number }>;
 	/** Pending work was queued by this call */
 	computing: boolean;
 	warnings: string[];

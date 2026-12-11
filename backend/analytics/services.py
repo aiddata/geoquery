@@ -697,6 +697,10 @@ class PlanProgress:
     total: int
     done: int
     failed: int
+    # (dataset_id, po_id, resource_ids) of each task set with any finished
+    # task -> (done, failed): every feature needs each set once, so a set's
+    # total is the plan's feature count for that dataset
+    by_task_set: dict[tuple[int, int, tuple[int, ...]], tuple[int, int]] = field(default_factory=dict)
 
     @property
     def pending(self) -> int:
@@ -725,6 +729,7 @@ def plan_progress(plan: RequestPlan) -> PlanProgress:
     the proxy's timeout.
     """
     total = done = failed = 0
+    by_task_set: dict[tuple[int, int, tuple[int, ...]], tuple[int, int]] = {}
     for resolved in plan.resolved:
         total += resolved.task_count
         if not resolved.task_count:
@@ -743,15 +748,20 @@ def plan_progress(plan: RequestPlan) -> PlanProgress:
                 _existing_tasks(resolved, fms)
                 .filter(wanted, status__in=(1, -1))
                 .order_by()
-                .values("status")
+                .values("status", "po_id", "resource_ids")
                 .annotate(n=Count("id"))
             )
             for row in counts:
+                key = (resolved.dataset.id, row["po_id"], tuple(row["resource_ids"]))
+                set_done, set_failed = by_task_set.get(key, (0, 0))
                 if row["status"] == 1:
                     done += row["n"]
+                    set_done += row["n"]
                 else:
                     failed += row["n"]
-    return PlanProgress(total=total, done=done, failed=failed)
+                    set_failed += row["n"]
+                by_task_set[key] = (set_done, set_failed)
+    return PlanProgress(total=total, done=done, failed=failed, by_task_set=by_task_set)
 
 
 def requested_resource_ids(request: Request) -> set[int] | None:
