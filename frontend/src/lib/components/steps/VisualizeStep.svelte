@@ -2,6 +2,7 @@
 	import Seo from '#lib/components/layout/Seo.svelte';
 	import Loading from '#lib/components/layout/Loading.svelte';
 	import { onMount, onDestroy, untrack } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import { page } from '$app/state';
 	import { goToStep } from '#lib/steps.js';
 	import { get } from 'svelte/store';
@@ -21,7 +22,7 @@
 	import { canVisualize, visualizeStepOffered } from '#lib/stores/visualize.js';
 	import { openDetail } from '#lib/stepDetail.js';
 	import { requestDatasets } from '#lib/utils/requestDatasets.js';
-	import { mergeColumns, mergeValues } from '#lib/utils/selectionColumns.js';
+	import { mergeColumns, mergeValues, planValueFetches } from '#lib/utils/selectionColumns.js';
 	import { parseMeasure } from '#lib/utils/measures.js';
 	import { basemapStyle, followTheme } from '#lib/map/basemap.js';
 	import { addChoroplethLayers, refreshChoroplethTheme, fcFillId, fcLineId, fcSourceId } from '#lib/map/choropleth.js';
@@ -52,10 +53,20 @@
 	let dataKey = $state<string | null>(null);
 	let loading = $state(false);
 	let loadError = $state('');
-	// Columns `data` has values for, and columns being fetched
-	let loadedCols = new Set<string>();
-	let requestedCols = new Set<string>();
-	let fetchingCols = $state(0);
+	// Columns `data` has values for, being fetched, and whose fetch failed;
+	// replaced, not cleared, for each selection, so a reply for the last one
+	// can't touch the next one's
+	let loadedCols = $state(new SvelteSet<string>());
+	let fetchingCols = $state(new SvelteSet<string>());
+	let failedCols = $state(new SvelteSet<string>());
+	// Values requests in flight, for any selection: a reply nobody waits for
+	// still holds the database, so it counts against the cap. One at a time:
+	// clicks while one runs are held, and when it finishes only what is on
+	// screen then is fetched, the mapped layer first.
+	let valueFetches = $state(0);
+	const MAX_VALUE_FETCHES = 1;
+	// Clicking through layers fetches only where the clicks stop
+	const VALUE_FETCH_DELAY_MS = 250;
 	// The columns the charts draw, once they've been opened
 	let chartCols = $state<string[]>([]);
 	let chartsOpened = $state(false);
@@ -99,21 +110,23 @@
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		loading = true;
 		loadError = '';
-		loadedCols = new Set();
-		requestedCols = new Set();
+		loadedCols = new SvelteSet();
+		fetchingCols = new SvelteSet();
+		failedCols = new SvelteSet();
 
 		const load = async (compute: boolean, wait: number) => {
 			// The first load asks for whatever is on screen already (nothing on a
 			// first visit; the mapped column when the cart changes); polls
 			// refresh what has been loaded since
 			const first = compute;
-			const sent = first ? untrack(() => wantedColumns) : [...loadedCols];
+			const loaded = untrack(() => loadedCols);
+			const sent = first ? untrack(() => wantedColumns) : [...loaded];
 			try {
 				const result = await fetchSelectionData({ ...q, compute, columns: sent });
 				if (cancelled) return;
 				data = mergeColumns(first ? null : data, result, sent);
 				dataKey = key;
-				for (const col of sent) loadedCols.add(col);
+				for (const col of sent) loaded.add(col);
 				syncChoices(result.layers);
 				if (result.progress.pending > 0) {
 					timer = setTimeout(() => load(false, Math.min(wait * 1.5, POLL_MAX_MS)), wait);
@@ -209,32 +222,71 @@
 	// Every column on screen: mapped, in the popup, or in a chart
 	const wantedColumns = $derived([...new Set([...popupColumns, ...(chartsOpened ? chartCols : [])])]);
 
-	// Fetch the values for columns on screen that haven't been loaded yet
+	// The dataset each column belongs to, so values are fetched a dataset at a time
+	const colLayer = $derived.by(() => {
+		const of: Record<string, string> = {};
+		for (const layer of layers) {
+			for (const byPeriod of Object.values(layer.cells)) {
+				for (const col of Object.values(byPeriod)) of[col] = layer.key;
+			}
+		}
+		return of;
+	});
+
+	// Columns on screen with results, but no values here yet
+	function needsValues(col: string | null | undefined): col is string {
+		return !!col && computed(col) && !loadedCols.has(col) && !failedCols.has(col);
+	}
+
+	// Fetch the values for columns on screen, a dataset per request and at
+	// most MAX_VALUE_FETCHES at once, the mapped column's first. Columns
+	// still on screen are picked up as requests finish; ones clicked past
+	// are never fetched.
 	$effect(() => {
 		const key = queryKey;
-		const current = data;
-		const wanted = wantedColumns;
-		if (!key || !current || dataKey !== key) return;
-		const missing = wanted.filter(
-			(col) => computed(col) && !loadedCols.has(col) && !requestedCols.has(col)
-		);
-		if (!missing.length) return;
-		const requested = requestedCols;
-		for (const col of missing) requested.add(col);
-		untrack(() => fetchingCols++);
+		const slots = MAX_VALUE_FETCHES - valueFetches;
+		if (!key || !data || dataKey !== key || slots <= 0) return;
+		const missing = wantedColumns.filter((col) => needsValues(col) && !fetchingCols.has(col));
+		const batches = planValueFetches(missing, colLayer, activeColumn, slots);
+		if (!batches.length) return;
+		const timer = setTimeout(() => {
+			for (const cols of batches) fetchValues(key, cols);
+		}, VALUE_FETCH_DELAY_MS);
+		return () => clearTimeout(timer);
+	});
+
+	function fetchValues(key: string, cols: string[]) {
+		const loaded = loadedCols;
+		const fetching = fetchingCols;
+		const failed = failedCols;
+		for (const col of cols) fetching.add(col);
+		valueFetches++;
 		const q = JSON.parse(key) as NonNullable<typeof query>;
-		fetchSelectionValues({ ...q, columns: missing })
+		fetchSelectionValues({ ...q, columns: cols })
 			.then((values) => {
 				if (queryKey !== key || dataKey !== key || !data) return;
-				data = mergeValues(data, values, missing);
-				for (const col of missing) loadedCols.add(col);
+				data = mergeValues(data, values, cols);
+				for (const col of cols) loaded.add(col);
 			})
-			.catch(console.error)
+			.catch((e) => {
+				console.error(e);
+				for (const col of cols) failed.add(col);
+			})
 			.finally(() => {
-				for (const col of missing) requested.delete(col);
-				fetchingCols--;
+				for (const col of cols) fetching.delete(col);
+				valueFetches--;
 			});
-	});
+	}
+
+	// Waiting on values only for what is in front of the user, so a slow
+	// dataset clicked past doesn't keep the map covered
+	const mapLoading = $derived(needsValues(activeColumn));
+	const chartsLoading = $derived(chartCols.some((col) => needsValues(col)));
+	const failedOnScreen = $derived(wantedColumns.filter((col) => failedCols.has(col)));
+
+	function retryValues() {
+		for (const col of failedOnScreen) failedCols.delete(col);
+	}
 
 	// New datasets start on their first computed measure and latest computed
 	// period; choices already made are kept as results arrive.
@@ -709,10 +761,20 @@
 				<div class="pointer-events-none absolute inset-0 z-10 flex items-center justify-center" aria-hidden="true">
 					<Loading label="Loading the data for your selection…" class="card-surface px-6 py-5" />
 				</div>
-			{:else if activeTab === 'map' && fetchingCols > 0}
+			{:else if activeTab === 'map' && mapLoading}
 				<!-- While the values for a newly shown column load -->
 				<div class="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
 					<Loading label="Loading values…" class="card-surface px-6 py-5" />
+				</div>
+			{/if}
+			{#if failedOnScreen.length}
+				<div class="card-surface absolute left-1/2 top-4 z-20 flex -translate-x-1/2 items-center gap-3 px-4 py-2 text-sm" role="alert">
+					<span>
+						{failedOnScreen.length === 1
+							? `Values for ${columnLabel(failedOnScreen[0])} didn't load.`
+							: `Values for ${failedOnScreen.length} columns didn't load.`}
+					</span>
+					<Button size="sm" variant="outline" onclick={retryValues}>Try again</Button>
 				</div>
 			{/if}
 			{#if activeTab === 'map' && currentBreaks && activeColumn}
@@ -738,7 +800,7 @@
 							bind:exporting={exportingCharts}
 							onColumns={(cols) => (chartCols = cols)}
 						/>
-						{#if fetchingCols > 0}
+						{#if chartsLoading}
 							<!-- While the values for the charts' columns load -->
 							<div class="absolute inset-0 flex items-center justify-center bg-background">
 								<Loading label="Loading charts…" />

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { SelectionPayload } from '#lib/api.js';
-import { cardColumns, mergeColumns, mergeValues } from './selectionColumns';
+import { cardColumns, mergeColumns, mergeValues, planValueFetches } from './selectionColumns';
 
 function payload(columns: string[], features: SelectionPayload['features']): SelectionPayload {
 	return {
@@ -74,5 +74,26 @@ describe('cardColumns', () => {
 				{ id: '5', type: 'top_bar', column: '' }
 			]).sort()
 		).toEqual(['a', 'b', 'c', 'd', 'e']);
+	});
+});
+
+describe('planValueFetches', () => {
+	const layerOf = { a1: 'A', a2: 'A', b1: 'B', c1: 'C' };
+
+	test('groups columns by dataset, one request each', () => {
+		expect(planValueFetches(['a1', 'b1', 'a2'], layerOf, null, 3)).toEqual([['a1', 'a2'], ['b1']]);
+	});
+
+	test("puts the mapped column's dataset first", () => {
+		expect(planValueFetches(['a1', 'b1', 'c1'], layerOf, 'c1', 3)).toEqual([['c1'], ['a1'], ['b1']]);
+	});
+
+	test('starts no more requests than there are free slots', () => {
+		expect(planValueFetches(['a1', 'b1', 'c1'], layerOf, 'b1', 1)).toEqual([['b1']]);
+		expect(planValueFetches(['a1'], layerOf, null, 0)).toEqual([]);
+	});
+
+	test('a column with no known dataset is fetched on its own', () => {
+		expect(planValueFetches(['x', 'a1'], layerOf, null, 3)).toEqual([['x'], ['a1']]);
 	});
 });

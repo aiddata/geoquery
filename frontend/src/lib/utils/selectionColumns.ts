@@ -63,3 +63,29 @@ export function cardColumns(cards: ChartCard[]): string[] {
 	cols.delete('');
 	return [...cols];
 }
+
+/**
+ * Which values requests to start next. Columns are grouped by dataset, one
+ * request each, so a dataset that is slow to read (one being reset, say)
+ * doesn't hold up the others; the mapped column's dataset goes first, and no
+ * more requests start than there are free `slots`. The rest wait their turn,
+ * and are dropped if they leave the screen first.
+ */
+export function planValueFetches(
+	missing: string[],
+	layerOf: Record<string, string>,
+	active: string | null,
+	slots: number
+): string[][] {
+	const groups = new Map<string, string[]>();
+	for (const col of missing) {
+		const key = layerOf[col] ?? `col:${col}`;
+		const group = groups.get(key);
+		if (group) group.push(col);
+		else groups.set(key, [col]);
+	}
+	const ordered = [...groups.values()];
+	const first = active ? ordered.findIndex((cols) => cols.includes(active)) : -1;
+	if (first > 0) ordered.unshift(...ordered.splice(first, 1));
+	return ordered.slice(0, Math.max(slots, 0));
+}
