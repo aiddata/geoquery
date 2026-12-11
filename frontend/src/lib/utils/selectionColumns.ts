@@ -1,0 +1,65 @@
+import type { SelectionPayload } from '#lib/api.js';
+import type { ChartCard } from '#lib/components/viz/chartTypes.js';
+
+/**
+ * The Visualize step asks for values only for the columns it shows (GEO-219).
+ * `next` holds values for the columns in `sent`; the values `prev` already had
+ * for other columns are kept, so a response that didn't ask for a column
+ * doesn't erase it. A column no longer computed for the selection is dropped.
+ */
+export function mergeColumns(
+	prev: SelectionPayload | null,
+	next: SelectionPayload,
+	sent: Iterable<string>
+): SelectionPayload {
+	if (!prev) return next;
+	const asked = new Set(sent);
+	const carried = next.columns.filter((col) => !asked.has(col));
+	if (!carried.length) return next;
+	const features: SelectionPayload['features'] = {};
+	for (const [id, record] of Object.entries(next.features)) {
+		const old = prev.features[id];
+		if (!old) {
+			features[id] = record;
+			continue;
+		}
+		const merged = { ...record };
+		for (const col of carried) if (col in old) merged[col] = old[col];
+		features[id] = merged;
+	}
+	return { ...next, features };
+}
+
+/**
+ * `data` with the values of `columns` replaced by `values` (per feature id,
+ * from fetchSelectionValues). A feature missing from `values` has none.
+ */
+export function mergeValues(
+	data: SelectionPayload,
+	values: Record<string, Record<string, string | number | null>>,
+	columns: string[]
+): SelectionPayload {
+	const features: SelectionPayload['features'] = {};
+	for (const [id, record] of Object.entries(data.features)) {
+		const merged = { ...record };
+		for (const col of columns) {
+			const value = values[id]?.[col];
+			if (value === undefined) delete merged[col];
+			else merged[col] = value;
+		}
+		features[id] = merged;
+	}
+	return { ...data, features };
+}
+
+/** The columns a set of chart cards draws */
+export function cardColumns(cards: ChartCard[]): string[] {
+	const cols = new Set<string>();
+	for (const card of cards) {
+		if (card.type === 'time_series' || card.type === 'correlation') card.columns.forEach((c) => cols.add(c));
+		else if (card.type === 'scatter') [card.xCol, card.yCol].forEach((c) => cols.add(c));
+		else cols.add(card.column);
+	}
+	cols.delete('');
+	return [...cols];
+}

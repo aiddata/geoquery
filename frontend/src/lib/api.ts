@@ -567,6 +567,11 @@ export interface SelectionPayload extends VizPayload {
 	unavailable: string[];
 	/** The selection's results so far, counted in extract tasks */
 	progress: { total: number; done: number; failed: number; pending: number };
+	/**
+	 * Per column, counted in features: `columns` lists every column the cart
+	 * produces, computed or not
+	 */
+	col_progress: Record<string, { total: number; done: number; failed: number }>;
 	/** Pending work was queued by this call */
 	computing: boolean;
 	warnings: string[];
@@ -591,6 +596,11 @@ export async function fetchSelectionData(payload: {
 	datasets: RequestDataset[];
 	/** Queue whatever isn't computed yet */
 	compute?: boolean;
+	/**
+	 * Send values only for these columns. `columns` and `layers` still list
+	 * every column computed so far. Left out, every value is sent.
+	 */
+	columns?: string[];
 }): Promise<SelectionPayload> {
 	const response = await apiFetch('/api/visualize/selection/', {
 		method: 'POST',
@@ -599,6 +609,26 @@ export async function fetchSelectionData(payload: {
 	});
 	if (!response.ok) throw new Error(`Failed to fetch data for the selection: ${response.status}`);
 	return response.json();
+}
+
+/**
+ * Only the values of `columns`, per feature id, for a selection whose columns
+ * the page already lists (fetchSelectionData): skips listing the columns,
+ * describing the features and counting progress again.
+ */
+export async function fetchSelectionValues(payload: {
+	fcIds: number[];
+	featureIds: number[];
+	datasets: RequestDataset[];
+	columns: string[];
+}): Promise<Record<string, Record<string, string | number | null>>> {
+	const response = await apiFetch('/api/visualize/selection/', {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ ...payload, valuesOnly: true })
+	});
+	if (!response.ok) throw new Error(`Failed to fetch values for the selection: ${response.status}`);
+	return (await response.json()).features;
 }
 
 export async function fetchMyRequests(): Promise<PastRequest[]> {
