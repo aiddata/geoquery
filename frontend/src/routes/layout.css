@@ -313,6 +313,12 @@
     * {
         @apply border-border outline-ring;
     }
+    /* Selected text in W&M Gold with dark green text, in both themes (about
+       5.8:1), so white text on the hero and in dark mode stays readable too */
+    ::selection {
+        background-color: var(--gold);
+        color: #00231b;
+    }
     /* Focus ring (§3, §7): 2px, offset 2px, emerald on light and gold on dark */
     :focus-visible {
         outline: 2px solid var(--ring);

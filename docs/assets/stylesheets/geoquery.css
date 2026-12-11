@@ -313,6 +313,13 @@ input {
     top: var(--gq-header-height);
   }
 }
+/* Selected text in W&M Gold with dark green text, in both themes, as in the
+   app. The literal: --gold is only defined for the light scheme here. */
+::selection {
+  background-color: #b79257;
+  color: #00231b;
+}
+
 html {
   scroll-padding-top: var(--gq-header-height);
 }
