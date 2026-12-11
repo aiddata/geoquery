@@ -623,6 +623,12 @@ EXTRACT_TASK_LEASE_SECONDS = int(os.environ.get("EXTRACT_TASK_LEASE_SECONDS", "1
 # feat_map ids one claim examines past a pair's cursor. Bounds a claim's scan
 # where requests already created every task.
 EXTRACT_TASK_LEASE_SCAN_WINDOW = int(os.environ.get("EXTRACT_TASK_LEASE_SCAN_WINDOW", "100000"))
+# Background work does the boundaries most selections use first (GEO-199):
+# each pair walks the features of collections with no ADM level, or one at
+# or below this, before any others. India's ADM5 alone is two thirds of all
+# features, and walking in plain feat_map order left everything ingested
+# alongside it waiting behind it.
+EXTRACT_FIRST_PASS_MAX_LEVEL = int(os.environ.get("EXTRACT_FIRST_PASS_MAX_LEVEL", "3"))
 # Unsuccessful assignments before a multi-feature page is split in half.
 EXTRACT_TASK_LEASE_BISECT_ATTEMPT = int(os.environ.get("EXTRACT_TASK_LEASE_BISECT_ATTEMPT", "3"))
 # Read lease inputs from a standby, after a WAL barrier on the claim's

@@ -14,8 +14,14 @@ below it is accounted for: it has a task row, sits in an outstanding lease, or
 belongs to a scope whose durable rewind is still pending (see
 ExtractTaskBuildProgress). Rule those last two out (no overlapping lease, both
 scopes clean), and every eligible feature at or below the cursor has a task.
-So when, for every extract type of a dataset, some current pair's cursor has
-passed the selection's highest feature, the features processed are exactly the
+Pairs walk feat_map in two laps (analytics.first_pass): on lap 1 the cursor
+speaks only for first-pass features (ADM0-3 and collections without a level),
+and a pair on lap 2 has accounted for every first-pass feature as well as
+everything up to its cursor. So a selection made only of first-pass
+collections is vouched for by any lap-2 pair, or by a lap-1 cursor past its
+highest feature; any other selection only by a lap-2 cursor past it.
+When, for every extract type of a dataset, some current pair vouches for the
+selection that way, the features processed are exactly the
 eligible ones: all of them for a global dataset, the covered ones
 (``coverage.status = 1``) for any other. Lease pages draw only from those.
 That costs a few small-table reads, plus a count of the selection's
@@ -29,7 +35,7 @@ partition:
 * a dataset whose input state is missing, dirty, unavailable or holds a
   pending rewind, or that has pending targeted-reset items;
 * an extract type with no current pair (request-only options), or whose
-  pairs' cursors have not yet passed the whole selection;
+  pairs do not yet vouch for the whole selection;
 * an outstanding lease of one of its extract types over the selection;
 * the whole selection, when a collection's state is not clean, a feature
   in it has a pending targeted reset, or it holds a user upload or an
@@ -60,6 +66,7 @@ from django.db import connections, transaction
 from django.db.models import Q
 
 from analytics.changes import only_valid
+from analytics.first_pass import first_pass_sql
 from analytics.models import ExtractTask, ExtractTaskBuildProgress
 
 logger = logging.getLogger(__name__)
@@ -73,7 +80,8 @@ _CLEAN_STATE_SQL = """
     AND NOT (s.reset_tasks OR s.reset_coverage OR s.bootstrap_pending)
 """
 
-_SELECTION_SQL = f"""
+def _selection_sql():
+    return f"""
     SELECT
         (SELECT count(*) FROM feat_map fm WHERE fm.fc_id = ANY(%(fc_ids)s::int[])),
         (SELECT max(fm.id) FROM feat_map fm WHERE fm.fc_id = ANY(%(fc_ids)s::int[])),
@@ -85,12 +93,15 @@ _SELECTION_SQL = f"""
            AND {_CLEAN_STATE_SQL}),
         EXISTS (SELECT 1 FROM extract_invalid_items i
                 JOIN feat_map fm ON fm.id = i.item_id
-                WHERE i.item_kind = 'feature' AND fm.fc_id = ANY(%(fc_ids)s::int[]))
+                WHERE i.item_kind = 'feature' AND fm.fc_id = ANY(%(fc_ids)s::int[])),
+        NOT EXISTS (SELECT 1 FROM feature_collections fc
+                    WHERE fc.id = ANY(%(fc_ids)s::int[]) AND NOT {first_pass_sql("fc")})
 """
 
-# One row per requested extract type: how far its furthest current pair has
-# walked feat_map (NULL with no current pair), and whether anything about its
-# dataset or its in-flight work stops that cursor from vouching for it.
+# One row per requested extract type: how far its current pairs have walked
+# feat_map, on any lap and on lap 2 (NULL with no such pair), whether any is
+# on lap 2, and whether anything about its dataset or its in-flight work stops
+# those cursors from vouching for it.
 _OPTIONS_SQL = f"""
     WITH in_flight AS (
         SELECT DISTINCT l.po_id
@@ -100,8 +111,7 @@ _OPTIONS_SQL = f"""
                       WHERE fm.id = ANY(l.fm_ids) AND fm.fc_id = ANY(%(fc_ids)s::int[]))
     )
     SELECT po.dataset_id, po.id, d.is_global,
-           (SELECT max(p.cursor_fm_id) FROM extract_task_build_progress p
-            WHERE p.po_id = po.id AND p.current),
+           w.any_lap, w.second_lap, w.on_second_lap,
            EXISTS (SELECT 1 FROM extract_input_state s
                    WHERE s.kind = 'dataset' AND s.object_id = po.dataset_id
                      AND {_CLEAN_STATE_SQL}),
@@ -110,8 +120,23 @@ _OPTIONS_SQL = f"""
            po.id IN (SELECT po_id FROM in_flight)
     FROM processing_options po
     JOIN datasets d ON d.id = po.dataset_id
+    CROSS JOIN LATERAL (
+        SELECT max(p.cursor_fm_id) AS any_lap,
+               max(p.cursor_fm_id) FILTER (WHERE p.lap = 2) AS second_lap,
+               COALESCE(bool_or(p.lap = 2), false) AS on_second_lap
+        FROM extract_task_build_progress p
+        WHERE p.po_id = po.id AND p.current
+    ) w
     WHERE po.id = ANY(%(po_ids)s::int[])
 """
+
+
+def _walked_to(any_lap, second_lap, on_second_lap, first_pass_only, max_fm_id):
+    """The highest feature id an extract type's current pairs vouch for, for
+    this selection (None: no pair speaks for it)."""
+    if first_pass_only:
+        return max_fm_id if on_second_lap else any_lap
+    return second_lap
 
 # Features a non-global dataset's leases may draw from: those its coverage
 # has confirmed (the lease page's own _COVERED rule).
@@ -178,13 +203,20 @@ def selection_availability(
     params = {"fc_ids": fc_ids, "po_ids": po_ids}
     with _one_snapshot(using):
         with connections[using].cursor() as cursor:
-            cursor.execute(_SELECTION_SQL, params)
-            total, max_fm_id, never_leased, clean_collections, invalid_features = cursor.fetchone()
+            cursor.execute(_selection_sql(), params)
+            (total, max_fm_id, never_leased, clean_collections, invalid_features,
+             first_pass_only) = cursor.fetchone()
             if not total or not po_ids:
                 return Availability(total_features=total)
 
             cursor.execute(_OPTIONS_SQL, params)
-            options = cursor.fetchall()
+            options = [
+                (dataset_id, po_id, is_global,
+                 _walked_to(any_lap, second_lap, on_second_lap, first_pass_only, max_fm_id),
+                 *rest)
+                for dataset_id, po_id, is_global, any_lap, second_lap, on_second_lap, *rest
+                in cursor.fetchall()
+            ]
 
             selection_trusted = not (
                 force_live

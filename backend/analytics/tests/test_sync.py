@@ -215,6 +215,38 @@ class PublishTests(TestCase):
             CoverageProgress.objects.get(dataset_id=local_ds.id).covered_up_to_fm_id, added.id - 1,
         )
 
+    def test_a_first_pass_collection_change_puts_second_lap_pairs_back_on_the_first(self):
+        make_dataset("lap-ds")
+        adm1, _ = make_collection("lap-adm1", 2, level=1)
+        adm5, _ = make_collection("lap-adm5", 2, level=5)
+        settle_inputs()
+        # Lap 2 vouches for every first-pass feature, even below a cursor at 0.
+        ExtractTaskBuildProgress.objects.update(lap=2, cursor_fm_id=0)
+
+        FeatMap.objects.create(fc=adm5, geom=Feature.objects.create(shape=Point(2, 2)))
+        settle_inputs()
+        self.assertEqual(
+            set(ExtractTaskBuildProgress.objects.filter(current=True).values_list("lap", "cursor_fm_id")),
+            {(2, 0)},
+        )
+
+        FeatMap.objects.create(fc=adm1, geom=Feature.objects.create(shape=Point(3, 3)))
+        settle_inputs()
+        self.assertEqual(
+            set(ExtractTaskBuildProgress.objects.filter(current=True).values_list("lap", "cursor_fm_id")),
+            {(1, 0)},
+        )
+
+    def test_a_dataset_reset_puts_its_pairs_back_on_the_first_lap(self):
+        dataset, _, _ = make_dataset("lap-reset")
+        make_collection("lap-reset-fc", 2)
+        settle_inputs()
+        ExtractTaskBuildProgress.objects.filter(dataset_id=dataset.id).update(lap=2, cursor_fm_id=0)
+        reset_dataset_inputs(dataset.id, path="/data/moved")
+        settle_inputs()
+        pair = ExtractTaskBuildProgress.objects.get(dataset_id=dataset.id, current=True)
+        self.assertEqual((pair.lap, pair.cursor_fm_id), (1, 0))
+
     def test_an_invalidating_dataset_change_retokens_its_leases_and_an_additive_one_does_not(self):
         dataset, po, (resource,) = make_dataset("tok")
         other, _, _ = make_dataset("tok-other")

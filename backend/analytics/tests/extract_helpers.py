@@ -72,10 +72,14 @@ def make_dataset(name, *, resources=1, is_global=True, period=None, active=True,
     return dataset, option, made
 
 
-def make_collection(name, count=1, *, active=True, upload=False, points=None):
-    """A collection of ``count`` features (unit squares unless ``points`` given)."""
+def make_collection(name, count=1, *, active=True, upload=False, points=None, level=None):
+    """A collection of ``count`` features (unit squares unless ``points`` given).
+
+    ``level`` is its ADM level (group_level); with none it is first-pass.
+    """
     fc = FeatureCollection.objects.create(
         name=name, path=f"/data/{name}", active=active, is_user_upload=upload,
+        group_level=level,
     )
     fms = []
     for i in range(count):

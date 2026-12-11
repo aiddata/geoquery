@@ -212,6 +212,17 @@ class ExtractTaskBuildProgress(models.Model):
     See analytics.tasks.leases for the claim that advances it and
     analytics.sync for the rewinds.
 
+    lap is 1 or 2 (GEO-199). On lap 1 the cursor walks first-pass features
+    only: those of collections with no ADM level, or one at or below
+    EXTRACT_FIRST_PASS_MAX_LEVEL (analytics.first_pass). Reaching the end of
+    feat_map puts the pair on lap 2 with its cursor back at 0, and lap 2 walks
+    everything. So on lap 1 the cursor's promise covers first-pass features
+    only; on lap 2 it covers everything below it, and every first-pass feature
+    anywhere is accounted for as well. So every rewind that may cover
+    first-pass features puts the pair back on lap 1: a dataset's rewind or
+    targeted reset, or a first-pass collection's change. Another
+    collection's change only lowers the cursor.
+
     current is False for retired pairs. Their rows are kept: tasks name them
     in pair_id, and an identical set can become current again (A -> B -> A),
     in which case its cursor restarts at 0. Dataset or option inactivity does
@@ -234,6 +245,7 @@ class ExtractTaskBuildProgress(models.Model):
     current = models.BooleanField(default=False, db_default=False)
     priority = models.IntegerField(default=0, db_default=0)
     cursor_fm_id = models.IntegerField(default=0, db_default=0)
+    lap = models.SmallIntegerField(default=1, db_default=1)
     last_error = models.CharField(max_length=200, blank=True, null=True)
     retry_after = models.DateTimeField(db_default=Now())
     # Moving average of a page's compute time per feature, which sizes this

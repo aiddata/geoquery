@@ -75,9 +75,13 @@ class ClaimTests(LeaseTestCase):
         row = self.lease_row(lease)
         self.assertEqual(row.token, lease.token)
         self.assertEqual(row.input_generations, lease.generations.as_json())
+        # Every feature is first-pass, so the page ends lap 1: lap 2 starts
+        # again from 0, and finds them all leased.
         self.pair.refresh_from_db()
-        self.assertEqual(self.pair.cursor_fm_id, self.fms[-1].id)
+        self.assertEqual((self.pair.lap, self.pair.cursor_fm_id), (2, 0))
         self.assertIsNone(claim_lease())
+        self.pair.refresh_from_db()
+        self.assertEqual((self.pair.lap, self.pair.cursor_fm_id), (2, self.fms[-1].id))
 
     @override_settings(EXTRACT_TASK_LEASE_PAGE_SIZE=3, EXTRACT_TASK_LEASE_BLOCK_SIZE=3)
     def test_a_full_page_stops_the_cursor_at_its_last_feature(self):
@@ -132,7 +136,9 @@ class ClaimTests(LeaseTestCase):
         off, off_fms = make_collection("lease-off", 2, active=False)
         upload, up_fms = make_collection("lease-up", 2, upload=True)
         settle_inputs()
-        ExtractTaskBuildProgress.objects.filter(id=self.pair.id).update(cursor_fm_id=self.fms[-1].id)
+        ExtractTaskBuildProgress.objects.filter(id=self.pair.id).update(
+            cursor_fm_id=self.fms[-1].id, lap=2
+        )
         self.assertIsNone(claim_lease())
         self.pair.refresh_from_db()
         # Uploads never move a cap: the cursor stops at the last eligible feature.
@@ -215,6 +221,69 @@ class ClaimTests(LeaseTestCase):
     def test_disabled_leases_assign_nothing(self):
         with self.settings(EXTRACT_TASK_LEASES_ENABLED=False):
             self.assertIsNone(claim_lease())
+
+
+class LapTests(LeaseTestCase):
+    """GEO-199: lap 1 walks first-pass collections (ADM0-3, or no level), lap 2 everything."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.dataset, cls.po, (cls.resource,) = make_dataset("lap")
+        # Created first, so the ADM5 features have the lowest ids.
+        cls.adm5, cls.adm5_fms = make_collection("lap-adm5", 4, level=5)
+        cls.adm1, cls.adm1_fms = make_collection("lap-adm1", 2, level=1)
+        cls.other, cls.other_fms = make_collection("lap-none", 1)
+        settle_inputs()
+        cls.pair = ExtractTaskBuildProgress.objects.get(dataset_id=cls.dataset.id, current=True)
+        cls.first_pass = [fm.id for fm in cls.adm1_fms + cls.other_fms]
+        cls.max_fm_id = cls.other_fms[-1].id
+
+    def lap(self):
+        self.pair.refresh_from_db()
+        return self.pair.lap, self.pair.cursor_fm_id
+
+    def test_lap_one_leases_first_pass_features_then_lap_two_the_rest(self):
+        self.assertEqual(self.lap(), (1, 0))
+        self.assertEqual(claim_lease().fm_ids, self.first_pass)
+        self.assertEqual(self.lap(), (2, 0))
+        self.assertEqual(claim_lease().fm_ids, [fm.id for fm in self.adm5_fms])
+        self.assertEqual(self.lap(), (2, self.max_fm_id))
+        self.assertIsNone(claim_lease())
+
+    @override_settings(EXTRACT_FIRST_PASS_MAX_LEVEL=5)
+    def test_the_first_lap_widens_with_its_setting(self):
+        lease = claim_lease()
+        self.assertEqual(sorted(lease.fm_ids), sorted([fm.id for fm in self.adm5_fms] + self.first_pass))
+
+    def test_every_pair_on_lap_one_goes_before_any_on_lap_two(self):
+        ExtractTaskBuildProgress.objects.filter(id=self.pair.id).update(lap=2)
+        newer, _, _ = make_dataset("lap-newer")
+        settle_inputs()
+        self.assertEqual(claim_lease().dataset_id, newer.id)
+
+    def test_a_lap_one_pair_at_the_end_of_feat_map_starts_lap_two(self):
+        ExtractTaskBuildProgress.objects.filter(id=self.pair.id).update(cursor_fm_id=self.max_fm_id)
+        self.assertEqual(claim_lease().fm_ids, [fm.id for fm in self.adm5_fms] + self.first_pass)
+        self.assertEqual(self.lap(), (2, self.max_fm_id))
+
+    def test_a_new_first_pass_collection_sends_a_finished_pair_back_to_lap_one(self):
+        ExtractTaskBuildProgress.objects.filter(id=self.pair.id).update(lap=2, cursor_fm_id=self.max_fm_id)
+        adm5, adm5_fms = make_collection("lap-adm5-more", 2, level=5)
+        settle_inputs()
+        self.assertEqual(self.lap(), (2, adm5_fms[0].id - 1))
+        adm2, adm2_fms = make_collection("lap-adm2", 2, level=2)
+        settle_inputs()
+        self.assertEqual(self.lap()[0], 1)
+        self.assertEqual(claim_lease().fm_ids, [fm.id for fm in adm2_fms])
+        self.assertEqual(self.lap(), (2, 0))
+
+    def test_a_collection_lap_one_skips_does_not_hold_it_back(self):
+        mark("collection", [self.adm5.id], reset_tasks=True)
+        self.assertEqual(claim_lease().fm_ids, self.first_pass)
+        self.assertEqual(self.lap(), (2, 0))
+        # Lap 2 stops before it, like before any other dirty collection.
+        self.assertIsNone(claim_lease())
+        self.assertEqual(self.lap(), (2, self.adm5_fms[0].id - 1))
 
 
 class CompleteTests(LeaseTestCase):
