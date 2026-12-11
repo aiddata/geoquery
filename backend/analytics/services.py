@@ -31,7 +31,7 @@ from typing import NamedTuple
 
 from django.conf import settings
 from django.db import IntegrityError, connection, transaction
-from django.db.models import Q, QuerySet
+from django.db.models import Count, Q, QuerySet
 from django.db.models.expressions import RawSQL
 from django.utils import timezone
 
@@ -704,28 +704,53 @@ class PlanProgress:
         return self.total - self.done - self.failed
 
 
-def plan_progress(plan: RequestPlan) -> PlanProgress:
-    """Count a plan's tasks by outcome, one query per batch of a dataset's tasks.
+# Features per counting query in plan_progress. Only counts come back, so
+# this bounds the size of the fm_id list, not the rows fetched.
+PROGRESS_BATCH = 10_000
 
-    A task the plan needs but that doesn't exist yet counts as pending.
+
+def plan_progress(plan: RequestPlan) -> PlanProgress:
+    """Count a plan's tasks by outcome, in the database.
+
+    A task counts only if its (feature, resources, option) is exactly one the
+    plan needs: the same match _build_task_batch makes, applied in SQL. The
+    unique indexes allow at most one task per match (see _get_or_create_task),
+    so counting rows counts matches. Each feature needs every task set, so the
+    total is a product, and a task the plan needs but that doesn't exist yet
+    counts as pending.
+
+    This used to load every existing task and match them in Python: for all
+    ADM2s (~49,000 features) and a three-dataset cart, 1.3 million rows and
+    about 24 s, which with the rest of the visualize step's payload ran past
+    the proxy's timeout.
     """
     total = done = failed = 0
     for resolved in plan.resolved:
-        for fms in _fm_batches(resolved):
-            status_of = {
-                (t.fm_id, tuple(t.resource_ids), t.po_id): t.status
-                for t in _existing_tasks(resolved, fms).only(
-                    "id", "fm_id", "resource_ids", "po_id", "status"
-                )
-            }
-            for fm in fms:
-                for task_set in resolved.task_sets:
-                    total += 1
-                    status = status_of.get((fm.id, task_set.resource_ids, task_set.po.id))
-                    if status == 1:
-                        done += 1
-                    elif status == -1:
-                        failed += 1
+        total += resolved.task_count
+        if not resolved.task_count:
+            continue
+        # The plan's task sets, as (resources, options) pairs: an exact array
+        # match on resource_ids, so a task covering more or other resources
+        # doesn't count
+        pos_by_resources: dict[tuple[int, ...], list[int]] = {}
+        for task_set in resolved.task_sets:
+            pos_by_resources.setdefault(task_set.resource_ids, []).append(task_set.po.id)
+        wanted = Q()
+        for resource_ids, po_ids in pos_by_resources.items():
+            wanted |= Q(resource_ids=list(resource_ids), po_id__in=po_ids)
+        for fms in _batches(resolved.fms, PROGRESS_BATCH):
+            counts = (
+                _existing_tasks(resolved, fms)
+                .filter(wanted, status__in=(1, -1))
+                .order_by()
+                .values("status")
+                .annotate(n=Count("id"))
+            )
+            for row in counts:
+                if row["status"] == 1:
+                    done += row["n"]
+                else:
+                    failed += row["n"]
     return PlanProgress(total=total, done=done, failed=failed)
 
 

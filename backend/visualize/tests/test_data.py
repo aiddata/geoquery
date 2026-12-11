@@ -487,6 +487,38 @@ class VisualizeDataTestCase(ReplicaReadsTestMixin, TestCase):
 
         self.assertEqual(result["progress"], {"total": 3, "done": 1, "failed": 1, "pending": 1})
 
+    def test_build_selection_data_counts_only_tasks_matching_the_plan_exactly(self):
+        # A task counts toward a plan only if its feature, resources and option
+        # are exactly ones the plan needs, with no custom options.
+        self._make_public()
+        r1 = DatasetResource.objects.create(dataset=self.dataset, name="ds1-x1", path="a.tif")
+        r2 = DatasetResource.objects.create(dataset=self.dataset, name="ds1-x2", path="b.tif")
+        r3 = DatasetResource.objects.create(dataset=self.dataset, name="ds1-x3", path="c.tif")
+        other_po = ProcessingOption.objects.create(
+            dataset=self.dataset, short_name="max", function="rasterstats_default_max", active=True,
+        )
+        other_fm = FeatMap.objects.create(fc=self.fc, geom=Feature.objects.create(shape=Point(2, 2)), name="Other")
+
+        def task(fm, resource_ids, status, po=None, kwargs=None):
+            ExtractTask.objects.create(
+                resource_ids=resource_ids, dataset_id=self.dataset.id, fm=fm, po=po or self.po,
+                status=status, kwargs=kwargs,
+            )
+
+        task(self.fm, [r1.id], 1)  # the one exact match: done
+        task(self.fm, [r2.id], 1, kwargs={"filter": "x"})  # custom options
+        task(self.fm, [r2.id, r3.id], 1)  # overlaps r2 and r3, matches neither
+        task(self.fm, [r3.id], 1, po=other_po)  # an option not in the cart
+        task(other_fm, [r2.id], -1)  # a feature not in the selection
+        task(self.fm, [r3.id], 0)  # exact, but not run yet
+        user = get_user_model().objects.create_user(username="viz5", email="viz5@example.com")
+
+        result = build_selection_data(
+            user, [self.fc.id], [self.feature.id], [{"datasetName": "ds1", "extractTypes": ["mean"]}]
+        )
+
+        self.assertEqual(result["progress"], {"total": 3, "done": 1, "failed": 0, "pending": 2})
+
     def test_build_selection_data_groups_columns_by_dataset_measure_and_period(self):
         import datetime
 
