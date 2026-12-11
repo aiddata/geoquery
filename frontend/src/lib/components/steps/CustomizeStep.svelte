@@ -74,9 +74,16 @@
 		if (!$selection || resolvedIds.length > 0) return;
 		const fcIds = $selectionFcIds;
 		if (!fcIds.length) return;
+		// As below: a late answer for a since-changed selection is dropped
+		let cancelled = false;
 		fetchFeatureIds(fcIds)
-			.then((ids) => selection.setResolvedFeatureIds(ids))
+			.then((ids) => {
+				if (!cancelled) selection.setResolvedFeatureIds(ids);
+			})
 			.catch(console.error);
+		return () => {
+			cancelled = true;
+		};
 	});
 
 	// Bbox of the user's uploaded boundary for out-of-range flagging
@@ -394,8 +401,13 @@
 		const fcIds = untrack(() => $selectionFcIds);
 		const datasetPromise = custom ? fetchAllDatasets() : fetchDatasetsForFeatures(ids, fcIds);
 
+		// A large selection's coverage can take a while; if the selection changes
+		// meanwhile, a late answer for the old one mustn't replace the list or
+		// prune the cart to what it covered.
+		let cancelled = false;
 		Promise.all([datasetPromise, fetchDatasetCategories()])
 			.then(([ds, cats]) => {
+				if (cancelled) return;
 				datasets = ds;
 				categories = cats;
 				if (!custom) {
@@ -409,9 +421,13 @@
 				}
 			})
 			.catch((err) => {
+				if (cancelled) return;
 				loadError = err.message;
 				console.error('Failed to load datasets:', err);
 			});
+		return () => {
+			cancelled = true;
+		};
 	});
 
 	// Opened from Review's "Edit options" (page.state.dataset):
