@@ -32,6 +32,7 @@
 	import { ChevronRight, CircleAlert, TriangleAlert } from '@lucide/svelte';
 	import DatasetMetadata from '#lib/components/datasets/DatasetMetadata.svelte';
 	import DatasetSelector from '#lib/components/datasets/DatasetSelector.svelte';
+	import Loading from '#lib/components/layout/Loading.svelte';
 	import RasterOptions from '#lib/components/datasets/RasterOptions.svelte';
 	import FilterAndAggOptions from '#lib/components/datasets/FilterAndAggOptions.svelte';
 	import OutcomeSelector from '#lib/components/datasets/OutcomeSelector.svelte';
@@ -113,6 +114,10 @@
 	let datasets = $state<DatasetSummary[]>([]);
 	let categories = $state<DatasetCategory[]>([]);
 	let loadError = $state<string | null>(null);
+	// The list for the current selection is on its way: for a large selection
+	// its coverage can take a while after the feature ids resolve, and until
+	// it lands the list is empty, which isn't "No datasets found" (GEO-221)
+	let datasetsLoading = $state(false);
 
 	// Currently selected dataset (summary from the list)
 	let selectedDatasetSummary = $state<DatasetSummary | null>(null);
@@ -396,6 +401,7 @@
 		if (!ids.length && !custom) return;
 
 		loadError = null;
+		datasetsLoading = true;
 
 		// With the boundary sets, each dataset also says which of them it covers (GEO-127)
 		const fcIds = untrack(() => $selectionFcIds);
@@ -410,6 +416,7 @@
 				if (cancelled) return;
 				datasets = ds;
 				categories = cats;
+				datasetsLoading = false;
 				if (!custom) {
 					// Kept for the panel's Customize Datasets summary on Review
 					rememberCoverage(ids, ds.length);
@@ -423,6 +430,7 @@
 			.catch((err) => {
 				if (cancelled) return;
 				loadError = err.message;
+				datasetsLoading = false;
 				console.error('Failed to load datasets:', err);
 			});
 		return () => {
@@ -642,13 +650,14 @@
 
 <div class="flex h-[calc(100dvh-var(--header-height,8rem)-var(--banner-height,0px))]">
 	<RequestPanel active="search" bare>
-		{#if !resolvedIds.length && !isCustomMode}
-			<p class="px-4 py-6 text-sm text-muted-foreground">Loading available datasets…</p>
-		{:else if loadError}
+		{#if loadError}
 			<div class="px-4 py-6">
 				<p class="font-bold text-destructive">Failed to load datasets</p>
 				<p class="mt-2 text-sm text-muted-foreground">{loadError}</p>
 			</div>
+		{:else if (!resolvedIds.length && !isCustomMode) || datasetsLoading}
+			<!-- The boundaries' feature ids, then the datasets covering them -->
+			<Loading label="Loading available datasets…" class="flex-1 justify-center px-4 py-10" />
 		{:else}
 			<div class="min-h-0 flex-1">
 				<DatasetSelector
