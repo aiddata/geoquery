@@ -182,18 +182,20 @@
 			? JSON.stringify({ ...selectionQuery, datasets: requestDatasets($cart) })
 			: null
 	);
-	let progressResult = $state<{ key: string; total: number; done: number } | null>(null);
+	// Datasets with filters aren't counted: Map & Visualize can't show them,
+	// and they're computed only for the request that asks for them
+	let progressResult = $state<{ key: string; total: number; done: number; filtered: string[] } | null>(null);
 	$effect(() => {
 		const key = progressKey;
 		if (!key) return;
 		let cancelled = false;
 		fetchSelectionProgress(JSON.parse(key))
-			.then(({ progress }) => {
-				if (!cancelled) progressResult = { key, total: progress.total, done: progress.done };
+			.then(({ progress, unavailable }) => {
+				if (!cancelled) progressResult = { key, total: progress.total, done: progress.done, filtered: unavailable };
 			})
 			// Not known: the line is left out, rather than checking forever
 			.catch(() => {
-				if (!cancelled) progressResult = { key, total: 0, done: 0 };
+				if (!cancelled) progressResult = { key, total: 0, done: 0, filtered: [] };
 			});
 		return () => {
 			cancelled = true;
@@ -207,6 +209,9 @@
 			: null
 	);
 	const checkingReady = $derived(!!progressKey && progressResult?.key !== progressKey);
+	const filteredDatasets = $derived(progressResult && progressResult.key === progressKey ? progressResult.filtered : []);
+	// What the share counts: everything, or only the datasets without filters
+	const readyOf = $derived(filteredDatasets.length ? 'your datasets without filters' : 'your data');
 	// Mostly ready: Map it and Chart it come before Get the data
 	const MAP_FIRST_PERCENT = 80;
 	const mapFirst = $derived(readyPercent !== null && readyPercent >= MAP_FIRST_PERCENT);
@@ -340,26 +345,35 @@
 <!-- Explore's options (GEO-205): what can be done with the request. In the
      main area above the overview, or in the panel on narrow screens. -->
 {#snippet options()}
-	{#if $visualizeStepOffered && $canVisualize && (readyPercent !== null || checkingReady)}
+	{#if $visualizeStepOffered && $canVisualize && (readyPercent !== null || checkingReady || filteredDatasets.length > 0)}
 		<!-- How much can be mapped now (GEO-216) -->
-		<div class="mb-3 flex items-center gap-3 text-sm" role="status">
-			{#if readyPercent === null}
-				<span class="text-muted-foreground">Checking how much of your data is ready…</span>
-			{:else}
-				<div class="h-1.5 w-24 shrink-0 overflow-hidden rounded-full bg-muted" aria-hidden="true">
-					<div class="h-full rounded-full bg-primary" style="width: {readyPercent}%"></div>
+		<div class="mb-3 space-y-1.5 text-sm" role="status">
+			{#if checkingReady}
+				<p class="text-muted-foreground">Checking how much of your data is ready…</p>
+			{:else if readyPercent !== null}
+				<div class="flex items-center gap-3">
+					<div class="h-1.5 w-24 shrink-0 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+						<div class="h-full rounded-full bg-primary" style="width: {readyPercent}%"></div>
+					</div>
+					<p>
+						{#if readyPercent === 100}
+							<strong>All of {readyOf} is ready.</strong> Map or chart it right away.
+						{:else if readyPercent > 0}
+							<strong>{readyPercent}% of {readyOf} is ready now.</strong> Map or chart it right away; the rest fills in as it's computed.
+						{:else if progressResult && progressResult.done > 0}
+							<strong>Some of {readyOf} is ready now.</strong> The rest fills in on the map as it's computed.
+						{:else}
+							None of {readyOf} is computed yet. Opening the map starts it, and areas fill in as they're ready.
+						{/if}
+					</p>
 				</div>
-				<span>
-					{#if readyPercent === 100}
-						<strong>All of your data is ready.</strong> Map or chart it right away.
-					{:else if readyPercent > 0}
-						<strong>{readyPercent}% of your data is ready now.</strong> Map or chart it right away; the rest fills in as it's computed.
-					{:else if progressResult && progressResult.done > 0}
-						<strong>Some of your data is ready now.</strong> The rest fills in on the map as it's computed.
-					{:else}
-						None of this data is computed yet. Opening the map starts it, and areas fill in as they're ready.
-					{/if}
-				</span>
+			{/if}
+			{#if !checkingReady && filteredDatasets.length > 0}
+				<p class="text-xs text-muted-foreground">
+					Not counted: {filteredDatasets.length === 1 ? '1 dataset' : `${filteredDatasets.length} datasets`} with your own
+					filters ({filteredDatasets.join(', ')}). {filteredDatasets.length === 1 ? 'It is' : "They're"} computed
+					when you submit, so {filteredDatasets.length === 1 ? 'it' : 'they'} may take longer and can't be mapped before then.
+				</p>
 			{/if}
 		</div>
 	{/if}
@@ -387,7 +401,7 @@
 			{:else}
 				<span class="text-sm text-muted-foreground">
 					Review and submit a request. We'll email you a link to download the results.
-					{#if readyPercent === 100}It's all computed already, so it should be ready soon.{/if}
+					{#if readyPercent === 100 && filteredDatasets.length === 0}It's all computed already, so it should be ready soon.{/if}
 				</span>
 			{/if}
 		</button>

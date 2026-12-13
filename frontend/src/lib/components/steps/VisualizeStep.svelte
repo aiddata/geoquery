@@ -35,7 +35,8 @@
 		PALETTES, DEFAULT_PALETTE, NO_VALUE_COLOR, quantileBreaks, equalBreaks, buildColorExpression,
 		fmt, prettyColumn, escapeHtml, computeStats
 	} from '#lib/viz.js';
-	import { AlertCircle, ArrowLeft, ChartColumn, Download, Map as MapIcon } from '@lucide/svelte';
+	import { AlertCircle, ArrowLeft, ChartColumn, ChevronDown, Download, Map as MapIcon } from '@lucide/svelte';
+	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
 	import { layerKeyOf, layerRefs, liveView, pendingView, type Camera, type VisualizeView } from '#lib/visualizeView.js';
 	import type { ChartCard } from '#lib/components/viz/chartTypes.js';
 
@@ -379,6 +380,8 @@
 	);
 	let currentMethod = $state<'quantile' | 'equal' | 'jenks'>(savedView?.method ?? 'quantile');
 	let currentBreaks = $state<number[] | null>(null);
+	// Colors, classes and stats fold away, leaving the datasets more room
+	let mapOptionsOpen = $state(true);
 	let stats = $state<{ min: number; max: number; mean: number; n: number } | null>(null);
 
 	const METHOD_LABELS = {
@@ -647,7 +650,7 @@
 
 			{#if data.progress.pending > 0}
 				{@const pct = data.progress.total ? Math.round((100 * data.progress.done) / data.progress.total) : 0}
-				<div class="space-y-1.5" role="status">
+				<div class="shrink-0 space-y-1.5" role="status">
 					<p class="flex items-center justify-between gap-2 text-sm">
 						<span class="font-bold text-foreground">Computing your data…</span>
 						<span class="text-xs tabular-nums text-muted-foreground"
@@ -663,7 +666,7 @@
 				</div>
 			{/if}
 			{#if data.progress.failed > 0}
-				<p class="flex items-center gap-1.5 text-xs text-warning-text">
+				<p class="flex shrink-0 items-center gap-1.5 text-xs text-warning-text">
 					<AlertCircle class="size-3.5 shrink-0" aria-hidden="true" />
 					{data.progress.failed.toLocaleString()} result{data.progress.failed === 1 ? '' : 's'} couldn't be computed; those
 					features show as grey.
@@ -784,52 +787,63 @@
 					</div>
 				</section>
 
-				<div class="grid grid-cols-2 gap-2">
-					<div>
-						<div class="panel-title" id="palette-label">Colors</div>
-						<Select.Root type="single" bind:value={currentPalette}>
-							<Select.Trigger size="sm" class="w-full" aria-labelledby="palette-label">
-								{PALETTES[currentPalette].label}
-							</Select.Trigger>
-							<Select.Content>
-								{#each Object.entries(PALETTES) as [key, p] (key)}
-									<Select.Item value={key} label={p.label} />
-								{/each}
-							</Select.Content>
-						</Select.Root>
-					</div>
-					<div>
-						<div class="panel-title" id="method-label">Classes</div>
-						<Select.Root type="single" value={currentMethod} onValueChange={(v) => (currentMethod = v as typeof currentMethod)}>
-							<Select.Trigger size="sm" class="w-full" aria-labelledby="method-label">
-								{METHOD_LABELS[currentMethod]}
-							</Select.Trigger>
-							<Select.Content>
-								{#each Object.entries(METHOD_LABELS) as [key, label] (key)}
-									<Select.Item value={key} {label} />
-								{/each}
-							</Select.Content>
-						</Select.Root>
-					</div>
-				</div>
+				<!-- Only the datasets above shrink and scroll; these keep their size -->
+				<Collapsible.Root bind:open={mapOptionsOpen} class="shrink-0">
+					<Collapsible.Trigger
+						class="flex w-full items-center justify-between gap-2 rounded-sm text-left font-heading text-sm font-bold text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+					>
+						Map options
+						<ChevronDown class="size-4 text-muted-foreground transition-transform {mapOptionsOpen ? 'rotate-180' : ''}" aria-hidden="true" />
+					</Collapsible.Trigger>
+					<Collapsible.Content class="space-y-3 pt-1">
+						<div class="grid grid-cols-2 gap-2">
+							<div>
+								<div class="field-label mb-1" id="palette-label">Colors</div>
+								<Select.Root type="single" bind:value={currentPalette}>
+									<Select.Trigger size="sm" class="w-full" aria-labelledby="palette-label">
+										{PALETTES[currentPalette].label}
+									</Select.Trigger>
+									<Select.Content>
+										{#each Object.entries(PALETTES) as [key, p] (key)}
+											<Select.Item value={key} label={p.label} />
+										{/each}
+									</Select.Content>
+								</Select.Root>
+							</div>
+							<div>
+								<div class="field-label mb-1" id="method-label">Classes</div>
+								<Select.Root type="single" value={currentMethod} onValueChange={(v) => (currentMethod = v as typeof currentMethod)}>
+									<Select.Trigger size="sm" class="w-full" aria-labelledby="method-label">
+										{METHOD_LABELS[currentMethod]}
+									</Select.Trigger>
+									<Select.Content>
+										{#each Object.entries(METHOD_LABELS) as [key, label] (key)}
+											<Select.Item value={key} {label} />
+										{/each}
+									</Select.Content>
+								</Select.Root>
+							</div>
+						</div>
 
-				<div class="stats-grid">
-					<div><div class="stat-label">Min</div><div class="stat-value">{stats ? fmt(stats.min) : '—'}</div></div>
-					<div><div class="stat-label">Max</div><div class="stat-value">{stats ? fmt(stats.max) : '—'}</div></div>
-					<div><div class="stat-label">Mean</div><div class="stat-value">{stats ? fmt(stats.mean) : '—'}</div></div>
-					<div><div class="stat-label">Features</div><div class="stat-value">{stats?.n ?? '—'}</div></div>
-				</div>
+						<div class="stats-grid">
+							<div><div class="stat-label">Min</div><div class="stat-value">{stats ? fmt(stats.min) : '—'}</div></div>
+							<div><div class="stat-label">Max</div><div class="stat-value">{stats ? fmt(stats.max) : '—'}</div></div>
+							<div><div class="stat-label">Mean</div><div class="stat-value">{stats ? fmt(stats.mean) : '—'}</div></div>
+							<div><div class="stat-label">Features</div><div class="stat-value">{stats?.n ?? '—'}</div></div>
+						</div>
+					</Collapsible.Content>
+				</Collapsible.Root>
 			{/if}
 
 			{#if data.unavailable.length > 0}
-				<p class="rounded-md bg-band p-2.5 text-xs text-muted-foreground" role="note">
+				<p class="shrink-0 rounded-md bg-band p-2.5 text-xs text-muted-foreground" role="note">
 					<strong class="text-foreground">Only after submitting:</strong>
 					{data.unavailable.join(', ')}, which use your own filters.
 				</p>
 			{/if}
 
 			{#if activeTab === 'map'}
-				<Button variant="outline" size="sm" class="self-start" onclick={saveImage} disabled={!mapReady} title="Save the map as a PNG">
+				<Button variant="outline" size="sm" class="shrink-0 self-start" onclick={saveImage} disabled={!mapReady} title="Save the map as a PNG">
 					<Download />
 					Save image
 				</Button>
@@ -837,7 +851,7 @@
 				<Button
 					variant="outline"
 					size="sm"
-					class="self-start"
+					class="shrink-0 self-start"
 					onclick={() => chartPanel?.exportAll()}
 					disabled={!chartPanel || chartCount === 0 || exportingCharts}
 					title="Save every chart as a PNG, in one zip file"
@@ -877,9 +891,17 @@
 			{/if}
 			{#if activeTab === 'map' && currentBreaks && activeColumn}
 				<div class="card-surface absolute bottom-6 left-3 z-10 w-56 p-3">
-					<p class="mb-1.5 text-sm font-bold text-balance text-foreground">
-						{columnLabel(activeColumn)}
-					</p>
+					<!-- Long names and column ids wrap inside the card instead of running out of it -->
+					<div class="mb-1.5 [overflow-wrap:anywhere]">
+						<p class="text-sm font-bold text-balance text-foreground">
+							{colInfo[activeColumn]?.layer ?? prettyColumn(activeColumn)}
+						</p>
+						{#if colInfo[activeColumn]}
+							<p class="mt-0.5 text-xs text-muted-foreground">
+								{[colInfo[activeColumn].measure, colInfo[activeColumn].period].filter(Boolean).join(' · ')}
+							</p>
+						{/if}
+					</div>
 					<MapLegend palette={PALETTES[currentPalette].colors} breaks={currentBreaks} />
 				</div>
 			{/if}
