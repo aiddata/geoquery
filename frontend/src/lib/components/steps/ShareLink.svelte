@@ -5,6 +5,7 @@
 	import { onMount } from 'svelte';
 	import { fetchSharedRecipe } from '#lib/api.js';
 	import { loadSharedRecipe, requestInProgress } from '#lib/loadRecipe.js';
+	import { pendingView } from '#lib/visualizeView.js';
 	import { get } from 'svelte/store';
 	import { canCustomize } from '#lib/stores/selection.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -40,7 +41,9 @@
 	function open(result: Shared) {
 		try {
 			const next = loadSharedRecipe(result);
-			goToStep(toVisualize && next === 'explore' ? 'visualize' : next, { replace: true });
+			// A link saved on Map & Visualize opens on the tab it was saved on
+			const vizView = get(pendingView)?.tab;
+			goToStep(toVisualize && next === 'explore' ? 'visualize' : next, { replace: true, vizView });
 		} catch (e) {
 			error = e instanceof Error ? e.message : "This link can't be opened.";
 		}

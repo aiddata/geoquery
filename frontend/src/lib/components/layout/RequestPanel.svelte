@@ -17,6 +17,7 @@
 	import RecipeNotice from '#lib/components/layout/RecipeNotice.svelte';
 	import { recipeNotice } from '#lib/loadRecipe.js';
 	import { currentRecipe } from '#lib/recipe.js';
+	import { liveView } from '#lib/visualizeView.js';
 
 	// The request's steps as one docked column, the same on every step
 	// page: the current step's section is expanded (its page passes the body),
@@ -135,8 +136,16 @@
 	const recipeKey = $derived.by(() => {
 		void $selection;
 		void $cart;
-		return JSON.stringify(currentRecipe());
+		return JSON.stringify(shareRecipe());
 	});
+	// On Map & Visualize, a link also saves what the page shows: the mapped
+	// dataset, its settings, the charts and where the map is (GEO-215)
+	const sharesView = $derived(active === 'visualize' && !!$liveView);
+	function shareRecipe() {
+		const recipe = currentRecipe();
+		const view = active === 'visualize' ? $liveView : null;
+		return recipe && view ? { ...recipe, view } : recipe;
+	}
 	const showShare = $derived(customInUse || (!!$selection && !$customBoundary.active));
 
 	const totalColumns = $derived($cart.reduce((n, item) => n + entryColumns(item), 0));
@@ -354,8 +363,11 @@
 		<div class="flex items-center gap-2 border-t px-4 py-2">
 			{#if showShare}
 				<ShareLinkButton
-					getRecipe={currentRecipe}
+					getRecipe={shareRecipe}
 					current={recipeKey}
+					hint={sharesView
+						? 'Anyone with the link can open this map and its charts, with these settings, as they are now'
+						: undefined}
 					unavailable={customInUse ? "Requests with a custom upload can't be shared." : null}
 				/>
 			{/if}

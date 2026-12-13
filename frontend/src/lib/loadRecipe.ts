@@ -7,6 +7,7 @@ import { datasetChoices } from './stores/datasetChoices.js';
 import { requestForm } from './stores/requestForm.js';
 import { customBoundary } from './stores/customBoundary.js';
 import type { RecipeDropped, RequestRecipeResult } from './api.js';
+import { pendingView } from './visualizeView.js';
 
 /**
  * Loading a recipe from somewhere else: a past request ("Use as template",
@@ -84,6 +85,8 @@ function loadRecipeResult(result: RequestRecipeResult, title: string, invalid: s
 	datasetChoices.clearAll();
 	requestForm.update((f) => ({ ...f, name: null, boundaryConsent: false }));
 	const missing = applyRecipe(recipe, result.boundary_sets as FCRef[]);
+	// A link saved on Map & Visualize opens there, with its settings (GEO-215)
+	pendingView.set(recipe.view ?? null);
 
 	recipeNotice.set({
 		title,
@@ -93,6 +96,8 @@ function loadRecipeResult(result: RequestRecipeResult, title: string, invalid: s
 	if (!get(canCustomize)) return 'map';
 	// Boundaries only: back on the map with them selected, to pick datasets from
 	// there. With datasets: Explore your data, an overview of the whole request
-	// with a way to change each part, and to submit, map or share it.
-	return get(cart).length === 0 ? 'map' : 'explore';
+	// with a way to change each part, and to submit, map or share it; or, for a
+	// link saved on Map & Visualize, straight there.
+	if (get(cart).length === 0) return 'map';
+	return recipe.view ? 'visualize' : 'explore';
 }

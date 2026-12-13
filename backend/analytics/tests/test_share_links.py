@@ -95,6 +95,53 @@ class ShareLinkTests(ReplicaReadsTestMixin, TestCase):
         big = [item("ntl", years=[str(y) for y in range(MAX_RECIPE_BYTES // 5)])]
         self.share(self.recipe(datasets=big), expect=400)
 
+    # A saved Map & Visualize view (GEO-215)
+
+    VIEW = {
+        "tab": "charts",
+        "mapped": {"dataset": "ntl", "version": None, "n": 0},
+        "hover": [{"dataset": "ntl", "version": None, "n": 0}],
+        "choices": [{"layer": {"dataset": "ntl", "version": None, "n": 0}, "measure": "mean", "period": "ntl_2020"}],
+        "palette": "viridis",
+        "method": "jenks",
+        "charts": [{"id": "c1", "type": "histogram", "column": "ntl_2020.mean"}],
+        "camera": {"center": [-1.0, 7.9], "zoom": 6.5, "bearing": 0, "pitch": 0},
+    }
+
+    def test_a_view_is_saved_with_the_recipe_and_returned(self):
+        link = self.share({**self.recipe(), "view": self.VIEW})
+        body = self.open(link["id"])
+        self.assertEqual(body["recipe"]["view"], self.VIEW)
+        # The view is part of what the link is: the same request without it
+        # (or with another view) is another link
+        plain = self.share(self.recipe())
+        self.assertNotEqual(plain["id"], link["id"])
+        self.assertNotIn("view", self.open(plain["id"])["recipe"])
+        other = self.share({**self.recipe(), "view": {**self.VIEW, "tab": "map"}})
+        self.assertNotEqual(other["id"], link["id"])
+
+    def test_a_view_is_filled_in_and_its_unknown_fields_dropped(self):
+        recipe = normalize_recipe({**self.recipe(), "view": {"tab": "map", "extra": 1}})
+        self.assertEqual(recipe["view"], {
+            "tab": "map", "mapped": None, "hover": [], "choices": [],
+            "palette": None, "method": None, "charts": None, "camera": None,
+        })
+
+    def test_malformed_views_are_refused(self):
+        for view in (
+            "map",
+            {"tab": "table"},
+            {"mapped": {"dataset": 3}},
+            {"hover": "ntl"},
+            {"choices": [{"layer": {"dataset": "ntl"}, "measure": "mean"}]},
+            {"method": "loudest"},
+            {"charts": [{"column": "x"}]},
+            {"camera": {"center": [1], "zoom": 2}},
+            {"camera": {"center": [1, 2], "zoom": "far"}},
+        ):
+            with self.subTest(view=view):
+                self.share({**self.recipe(), "view": view}, expect=400)
+
     def test_unknown_link(self):
         self.open("nope", expect=404)
 

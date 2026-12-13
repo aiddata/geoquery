@@ -198,12 +198,15 @@ def _check_datasets(user, specs: list[dict], kept_features: list[int]):
     return datasets, dropped_datasets, dropped_options
 
 
-def _result(fc_ids, fcs, feature_ids, datasets, dropped_features, dropped_datasets, dropped_options):
+def _result(fc_ids, fcs, feature_ids, datasets, dropped_features, dropped_datasets, dropped_options, view=None):
     return {
         "recipe": {
             "v": RECIPE_VERSION,
             "boundaries": {"fcIds": fc_ids, "featureIds": feature_ids},
             "datasets": datasets,
+            # Map & Visualize's settings, for a link saved there (GEO-215).
+            # Passed through as stored: the page applies what still fits.
+            **({"view": view} if view else {}),
         },
         "boundary_sets": [_fc_ref(fc) for fc in fcs],
         "dropped": {
@@ -261,6 +264,7 @@ def check_recipe(user, recipe: dict) -> dict:
     return _result(
         fc_ids, fcs, feature_ids, datasets,
         dropped_features, dropped_datasets, dropped_options,
+        view=recipe.get("view"),
     )
 
 
@@ -309,9 +313,104 @@ def normalize_recipe(value) -> dict:
         "boundaries": {"fcIds": fc_ids, "featureIds": feature_ids if len(fc_ids) == 1 else []},
         "datasets": items,
     }
+    if value.get("view") is not None:
+        recipe["view"] = _normalize_view(value["view"])
     if len(canonical_json(recipe)) > MAX_RECIPE_BYTES:
         raise InvalidRecipe("this request is too large to share")
     return recipe
+
+
+# ── A saved Map & Visualize view (GEO-215) ──────────────────────────────────
+#
+# Optional, and only in links saved from Map & Visualize. Layers are named by
+# what they are, not where they sit (a dataset can be dropped by the time the
+# link is opened): {"dataset": name, "version": feature version or null,
+# "n": which of the layers with that dataset and version, from 0}. Charts are
+# the chart cards as the page holds them; their columns are checked when the
+# page applies them, so they're only checked here for shape.
+
+VIEW_TABS = ("map", "charts")
+VIEW_METHODS = ("quantile", "equal", "jenks")
+MAX_VIEW_CHARTS = 50
+
+
+def _text(value, what, max_length=200) -> str:
+    if not isinstance(value, str) or len(value) > max_length:
+        raise InvalidRecipe(f"{what} must be text")
+    return value
+
+
+def _number(value, what) -> float:
+    if type(value) not in (int, float):
+        raise InvalidRecipe(f"{what} must be a number")
+    return value
+
+
+def _layer_ref(value, what) -> dict:
+    if not isinstance(value, dict):
+        raise InvalidRecipe(f"{what} must name a layer")
+    version = value.get("version")
+    n = value.get("n", 0)
+    if type(n) is not int or n < 0:
+        raise InvalidRecipe(f"{what}.n must be a count")
+    return {
+        "dataset": _text(value.get("dataset"), f"{what}.dataset"),
+        "version": None if version is None else _text(version, f"{what}.version"),
+        "n": n,
+    }
+
+
+def _normalize_view(value) -> dict:
+    if not isinstance(value, dict):
+        raise InvalidRecipe("view must be an object")
+    view = {}
+    tab = value.get("tab", "map")
+    if tab not in VIEW_TABS:
+        raise InvalidRecipe("view.tab must be map or charts")
+    view["tab"] = tab
+    mapped = value.get("mapped")
+    view["mapped"] = None if mapped is None else _layer_ref(mapped, "view.mapped")
+    hover = value.get("hover", [])
+    if not isinstance(hover, list):
+        raise InvalidRecipe("view.hover must be a list")
+    view["hover"] = [_layer_ref(h, "view.hover") for h in hover]
+    choices = value.get("choices", [])
+    if not isinstance(choices, list):
+        raise InvalidRecipe("view.choices must be a list")
+    view["choices"] = [
+        {
+            "layer": _layer_ref(c.get("layer") if isinstance(c, dict) else None, "view.choices.layer"),
+            "measure": _text(c.get("measure"), "view.choices.measure"),
+            "period": _text(c.get("period"), "view.choices.period"),
+        }
+        for c in choices
+    ]
+    view["palette"] = None if value.get("palette") is None else _text(value["palette"], "view.palette", 60)
+    method = value.get("method")
+    if method is not None and method not in VIEW_METHODS:
+        raise InvalidRecipe("view.method is not a classification method")
+    view["method"] = method
+    charts = value.get("charts")
+    if charts is not None:
+        if (
+            not isinstance(charts, list)
+            or len(charts) > MAX_VIEW_CHARTS
+            or not all(isinstance(c, dict) and isinstance(c.get("type"), str) for c in charts)
+        ):
+            raise InvalidRecipe("view.charts must be a list of charts")
+    view["charts"] = charts
+    camera = value.get("camera")
+    if camera is not None:
+        if not isinstance(camera, dict) or not isinstance(camera.get("center"), list) or len(camera["center"]) != 2:
+            raise InvalidRecipe("view.camera must give a center and zoom")
+        camera = {
+            "center": [_number(v, "view.camera.center") for v in camera["center"]],
+            "zoom": _number(camera.get("zoom"), "view.camera.zoom"),
+            "bearing": _number(camera.get("bearing", 0), "view.camera.bearing"),
+            "pitch": _number(camera.get("pitch", 0), "view.camera.pitch"),
+        }
+    view["camera"] = camera
+    return view
 
 
 def canonical_json(recipe: dict) -> bytes:

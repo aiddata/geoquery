@@ -727,6 +727,10 @@ def _selection_layers(resolved: list, columns: list[str]) -> list[dict]:
         )
         layer = {
             "key": f"{index}:{r.dataset.name}",
+            # What the layer is, apart from where it sits: a saved view
+            # (a share link's, GEO-215) names layers by these
+            "dataset": r.dataset.name,
+            "version": (r.spec.get("name") or "").strip() or None,
             "title": (r.spec.get("name") or "").strip() or r.dataset.short_name or r.dataset.title or r.dataset.name,
             "measures": [{"key": po.short_name, "description": po.description or ""} for po in pos],
             "periods": [{"key": res.name, "label": res.label or res.name} for res in periods],

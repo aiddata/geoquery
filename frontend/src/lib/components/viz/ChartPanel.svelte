@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import type { VizPayload } from '#lib/api.js';
 	import { columnValues, detectBinary, getDatasetFieldTracks, getTemporalDatasets, colFieldTrack } from '#lib/viz.js';
 	import { X, Plus, Download, ChevronDown } from '@lucide/svelte';
@@ -37,13 +38,23 @@
 		 * that loads values only for the columns it shows (Map & Visualize)
 		 */
 		onColumns?: (columns: string[]) => void;
+		/**
+		 * Charts to start from instead of the defaults (a saved view). Cards
+		 * whose columns aren't in the data are dropped; if none are left the
+		 * defaults are used.
+		 */
+		initialCards?: ChartCard[];
+		/** Told the charts whenever they change, so a page can save them */
+		onCards?: (cards: ChartCard[]) => void;
 	}
 	let {
 		data,
 		inlineExport = true,
 		chartCount = $bindable(0),
 		exporting = $bindable(false),
-		onColumns
+		onColumns,
+		initialCards,
+		onCards
 	}: Props = $props();
 
 	let chartCards = $state<ChartCard[]>([]);
@@ -53,6 +64,11 @@
 	$effect(() => {
 		onColumns?.(cardColumns(chartCards));
 	});
+	$effect(() => {
+		onCards?.(chartCards);
+	});
+	// Saved charts are used once, for the first columns the panel sees
+	let pendingCards = untrack(() => initialCards);
 	let showAddPicker = $state(false);
 	let newCardCol = $state('');
 	let newCardDatasetKey = $state('');
@@ -83,6 +99,24 @@
 		_lastKey = key;
 		if (!data.columns.length) { chartCards = []; activeFcs = new Set(); return; }
 		activeFcs = new Set(data.fc_names);
+
+		const saved = pendingCards;
+		pendingCards = undefined;
+		if (saved?.length) {
+			const columns = new Set(data.columns);
+			const temporal = getTemporalDatasets(data);
+			const usable = saved.filter((card) =>
+				cardColumns([card]).every((c) => columns.has(c))
+				&& (card.type !== 'time_series' || card.datasetKey in temporal)
+			);
+			if (usable.length) {
+				chartCards = usable;
+				newCardCol = data.columns[0];
+				newCardDatasetKey = Object.keys(temporal)[0] ?? Object.keys(data.col_groups)[0] ?? '';
+				newCardType = 'histogram';
+				return;
+			}
+		}
 
 		const defaults: ChartCard[] = [];
 

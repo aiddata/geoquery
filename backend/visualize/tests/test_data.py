@@ -576,6 +576,8 @@ class VisualizeDataTestCase(ReplicaReadsTestMixin, TestCase):
 
         [layer] = result["layers"]
         self.assertEqual(layer["title"], "Rain")
+        # Named by what it is, for a saved view (GEO-215)
+        self.assertEqual((layer["dataset"], layer["version"]), ("ds1", "Rain"))
         self.assertEqual([m["key"] for m in layer["measures"]], ["mean", "max"])
         # Time order, not name order
         self.assertEqual([p["label"] for p in layer["periods"]], ["2020", "2021"])

@@ -35,6 +35,8 @@
 		fmt, prettyColumn, escapeHtml, computeStats
 	} from '#lib/viz.js';
 	import { AlertCircle, ArrowLeft, ChartColumn, Download, Map as MapIcon } from '@lucide/svelte';
+	import { layerKeyOf, layerRefs, liveView, pendingView, type Camera, type VisualizeView } from '#lib/visualizeView.js';
+	import type { ChartCard } from '#lib/components/viz/chartTypes.js';
 
 	// Map & Visualize (beta), a view of step 3, Explore your data (GEO-205): the
 	// boundaries and datasets chosen in the first two steps, on the map, before
@@ -43,6 +45,11 @@
 	// been computed can be shown: the rest arrives once the request is
 	// submitted, and the panel says so.
 	onMount(() => currentStep.set('visualize'));
+
+	// A view saved with the share link that opened the page (GEO-215), taken
+	// once: whatever still fits the request is applied as it loads
+	let savedView: VisualizeView | null = get(pendingView);
+	pendingView.set(null);
 
 	// ── Data for the selection and cart ───────────────────────────────────────
 	// Values come only for the columns on screen (GEO-219): every column is
@@ -291,9 +298,10 @@
 	// New datasets start on their first computed measure and latest computed
 	// period; choices already made are kept as results arrive.
 	function syncChoices(next: SelectionLayer[]) {
+		const saved = next.length ? takeSavedChoices(next) : null;
 		const updated: Record<string, Choice> = {};
 		for (const layer of next) {
-			const kept = choices[layer.key];
+			const kept = choices[layer.key] ?? saved?.choices[layer.key];
 			if (kept && layer.measures.some((m) => m.key === kept.measure) && kept.period < layer.periods.length) {
 				updated[layer.key] = kept;
 				continue;
@@ -306,6 +314,8 @@
 			updated[layer.key] = { measure, period: Math.max(period, 0) };
 		}
 		choices = updated;
+		if (saved?.mapped) mappedLayer = saved.mapped;
+		if (saved) hoverLayers = new Set(saved.hover);
 		if (!next.some((l) => l.key === mappedLayer)) {
 			mappedLayer =
 				next.find((l) => Object.values(l.cells).some((byPeriod) => Object.values(byPeriod).some(computed)))?.key ??
@@ -313,6 +323,26 @@
 				null;
 		}
 		hoverLayers = new Set([...hoverLayers].filter((k) => next.some((l) => l.key === k)));
+	}
+
+	// The saved view's choices, mapped and hover datasets, as layer keys, the
+	// first time there are layers; those no longer in the request are dropped
+	function takeSavedChoices(next: SelectionLayer[]) {
+		const view = savedView;
+		if (!view) return null;
+		const refs = layerRefs(next);
+		const saved: Record<string, Choice> = {};
+		for (const c of view.choices) {
+			const key = layerKeyOf(refs, c.layer);
+			const layer = next.find((l) => l.key === key);
+			const period = layer?.periods.findIndex((p) => p.key === c.period) ?? -1;
+			if (key && period >= 0) saved[key] = { measure: c.measure, period };
+		}
+		return {
+			choices: saved,
+			mapped: layerKeyOf(refs, view.mapped),
+			hover: view.hover.map((r) => layerKeyOf(refs, r)).filter((k): k is string => !!k)
+		};
 	}
 
 	function setChoice(key: string, patch: Partial<Choice>) {
@@ -330,8 +360,10 @@
 		else next.delete(key);
 		hoverLayers = next;
 	}
-	let currentPalette = $state<string>(DEFAULT_PALETTE);
-	let currentMethod = $state<'quantile' | 'equal' | 'jenks'>('quantile');
+	let currentPalette = $state<string>(
+		savedView?.palette && savedView.palette in PALETTES ? savedView.palette : DEFAULT_PALETTE
+	);
+	let currentMethod = $state<'quantile' | 'equal' | 'jenks'>(savedView?.method ?? 'quantile');
 	let currentBreaks = $state<number[] | null>(null);
 	let stats = $state<{ min: number; max: number; mean: number; n: number } | null>(null);
 
@@ -348,6 +380,13 @@
 	let mapReady = $state(false);
 	let fcOnMap = $state<string[]>([]);
 	let fittedExtent = '';
+	// Where the map is looking, for the share link; a saved view's camera
+	// replaces the first fit to the selection
+	let camera = $state<Camera | null>(savedView?.camera ?? null);
+	let skipFit = !!savedView?.camera;
+	// The charts, for the share link; a saved view's until the charts are opened
+	let chartCards = $state<ChartCard[] | null>(savedView?.charts ?? null);
+	const savedCharts = savedView?.charts ?? undefined;
 	// The map or the charts of the same data: which card on Explore opened
 	// this view (Map it or Chart it), so Back and Forward move between them
 	const activeTab = $derived<'map' | 'charts'>(page.state.vizView === 'charts' ? 'charts' : 'map');
@@ -367,16 +406,30 @@
 			container: mapContainer,
 			canvasContextAttributes: { preserveDrawingBuffer: true },
 			style: basemapStyle(get(resolvedTheme), key),
-			center: [0, 20],
-			zoom: 2
+			center: camera?.center ?? [0, 20],
+			zoom: camera?.zoom ?? 2,
+			bearing: camera?.bearing ?? 0,
+			pitch: camera?.pitch ?? 0
 		});
 		map.on('load', () => (mapReady = true));
+		map.on('moveend', () => {
+			if (!map) return;
+			const c = map.getCenter();
+			const round = (n: number, places: number) => Math.round(n * 10 ** places) / 10 ** places;
+			camera = {
+				center: [round(c.lng, 5), round(c.lat, 5)],
+				zoom: round(map.getZoom(), 2),
+				bearing: round(map.getBearing(), 1),
+				pitch: round(map.getPitch(), 1)
+			};
+		});
 		stopTheme = followTheme(map, key, () => {
 			if (map) refreshChoroplethTheme(map, fcOnMap);
 		});
 	});
 
 	onDestroy(() => {
+		liveView.set(null);
 		stopTheme?.();
 		popup?.remove();
 		map?.remove();
@@ -411,7 +464,10 @@
 		// Fit to the selection when it changes, not each time a poll brings
 		// in more results
 		const extent = JSON.stringify(data.bbox);
-		if (data.bbox && extent !== fittedExtent) {
+		if (data.bbox && extent !== fittedExtent && skipFit) {
+			skipFit = false;
+			fittedExtent = extent;
+		} else if (data.bbox && extent !== fittedExtent) {
 			const [w, s, e, n] = data.bbox;
 			m.fitBounds([[w, s], [e, n]], { padding: 40, maxZoom: 10, duration: 0 });
 			fittedExtent = extent;
@@ -495,6 +551,31 @@
 	$effect(() => {
 		void activeColumn; void currentPalette; void currentMethod; void fcOnMap; void data;
 		if (mapReady) void applyColors();
+	});
+
+	// What the page shows, for Copy share link (GEO-215): datasets by name,
+	// not by position, so the link still applies if the cart changes
+	$effect(() => {
+		if (!layers.length) {
+			liveView.set(null);
+			return;
+		}
+		const refs = layerRefs(layers);
+		liveView.set({
+			tab: activeTab,
+			mapped: (mappedLayer && refs.get(mappedLayer)) || null,
+			hover: [...hoverLayers].flatMap((k) => refs.get(k) ?? []),
+			choices: layers.flatMap((layer) => {
+				const choice = choices[layer.key];
+				const period = choice && layer.periods[choice.period];
+				const ref = refs.get(layer.key);
+				return choice && period && ref ? [{ layer: ref, measure: choice.measure, period: period.key }] : [];
+			}),
+			palette: currentPalette,
+			method: currentMethod,
+			charts: chartCards ? $state.snapshot(chartCards) : null,
+			camera: camera ? $state.snapshot(camera) : null
+		});
 	});
 
 	// Kept once opened, so going back and forth doesn't rebuild the charts
@@ -799,6 +880,8 @@
 							bind:chartCount
 							bind:exporting={exportingCharts}
 							onColumns={(cols) => (chartCols = cols)}
+							initialCards={savedCharts}
+							onCards={(cards) => (chartCards = cards)}
 						/>
 						{#if chartsLoading}
 							<!-- While the values for the charts' columns load -->

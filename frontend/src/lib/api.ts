@@ -594,6 +594,10 @@ export interface SelectionPayload extends VizPayload {
 
 export interface SelectionLayer {
 	key: string;
+	/** What the layer is, apart from where it sits (a saved view names it so, GEO-215) */
+	dataset: string;
+	/** A feature dataset's version name; null otherwise */
+	version: string | null;
 	title: string;
 	/** Processing options; parse labels with parseMeasure */
 	measures: { key: string; description: string }[];
