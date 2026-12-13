@@ -8,7 +8,7 @@
 	import { selection, selectionFcIds, selectionSummary, canCustomize } from '#lib/stores/selection.js';
 	import { customBoundary } from '#lib/stores/customBoundary.js';
 	import { requestSize } from '#lib/stores/requestLimit.js';
-	import { coverageKey, selectionCoverageQuery } from '#lib/utils/selectionSize.js';
+	import { coverageKey, selectionCoverageQuery, selectionFeatureCount } from '#lib/utils/selectionSize.js';
 	import { cart, cartCount } from '#lib/stores/cart.js';
 	import { entryColumns } from '#lib/utils/outputColumns.js';
 	import { isExploreView, type Step } from '#lib/stores/ui.js';
@@ -112,8 +112,8 @@
 
 	const plural = (n: number, word: string): Part[] => [{ count: n }, ` ${word}${n === 1 ? '' : 's'}`];
 
-	// "X features across Y boundary sets selected"; the boundary name until the
-	// feature count has resolved.
+	// "X features across Y boundary sets selected", from the sets' stored
+	// counts; the boundary name when they aren't known.
 	const boundaryLabel = $derived.by((): Part[] | null => {
 		if ($customBoundary.saved && $customBoundary.active) {
 			const n = $customBoundary.featureCount;
@@ -122,7 +122,7 @@
 				: [$customBoundary.fileName || 'Custom boundary'];
 		}
 		if (!$selection) return null;
-		const features = $selection.resolvedFeatureIds.length;
+		const features = selectionFeatureCount($selection) ?? 0;
 		const sets = $selectionFcIds.length;
 		if (features > 0) return [...plural(features, 'feature'), ' across ', ...plural(sets, 'boundary set'), ' selected'];
 		return $selectionSummary?.label ? [$selectionSummary.label] : null;

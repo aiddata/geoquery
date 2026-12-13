@@ -1,4 +1,4 @@
-import type { SelectionPayload } from '#lib/api.js';
+import type { FeatureValues, SelectionPayload, VisualizationFeature } from '#lib/api.js';
 import type { ChartCard } from '#lib/components/viz/chartTypes.js';
 
 /**
@@ -48,6 +48,36 @@ export function mergeValues(
 			else merged[col] = value;
 		}
 		features[id] = merged;
+	}
+	return { ...data, features };
+}
+
+/**
+ * The selection's features as the page keeps them, from the reply's ids per
+ * boundary set and its values per feature id. Names are filled in later, for
+ * the charts (fetchSelectionNames, in #lib/api); until then a feature is "Feature <id>",
+ * as the server names a feature without one.
+ */
+export function selectionFeatures(
+	featureFcs: Record<string, number[]>,
+	values: FeatureValues
+): Record<string, VisualizationFeature> {
+	const features: Record<string, VisualizationFeature> = {};
+	for (const [fc, ids] of Object.entries(featureFcs)) {
+		for (const id of ids) features[id] = { name: `Feature ${id}`, fc, ...values[id] };
+	}
+	return features;
+}
+
+/**
+ * `data` with its features named from `names` (per feature id, from
+ * fetchSelectionNames), for the charts; a feature not in `names` keeps the
+ * name it has (GEO-225).
+ */
+export function withNames(data: SelectionPayload, names: Record<string, string>): SelectionPayload {
+	const features: SelectionPayload['features'] = {};
+	for (const [id, record] of Object.entries(data.features)) {
+		features[id] = id in names ? { ...record, name: names[id] } : record;
 	}
 	return { ...data, features };
 }

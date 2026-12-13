@@ -609,9 +609,9 @@ class VisualizeDataTestCase(ReplicaReadsTestMixin, TestCase):
         self.assertEqual(result["columns"], ["ds1-s1.mean", "ds1-s2.mean"])
         [layer] = result["layers"]
         self.assertEqual(layer["cells"], {"mean": {"ds1-s1": "ds1-s1.mean", "ds1-s2": "ds1-s2.mean"}})
-        record = result["features"][str(self.feature.id)]
-        self.assertEqual(record["ds1-s1.mean"], 1.0)
-        self.assertNotIn("ds1-s2.mean", record)
+        self.assertNotIn("features", result)
+        self.assertEqual(result["feature_fcs"], {"fc1": [self.feature.id]})
+        self.assertEqual(result["values"], {str(self.feature.id): {"ds1-s1.mean": 1.0}})
 
         values = build_selection_data(
             user, [self.fc.id], [self.feature.id], [{"datasetName": "ds1", "extractTypes": ["mean"]}],
@@ -636,6 +636,31 @@ class VisualizeDataTestCase(ReplicaReadsTestMixin, TestCase):
             "unavailable": [],
         })
 
+    def test_build_selection_data_lists_each_sets_features_and_names_them_on_request(self):
+        self._make_public()
+        DatasetResource.objects.create(dataset=self.dataset, name="ds1-n1", path="a.tif")
+        other_fc = FeatureCollection.objects.create(name="fc0", path="/data/fc0", active=True)
+        unnamed = FeatMap.objects.create(fc=other_fc, geom=Feature.objects.create(shape=Point(3, 3)))
+        left_out = FeatMap.objects.create(fc=self.fc, geom=Feature.objects.create(shape=Point(4, 4)), name="Out")
+        user = get_user_model().objects.create_user(username="viz10", email="viz10@example.com")
+        fc_ids = [self.fc.id, other_fc.id]
+        feature_ids = [self.feature.id, unnamed.geom_id]
+        datasets = [{"datasetName": "ds1", "extractTypes": ["mean"]}]
+
+        result = build_selection_data(user, fc_ids, feature_ids, datasets)
+
+        self.assertEqual(result["fc_names"], ["fc0", "fc1"])
+        self.assertEqual(result["feature_fcs"], {"fc0": [unnamed.geom_id], "fc1": [self.feature.id]})
+        self.assertIsNotNone(result["bbox"])
+
+        names = build_selection_data(user, fc_ids, feature_ids, datasets, names_only=True)
+
+        self.assertEqual(names, {"names": {
+            str(self.feature.id): "Feature A",
+            str(unnamed.geom_id): f"Feature {unnamed.geom_id}",
+        }})
+        self.assertNotIn(str(left_out.geom_id), names["names"])
+
     def test_build_selection_data_lists_planned_columns_before_any_are_computed(self):
         self._make_public()
         DatasetResource.objects.create(dataset=self.dataset, name="ds1-p1", label="2020", path="a.tif")
@@ -648,7 +673,8 @@ class VisualizeDataTestCase(ReplicaReadsTestMixin, TestCase):
         self.assertEqual(result["columns"], ["ds1-p1.mean"])
         self.assertEqual(result["col_progress"], {"ds1-p1.mean": {"total": 1, "done": 0, "failed": 0}})
         self.assertEqual(result["col_dataset_titles"]["ds1-p1.mean"], self.dataset.short_name or self.dataset.title or self.dataset.name)
-        self.assertNotIn("ds1-p1.mean", result["features"][str(self.feature.id)])
+        self.assertEqual(result["values"], {})
+        self.assertEqual(result["feature_fcs"], {"fc1": [self.feature.id]})
 
     def test_build_selection_data_names_categorical_columns_from_the_mappings(self):
         from datasets.models import Mapping

@@ -18,18 +18,19 @@
 	import MapLegend from '#lib/components/viz/MapLegend.svelte';
 	import { currentStep } from '#lib/stores/ui.js';
 	import { cart } from '#lib/stores/cart.js';
-	import { selection, selectionFcIds } from '#lib/stores/selection.js';
+	import { selection } from '#lib/stores/selection.js';
 	import { canVisualize, visualizeStepOffered } from '#lib/stores/visualize.js';
 	import { openDetail } from '#lib/stepDetail.js';
 	import { requestDatasets } from '#lib/utils/requestDatasets.js';
-	import { mergeColumns, mergeValues, planValueFetches } from '#lib/utils/selectionColumns.js';
+	import { mergeColumns, mergeValues, planValueFetches, withNames } from '#lib/utils/selectionColumns.js';
+	import { selectionCoverageQuery } from '#lib/utils/selectionSize.js';
 	import { parseMeasure } from '#lib/utils/measures.js';
 	import { basemapStyle, followTheme } from '#lib/map/basemap.js';
 	import { addChoroplethLayers, refreshChoroplethTheme, fcFillId, fcLineId, fcSourceId } from '#lib/map/choropleth.js';
 	import { exportMapImage as drawMapExport } from '#lib/map/exportMapImage.js';
 	import { protomapsApiKey } from '#lib/map/protomapsKey.js';
 	import { resolvedTheme } from '#lib/stores/theme.js';
-	import { boundaryTileUrl, fetchFeatureIds, fetchSelectionData, fetchSelectionValues, type SelectionLayer, type SelectionPayload } from '#lib/api.js';
+	import { boundaryTileUrl, fetchSelectionData, fetchSelectionNames, fetchSelectionValues, type SelectionLayer, type SelectionPayload } from '#lib/api.js';
 	import {
 		PALETTES, DEFAULT_PALETTE, NO_VALUE_COLOR, quantileBreaks, equalBreaks, buildColorExpression,
 		fmt, prettyColumn, escapeHtml, computeStats
@@ -78,26 +79,12 @@
 	let chartCols = $state<string[]>([]);
 	let chartsOpened = $state(false);
 
-	// Boundaries are saved as they're picked, so a whole boundary set's
-	// features may not be resolved yet (a reload, say): resolve them here,
-	// as Review does.
-	$effect(() => {
-		if (!$selection || $selection.resolvedFeatureIds.length > 0) return;
-		const fcIds = $selectionFcIds;
-		if (!fcIds.length) return;
-		fetchFeatureIds(fcIds)
-			.then((ids) => selection.setResolvedFeatureIds(ids))
-			.catch(console.error);
-	});
-
-	// Refetched whenever the selection or the cart changes
+	// Refetched whenever the selection or the cart changes. Whole boundary
+	// sets are sent as their ids, and the server lists their features (GEO-225).
 	const query = $derived.by(() => {
-		if (!$canVisualize || !$selection?.resolvedFeatureIds.length) return null;
-		return {
-			fcIds: $selectionFcIds,
-			featureIds: $selection.resolvedFeatureIds,
-			datasets: requestDatasets($cart)
-		};
+		const boundaries = selectionCoverageQuery($selection);
+		if (!$canVisualize || !boundaries) return null;
+		return { ...boundaries, datasets: requestDatasets($cart) };
 	});
 
 	// Compared as text, so the store re-emitting the same selection doesn't refetch
@@ -285,10 +272,37 @@
 			});
 	}
 
+	// Feature names, for the charts (GEO-225): the data leaves them out, and
+	// the map's popup reads them from the boundary tiles. Asked for once the
+	// charts are opened, and again only when the boundaries change.
+	const boundariesKey = $derived(query ? JSON.stringify({ fcIds: query.fcIds, featureIds: query.featureIds }) : null);
+	let names = $state<{ key: string; names: Record<string, string> } | null>(null);
+	$effect(() => {
+		const key = boundariesKey;
+		if (!key || !chartsOpened || untrack(() => names?.key) === key) return;
+		const q = untrack(() => query);
+		if (!q) return;
+		let cancelled = false;
+		fetchSelectionNames(q)
+			.then((found) => {
+				if (!cancelled) names = { key, names: found };
+			})
+			.catch((e) => {
+				console.error(e);
+				// The charts go on without names rather than waiting forever
+				if (!cancelled) names = { key, names: {} };
+			});
+		return () => {
+			cancelled = true;
+		};
+	});
+	const namesReady = $derived(!!names && names.key === boundariesKey);
+	const chartData = $derived(data && names && namesReady ? withNames(data, names.names) : data);
+
 	// Waiting on values only for what is in front of the user, so a slow
 	// dataset clicked past doesn't keep the map covered
 	const mapLoading = $derived(needsValues(activeColumn));
-	const chartsLoading = $derived(chartCols.some((col) => needsValues(col)));
+	const chartsLoading = $derived(!namesReady || chartCols.some((col) => needsValues(col)));
 	const failedOnScreen = $derived(wantedColumns.filter((col) => failedCols.has(col)));
 
 	function retryValues() {
@@ -488,8 +502,11 @@
 			m.setFeatureState({ source: fcSourceId(fc), sourceLayer: fc, id }, { hover: true });
 			const record = data?.features[String(feature.properties?.id ?? id)];
 			if (!record) return;
+			// The data doesn't name features; the tiles do (GEO-225)
+			const tileName = feature.properties?.name;
+			const name = typeof tileName === 'string' && tileName ? tileName : record.name;
 			popup ??= new maplibregl.Popup({ closeButton: false, closeOnClick: false, maxWidth: '300px' });
-			popup.setLngLat(e.lngLat).setHTML(popupHtml(record)).addTo(m);
+			popup.setLngLat(e.lngLat).setHTML(popupHtml({ ...record, name })).addTo(m);
 		});
 		m.on('mouseleave', fcFillId(fc), () => {
 			if (hovered !== null) m.setFeatureState({ source: fcSourceId(fc), sourceLayer: fc, id: hovered }, { hover: false });
@@ -874,7 +891,7 @@
 						<Loading label="Loading charts…" class="h-full justify-center" />
 					{:then { default: ChartPanel }}
 						<ChartPanel
-							{data}
+							data={chartData ?? data}
 							inlineExport={false}
 							bind:this={chartPanel}
 							bind:chartCount

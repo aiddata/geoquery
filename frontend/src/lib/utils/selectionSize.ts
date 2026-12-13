@@ -6,8 +6,7 @@ import type { ActiveSelection } from '#lib/stores/selection.js';
  * (GEO-222), so it can be measured against the request size limit as soon as
  * boundaries are picked, without listing their features first. A single set
  * with features clicked on the map holds just those. null when a set's count
- * isn't known (a selection saved before counts were sent): the caller falls
- * back to the resolved feature list.
+ * isn't known (a selection saved before counts were sent).
  *
  * Every ingest gives each boundary set its own features, so no feature is in
  * two sets and the sum is the number of distinct features the server counts.

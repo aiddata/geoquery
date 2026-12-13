@@ -18,6 +18,7 @@ from .data import (
     build_selection_data,
 )
 from analytics.services import FEATURES_GPKG
+from features.selection import selection_feature_ids
 
 from .export import GistExporter
 from .tasks import compute_selection
@@ -136,20 +137,25 @@ class SelectionDataView(APIView):
     The visualize step's data: values computed so far for the boundaries and
     datasets chosen in the request steps, with no request submitted.
     ``datasets`` takes the same entries as ``POST /api/analytics/requests/``.
-    Same shape as the explore payload, plus ``progress`` (tasks done, failed
-    and pending), ``unavailable`` (datasets that can't be shown before
+    Whole boundary sets are sent as ``fcIds`` alone; ``featureIds`` narrows
+    one set to the features picked on the map (GEO-225).
+
+    The response lists the columns, ``feature_fcs`` (each set's feature
+    ids), ``values`` (per feature id), ``progress`` (tasks done, failed and
+    pending), ``unavailable`` (datasets that can't be shown before
     submitting) and ``warnings``.
 
     With ``compute``, whatever is still pending is queued at request priority
     (``compute_selection``), so the page can poll without it until done.
 
-    With ``columns``, features carry values for those columns only; the page
-    asks for what it shows. ``columns`` and ``layers`` in the response still
-    list every column computed so far. Without it, every value is sent.
-    With ``valuesOnly`` too, the response is just ``{"features": {id: {column:
-    value}}}``: for filling in a column the page already lists. With
-    ``progressOnly``, it is just ``{"progress": ..., "unavailable": [...]}``,
-    and nothing is queued: how much of a selection can be shown right away.
+    With ``columns``, ``values`` holds those columns only; the page asks for
+    what it shows. ``columns`` and ``layers`` still list every column.
+    Without it, every value is sent. With ``valuesOnly`` too, the response is
+    just ``{"features": {id: {column: value}}}``: for filling in a column the
+    page already lists. With ``progressOnly``, it is just ``{"progress": ...,
+    "unavailable": [...]}``, and nothing is queued: how much of a selection
+    can be shown right away. With ``namesOnly``, it is just ``{"names": {id:
+    name}}``, for the charts.
     """
 
     # Authentication left at the project default so catalog grants resolve.
@@ -165,8 +171,8 @@ class SelectionDataView(APIView):
         except (TypeError, ValueError):
             return Response({"error": "fcIds and featureIds must be lists of integers"}, status=400)
         datasets = body.get("datasets")
-        if not fc_ids or not feature_ids or not isinstance(datasets, list) or not datasets:
-            return Response({"error": "fcIds, featureIds and datasets are required"}, status=400)
+        if not fc_ids or not isinstance(datasets, list) or not datasets:
+            return Response({"error": "fcIds and datasets are required"}, status=400)
         if not all(isinstance(d, dict) for d in datasets):
             return Response({"error": "datasets must be a list of objects"}, status=400)
         columns = body.get("columns")
@@ -184,11 +190,16 @@ class SelectionDataView(APIView):
             .values_list("id", flat=True)
         )
         progress_only = body.get("progressOnly") is True
+        names_only = body.get("namesOnly") is True
+        # Whole boundary sets come as their ids alone (GEO-225)
+        feature_ids = selection_feature_ids(request.user, fc_ids, feature_ids, using="replica")
+        if not feature_ids:
+            return Response({"error": "The selection has no features"}, status=400)
         payload = build_selection_data(
             request.user, fc_ids, feature_ids, datasets, columns=columns, values_only=values_only,
-            progress_only=progress_only,
+            progress_only=progress_only, names_only=names_only,
         )
-        if values_only or progress_only:
+        if values_only or progress_only or names_only:
             return Response(payload)
         payload["computing"] = False
         if body.get("compute") is True and payload.get("progress", {}).get("pending"):

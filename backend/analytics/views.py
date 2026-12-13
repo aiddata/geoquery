@@ -15,6 +15,7 @@ from accounts.deletion import is_placeholder_email
 from accounts.features import CUSTOM_BOUNDARIES, has_feature
 from analytics.tasks.ingest import dispatch_ingest
 from analytics.tasks.email import GeoEmail
+from features.selection import selection_feature_ids
 from analytics.throttles import RequestSubmitThrottle, RequestTokenThrottle, ShareCreateThrottle
 from .models import LegacyRequest, Request, RequestToken, RequestUpload, SharedRecipe
 from .examples import visible_examples
@@ -162,9 +163,12 @@ class RequestView(APIView):
             )
 
         # ── Standard boundary submission path ─────────────────────────────────────
+        # Whole boundary sets come as their ids alone (GEO-225); the request
+        # still stores the feature list, as before
+        feature_ids = selection_feature_ids(user, fc_ids or [], feature_ids)
         if not feature_ids:
             return Response(
-                {"error": "featureIds is required"}, status=status.HTTP_400_BAD_REQUEST
+                {"error": "featureIds or fcIds is required"}, status=status.HTTP_400_BAD_REQUEST
             )
 
         # Everything from here -- visibility resolution, task reuse, warning

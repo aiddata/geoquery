@@ -350,6 +350,32 @@ def _feature_rows(**filter_kwargs) -> tuple[dict[str, dict], set[str]]:
     return features, fc_names_set
 
 
+def _feature_fcs(fc_ids: list[int], feature_ids: list[int]) -> dict[str, list[int]]:
+    """Each boundary set's feature ids, by set name: what the visualize step
+    needs to place features on the map, without their names or attributes."""
+    rows = (
+        FeatMap.objects.using(_DB)
+        .filter(fc_id__in=fc_ids, geom_id__in=feature_ids)
+        .order_by("fc__name", "geom_id")
+        .values_list("fc__name", "geom_id")
+        .distinct()
+    )
+    feature_fcs: dict[str, list[int]] = {}
+    for fc_name, geom_id in rows:
+        feature_fcs.setdefault(fc_name, []).append(geom_id)
+    return feature_fcs
+
+
+def _feature_names(fc_ids: list[int], feature_ids: list[int]) -> dict[str, str]:
+    """Each feature's name, by feature id, as _feature_rows names it."""
+    rows = (
+        FeatMap.objects.using(_DB)
+        .filter(fc_id__in=fc_ids, geom_id__in=feature_ids)
+        .values_list("geom_id", "name")
+    )
+    return {str(geom_id): name or f"Feature {geom_id}" for geom_id, name in rows}
+
+
 def _bbox_for(features: dict[str, dict]):
     geom_ids = [int(k) for k in features.keys()]
     if not geom_ids:
@@ -614,6 +640,7 @@ def build_selection_data(
     columns: list[str] | None = None,
     values_only: bool = False,
     progress_only: bool = False,
+    names_only: bool = False,
 ) -> dict:
     """The visualize step's payload: the values already computed for a
     selection and cart that haven't been submitted as a request.
@@ -632,7 +659,13 @@ def build_selection_data(
     per feature (build_explore_values): the page filling in a column it lists.
     With ``progress_only``, it is just ``progress`` and ``unavailable``, with
     no features or columns: Explore saying how much can be mapped right away
-    (GEO-216).
+    (GEO-216). With ``names_only``, it is just ``{"names": {id: name}}``,
+    for the charts, which label features by name.
+
+    Features aren't described one by one (GEO-225): ``feature_fcs`` lists
+    each boundary set's feature ids, and ``values`` holds the values asked
+    for, per feature id. The map takes names from its tiles; the charts ask
+    for them (``names_only``) when they are opened.
 
     A dataset with custom options (a feature dataset's filters) is listed in
     ``unavailable`` instead: its values are computed for the request that asks
@@ -641,6 +674,9 @@ def build_selection_data(
     The caller narrows ``fc_ids`` to collections the user may see;
     ``resolve_request_plan`` applies the same rule to datasets and features.
     """
+    if names_only:
+        return {"names": _feature_names(fc_ids, feature_ids)}
+
     plan = resolve_request_plan(user, feature_ids, datasets)
     computable = [r for r in plan.resolved if r.task_kwargs is None]
     unavailable = [
@@ -671,11 +707,10 @@ def build_selection_data(
     if progress_only:
         return {"progress": progress_counts, "unavailable": unavailable}
     with _one_snapshot():
-        features, fc_names = _feature_rows(fc_id__in=fc_ids, geom_id__in=feature_ids)
-        for geom_id, record in values().items():
-            if geom_id in features:
-                features[geom_id].update(record)
-        bbox = _bbox_for(features)
+        feature_fcs = _feature_fcs(fc_ids, feature_ids)
+        selected = {str(geom_id) for ids in feature_fcs.values() for geom_id in ids}
+        feature_values = {geom_id: record for geom_id, record in values().items() if geom_id in selected}
+        bbox = _bbox_for(dict.fromkeys(selected))
 
     data_cols = sorted(planned)
     col_groups: dict[str, list[str]] = {}
@@ -687,7 +722,7 @@ def build_selection_data(
         col_progress[col] = {"total": len(planned[col].resolved.fms), "done": done, "failed": failed}
 
     return {
-        "fc_names": sorted(fc_names),
+        "fc_names": sorted(feature_fcs),
         "columns": data_cols,
         "col_groups": col_groups,
         "col_descriptions": _col_descriptions_for(
@@ -700,7 +735,8 @@ def build_selection_data(
         },
         "col_temporal": {col: p.resource.label for col, p in planned.items() if p.resource.label},
         "col_progress": col_progress,
-        "features": features,
+        "feature_fcs": feature_fcs,
+        "values": feature_values,
         "bbox": bbox,
         "progress": progress_counts,
         "unavailable": unavailable,

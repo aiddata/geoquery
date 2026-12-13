@@ -7,9 +7,10 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from analytics.models import Request
+from geoquery.testing import ReplicaReadsTestMixin
 
 
-class BetaGateTests(TestCase):
+class BetaGateTests(ReplicaReadsTestMixin, TestCase):
     """/viz's data endpoints and the notebook exports are beta features."""
 
     def setUp(self):
@@ -82,6 +83,8 @@ class BetaGateTests(TestCase):
             {"fcIds": [1], "featureIds": [1], "datasets": [{"datasetName": "x"}], "columns": "a.mean"},
             {"fcIds": [1], "featureIds": [1], "datasets": [{"datasetName": "x"}], "columns": [1]},
             {"fcIds": [1], "featureIds": [1], "datasets": [{"datasetName": "x"}], "valuesOnly": True},
+            # Whole sets with no features (here, a set that doesn't exist)
+            {"fcIds": [1], "datasets": [{"datasetName": "x"}]},
         ):
             with self.subTest(body=body):
                 response = self.client.post(url, body, content_type="application/json")
@@ -142,6 +145,46 @@ class BetaGateTests(TestCase):
         self.assertEqual(response.json(), {"features": {}})
         self.assertTrue(build.call_args.kwargs["values_only"])
         compute.delay.assert_not_called()
+
+    @mock.patch("visualize.views.build_selection_data", return_value={"columns": []})
+    def test_whole_sets_are_sent_as_set_ids_alone(self, build):
+        from features.models import FeatMap, Feature, FeatureCollection
+
+        shown = FeatureCollection.objects.create(name="whole", path="/x-whole", active=True, public=True)
+        hidden = FeatureCollection.objects.create(name="hidden-whole", path="/x-hidden-whole", active=True, public=False)
+        first = Feature.objects.create(shape="POINT(0 0)")
+        second = Feature.objects.create(shape="POINT(1 1)")
+        FeatMap.objects.create(fc=shown, geom=second)
+        FeatMap.objects.create(fc=shown, geom=first)
+        FeatMap.objects.create(fc=hidden, geom=Feature.objects.create(shape="POINT(2 2)"))
+        self.sign_in_beta_tester()
+
+        response = self.client.post(
+            reverse("visualize:selection-data"),
+            {"fcIds": [shown.id, hidden.id], "datasets": [{"datasetName": "x"}]},
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        _, fc_ids, feature_ids, _ = build.call_args.args
+        self.assertEqual(fc_ids, [shown.id])
+        self.assertEqual(feature_ids, sorted([first.id, second.id]))
+
+    @mock.patch("visualize.views.build_selection_data", return_value={"names": {"5": "Five"}})
+    def test_names_only_returns_just_the_names(self, build):
+        from features.models import FeatureCollection
+
+        fc = FeatureCollection.objects.create(name="shown6", path="/x", active=True, public=True)
+        self.sign_in_beta_tester()
+
+        response = self.client.post(
+            reverse("visualize:selection-data"),
+            {"fcIds": [fc.id], "featureIds": [5], "datasets": [{"datasetName": "x"}], "namesOnly": True},
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.json(), {"names": {"5": "Five"}})
+        self.assertTrue(build.call_args.kwargs["names_only"])
 
     @mock.patch("visualize.views.compute_selection")
     @mock.patch(

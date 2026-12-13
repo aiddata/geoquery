@@ -1,3 +1,5 @@
+import { selectionFeatures } from './utils/selectionColumns.js';
+
 // ── Fetch helpers ───────────────────────────────────────────────
 
 function getCookie(name: string): string | null {
@@ -471,8 +473,9 @@ export async function submitRequest(payload: {
 	email: string;
 	selectionLabel?: string;
 	selectionDetail?: string;
-	featureIds: number[];
-	/** The boundary sets picked, so the request can be used as a template later */
+	/** Only for part of one boundary set (features picked on the map); whole sets go as fcIds alone (GEO-225) */
+	featureIds?: number[];
+	/** The boundary sets picked */
 	fcIds?: number[];
 	datasets: RequestDataset[];
 	customBoundary?: CustomBoundaryPayload;
@@ -607,10 +610,15 @@ export interface SelectionLayer {
 	cells: Record<string, Record<string, string>>;
 }
 
-export async function fetchSelectionData(payload: {
-	fcIds: number[];
-	featureIds: number[];
-	datasets: RequestDataset[];
+/**
+ * A selection as Map & Visualize sends it (GEO-225): its boundary sets, plus
+ * the features picked on the map when only part of one set is selected.
+ */
+export type SelectionQuery = CoverageQuery & { datasets: RequestDataset[] };
+
+export type FeatureValues = Record<string, Record<string, string | number | null>>;
+
+export async function fetchSelectionData(payload: SelectionQuery & {
 	/** Queue whatever isn't computed yet */
 	compute?: boolean;
 	/**
@@ -625,7 +633,19 @@ export async function fetchSelectionData(payload: {
 		body: JSON.stringify(payload)
 	});
 	if (!response.ok) throw new Error(`Failed to fetch data for the selection: ${response.status}`);
-	return response.json();
+	const { feature_fcs, values, ...rest } = await response.json();
+	return { ...rest, features: selectionFeatures(feature_fcs ?? {}, values ?? {}) };
+}
+
+/** Each feature's name, by feature id, for the charts. */
+export async function fetchSelectionNames(payload: SelectionQuery): Promise<Record<string, string>> {
+	const response = await apiFetch('/api/visualize/selection/', {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ ...payload, namesOnly: true })
+	});
+	if (!response.ok) throw new Error(`Failed to fetch names for the selection: ${response.status}`);
+	return (await response.json()).names;
 }
 
 /**
@@ -633,12 +653,9 @@ export async function fetchSelectionData(payload: {
  * the page already lists (fetchSelectionData): skips listing the columns,
  * describing the features and counting progress again.
  */
-export async function fetchSelectionValues(payload: {
-	fcIds: number[];
-	featureIds: number[];
-	datasets: RequestDataset[];
+export async function fetchSelectionValues(payload: SelectionQuery & {
 	columns: string[];
-}): Promise<Record<string, Record<string, string | number | null>>> {
+}): Promise<FeatureValues> {
 	const response = await apiFetch('/api/visualize/selection/', {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
@@ -656,11 +673,7 @@ export interface SelectionProgress {
 }
 
 /** How much of a selection and cart Map & Visualize could show now; queues nothing. */
-export async function fetchSelectionProgress(payload: {
-	fcIds: number[];
-	featureIds: number[];
-	datasets: RequestDataset[];
-}): Promise<SelectionProgress> {
+export async function fetchSelectionProgress(payload: SelectionQuery): Promise<SelectionProgress> {
 	const response = await apiFetch('/api/visualize/selection/', {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },

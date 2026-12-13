@@ -48,7 +48,9 @@ export interface RequestSize {
 export const requestSize = derived(
 	[requestFeatureLimit, selection, selectionFcIds, customBoundary],
 	([$limit, $selection, $fcIds, $custom]): RequestSize => {
-		const features = selectionFeatureCount($selection) ?? $selection?.resolvedFeatureIds.length ?? 0;
+		// Not known for a selection saved before sets had counts (GEO-222): the
+		// server still checks the size when the request is submitted
+		const features = selectionFeatureCount($selection) ?? 0;
 		const sets = $fcIds.length;
 		const custom = $custom.saved && $custom.active;
 		return {

@@ -12,7 +12,7 @@
 	import { customBoundary } from '#lib/stores/customBoundary.js';
 	import { requestSize } from '#lib/stores/requestLimit.js';
 	import RequestLimitNotice from '#lib/components/layout/RequestLimitNotice.svelte';
-	import { fetchDatasetDetail, fetchFeatureIds, fetchSelectionProgress, submitRequest, type DatasetDetail, type CustomBoundaryPayload } from '#lib/api.js';
+	import { fetchDatasetDetail, fetchSelectionProgress, submitRequest, type DatasetDetail, type CustomBoundaryPayload } from '#lib/api.js';
 	import { auth } from '#lib/stores/auth.js';
 	import { gtagEvent } from '#lib/analytics.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -33,6 +33,7 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import ShareLinkButton from '#lib/components/ShareLinkButton.svelte';
 	import { currentRecipe } from '#lib/recipe.js';
+	import { selectionCoverageQuery, selectionFeatureCount } from '#lib/utils/selectionSize.js';
 
 	// Step 3, Explore your data (GEO-205), in two of its views: explore, the
 	// hub, with what can be done with the request above an overview of it; and
@@ -55,26 +56,11 @@
 	);
 
 	// Per-set area counts, so a multi-set selection reads as a stack of sets
-	// (16 + 260 = 276 rows), not an intersection. The store only keeps the
-	// combined id list, so each set is counted on its own; the counts are a
-	// nicety, and the card falls back to the combined total without them.
-	let fcCounts = $state<Record<number, number>>({});
-	$effect(() => {
-		const fcs = selectedFcs;
-		if (fcs.length < 2) return;
-		let cancelled = false;
-		Promise.all(fcs.map(async (fc) => [fc.id, (await fetchFeatureIds([fc.id])).length] as const))
-			.then((entries) => {
-				if (!cancelled) fcCounts = Object.fromEntries(entries);
-			})
-			.catch(() => {});
-		return () => {
-			cancelled = true;
-		};
-	});
+	// (16 + 260 = 276 rows), not an intersection: each set's stored count
+	// (GEO-222). Without every count, the card leaves the total out.
 	const rowTotal = $derived(
-		selectedFcs.length > 1 && selectedFcs.every((fc) => fc.id in fcCounts)
-			? selectedFcs.reduce((n, fc) => n + fcCounts[fc.id], 0)
+		selectedFcs.length > 1 && selectedFcs.every((fc) => typeof fc.feature_count === 'number')
+			? selectedFcs.reduce((n, fc) => n + (fc.feature_count ?? 0), 0)
 			: null
 	);
 	const featureCount = (n: number) => `${n.toLocaleString()} feature${n === 1 ? '' : 's'}`;
@@ -135,7 +121,11 @@
 		}));
 	});
 
-	let resolvedFeatureIds = $derived($selection?.resolvedFeatureIds ?? []);
+	// Features selected, from the sets' stored counts; null when they aren't known
+	const selectedFeatures = $derived(selectionFeatureCount($selection));
+	// The selection as the server takes it (GEO-225): its sets, plus the
+	// features picked on the map for part of one set
+	const selectionQuery = $derived(selectionCoverageQuery($selection));
 	// Feature versions need distinct, non-empty names (they prefix output columns)
 	let invalidNames = $derived(invalidVersionNames($cart));
 
@@ -144,9 +134,9 @@
 	const totalColumns = $derived($cart.reduce((n, item) => n + entryColumns(item), 0));
 	const boundarySummary = $derived.by(() => {
 		if (isCustomMode) return $customBoundary.featureCount ? `${plural($customBoundary.featureCount, 'feature')} in a custom boundary` : null;
-		if (!resolvedFeatureIds.length) return null;
+		if (!selectedFeatures) return null;
 		const sets = $selectionFcIds.length;
-		return `${plural(resolvedFeatureIds.length, 'feature')} across ${sets === 1 ? '1 boundary set' : `${sets} boundary sets`}`;
+		return `${plural(selectedFeatures, 'feature')} across ${sets === 1 ? '1 boundary set' : `${sets} boundary sets`}`;
 	});
 
 	// Dataset definitions, for the entries' display names and filter details
@@ -160,16 +150,6 @@
 		}
 	});
 
-	// Boundaries are saved as they're picked on the map, so the full feature
-	// list may still be resolving when Review opens: resolve it here if so.
-	$effect(() => {
-		if (!$selection || resolvedFeatureIds.length > 0) return;
-		const fcIds = $selectionFcIds;
-		if (!fcIds.length) return;
-		fetchFeatureIds(fcIds)
-			.then((ids) => selection.setResolvedFeatureIds(ids))
-			.catch(console.error);
-	});
 	let isCustomMode = $derived($customBoundary.saved && $customBoundary.active);
 	// What's selected now, to tell whether it's the request already submitted
 	// (GEO-204). The selection stays after a submit; changing its boundaries or
@@ -198,8 +178,8 @@
 	// it, so the map and charts can show it right away. Asked by text key, so
 	// the stores re-emitting the same selection doesn't ask again.
 	const progressKey = $derived(
-		view === 'explore' && showVisualize && resolvedFeatureIds.length && $cart.length
-			? JSON.stringify({ fcIds: $selectionFcIds, featureIds: resolvedFeatureIds, datasets: requestDatasets($cart) })
+		view === 'explore' && showVisualize && selectionQuery && $cart.length
+			? JSON.stringify({ ...selectionQuery, datasets: requestDatasets($cart) })
 			: null
 	);
 	let progressResult = $state<{ key: string; total: number; done: number } | null>(null);
@@ -246,7 +226,7 @@
 		/^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$/.test(email) &&
 		$cartCount > 0 &&
 		invalidNames.size === 0 &&
-		(resolvedFeatureIds.length > 0 || isCustomMode) &&
+		(!!selectionQuery || isCustomMode) &&
 		(!isCustomMode || boundaryConsent) &&
 		!overLimit &&
 		!submitting &&
@@ -331,8 +311,8 @@
 				selectionDetail: isCustomMode
 					? `Custom upload · ${$customBoundary.featureCount} features`
 					: $selectionSummary?.detail,
-				featureIds: resolvedFeatureIds,
-				fcIds: isCustomMode ? undefined : $selectionFcIds,
+				// Whole sets go as their ids alone; the server lists their features
+				...(isCustomMode ? {} : (selectionQuery ?? {})),
 				customBoundary: customBoundaryPayload,
 				datasets: requestDatasets($cart)
 			});
@@ -346,7 +326,7 @@
 			gtagEvent('request_submitted', {
 				boundary_type: isCustomMode ? 'custom' : 'standard',
 				dataset_count: $cart.length,
-				feature_count: isCustomMode ? $customBoundary.featureCount : resolvedFeatureIds.length,
+				feature_count: isCustomMode ? $customBoundary.featureCount : (selectedFeatures ?? undefined),
 			});
 			recipeNotice.set(null);
 		} catch (err) {
@@ -545,11 +525,11 @@
 
 							<p class="text-xs text-muted-foreground">
 								All datasets will be extracted for the same
-								{resolvedFeatureIds.length === 0
+								{!selectedFeatures
 									? 'feature selection'
-									: resolvedFeatureIds.length === 1
+									: selectedFeatures === 1
 										? '1 feature'
-										: `${resolvedFeatureIds.length} features`}.
+										: `${selectedFeatures.toLocaleString()} features`}.
 								Actual dataset coverage may vary across selected features.
 							</p>
 
@@ -694,7 +674,7 @@
 										<ul id="review-boundary-list" class="mt-1 space-y-0.5 font-bold">
 											{#each visibleFcs as fc (fc.id)}
 												<li class="break-words">
-													{fc.title ?? fc.name}{#if fc.id in fcCounts}<span class="ml-1 font-normal text-muted-foreground">· {featureCount(fcCounts[fc.id])}</span>{/if}
+													{fc.title ?? fc.name}{#if typeof fc.feature_count === 'number'}<span class="ml-1 font-normal text-muted-foreground">· {featureCount(fc.feature_count)}</span>{/if}
 												</li>
 											{/each}
 										</ul>
@@ -720,9 +700,9 @@
 											{rowTotal.toLocaleString()} row{rowTotal === 1 ? '' : 's'} in your results: one for each
 											feature in each set. Overlapping sets are kept separate, not combined.
 										</p>
-									{:else if resolvedFeatureIds.length > 0}
+									{:else if selectedFeatures}
 										<p class="mt-0.5 text-xs text-muted-foreground">
-											{resolvedFeatureIds.length} feature{resolvedFeatureIds.length === 1 ? '' : 's'} total
+											{selectedFeatures.toLocaleString()} feature{selectedFeatures === 1 ? '' : 's'} total
 										</p>
 									{/if}
 								</div>
