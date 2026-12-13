@@ -283,6 +283,12 @@
 	// Shown after the Customize Datasets step's summary once there's something to say
 	let coverageShown = $derived(datasetCountLoading || datasetCountError || datasetCount !== null);
 
+	// Over the request size limit (GEO-222). A boolean, so effects reading it
+	// rerun only when it flips: $requestSize is a new object on every selection
+	// change, including the resolved ids the coverage check below saves, so
+	// reading it there directly restarted the check forever.
+	const overLimit = $derived($requestSize.over);
+
 	$effect(() => {
 		const key = selectionKey;
 		const fcIds = browseBoundaries.map((b) => b.id);
@@ -291,7 +297,7 @@
 		if (fcIds.length === 0) { datasetCount = null; datasetCountLoading = false; return; }
 		// Over the request size limit there's nothing to check coverage for
 		// until the selection shrinks, and adding sets only grows it (GEO-222)
-		if ($requestSize.over) { datasetCount = null; datasetCountLoading = false; return; }
+		if (overLimit) { datasetCount = null; datasetCountLoading = false; return; }
 
 		datasetCountLoading = true;
 		let cancelled = false;
@@ -316,7 +322,7 @@
 
 	// Nothing to find once coverage has confirmed there are no datasets, and
 	// nowhere to go while over the request size limit (GEO-222)
-	let findDataDisabled = $derived($requestSize.over || (!datasetCountLoading && datasetCount === 0));
+	let findDataDisabled = $derived(overLimit || (!datasetCountLoading && datasetCount === 0));
 
 	// ── Derived map display values ───────────────────────────────────────────────
 
