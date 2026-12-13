@@ -7,7 +7,9 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from analytics.coverage import valid_coverage
-from catalog.access import visible_datasets
+from catalog.access import visible_datasets, visible_feature_collections
+
+from features.models import FeatureCollection
 
 from .models import Dataset
 from .serializers import DatasetDetailSerializer, DatasetSummarySerializer
@@ -50,6 +52,12 @@ class DatasetCoverageView(APIView):
     covered_boundary_sets: the fcIds it covers by the same rule, applied to
     each set's selected features separately (GEO-127). Global datasets cover
     every set.
+
+    fcIds without featureIds asks about whole boundary sets (GEO-224): the
+    answer comes from the sets themselves, so the caller needn't list their
+    features first, and it is several times faster for a large selection.
+    Sets the caller can't see are left out. featureIds is still needed for
+    part of a set (features clicked on the map).
     Accepts a POST body instead of query params to avoid URL length limits for large selections.
     """
 
@@ -60,14 +68,16 @@ class DatasetCoverageView(APIView):
     permission_classes = [AllowAny]
 
     def post(self, request):
-        feature_ids = request.data.get("featureIds", [])
-        if not isinstance(feature_ids, list) or not all(isinstance(i, int) for i in feature_ids):
-            return Response({"error": "featureIds must be a list of integers"}, status=400)
         fc_ids = request.data.get("fcIds")
         if fc_ids is not None and (
             not isinstance(fc_ids, list) or not all(type(i) is int for i in fc_ids)
         ):
             return Response({"error": "fcIds must be a list of integers"}, status=400)
+        if "featureIds" not in request.data and fc_ids is not None:
+            return self._by_set(request, fc_ids)
+        feature_ids = request.data.get("featureIds", [])
+        if not isinstance(feature_ids, list) or not all(isinstance(i, int) for i in feature_ids):
+            return Response({"error": "featureIds must be a list of integers"}, status=400)
 
         qs = _replica_datasets(request.user)
 
@@ -90,6 +100,49 @@ class DatasetCoverageView(APIView):
                     list(fc_ids) if item["id"] in global_ids else covered.get(item["id"], [])
                 )
         return Response(data)
+
+
+    def _by_set(self, request, fc_ids):
+        """Coverage for whole boundary sets, in one pass over their features."""
+        visible = set(
+            visible_feature_collections(
+                request.user, FeatureCollection.objects.using("replica")
+            )
+            .filter(id__in=fc_ids)
+            .values_list("id", flat=True)
+        )
+        fc_ids = [f for f in fc_ids if f in visible]
+        covered = _covered_whole_sets(fc_ids)
+        qs = (
+            _replica_datasets(request.user)
+            .filter(Q(is_global=True) | Q(id__in=list(covered)))
+            .order_by("type", "-date_updated")
+        )
+        data = DatasetSummarySerializer(qs, many=True).data
+        global_ids = set(qs.filter(is_global=True).values_list("id", flat=True))
+        for item in data:
+            item["covered_boundary_sets"] = (
+                list(fc_ids) if item["id"] in global_ids else covered.get(item["id"], [])
+            )
+        return Response(data)
+
+
+def _covered_whole_sets(fc_ids):
+    """{dataset_id: [fc_id, ...]}: the boundary sets each non-global dataset
+    covers, meaning valid coverage for at least one of the set's features.
+    Sets are listed in fc_ids order."""
+    if not fc_ids:
+        return {}
+    rows = (
+        valid_coverage("replica")
+        .filter(geom__featmap__fc_id__in=fc_ids)
+        .values_list("dataset_id", "geom__featmap__fc_id")
+        .distinct()
+    )
+    found = {}
+    for dataset_id, fc_id in rows:
+        found.setdefault(dataset_id, set()).add(fc_id)
+    return {d: [f for f in fc_ids if f in sets] for d, sets in found.items()}
 
 
 def _covered_boundary_sets(feature_ids, fc_ids):

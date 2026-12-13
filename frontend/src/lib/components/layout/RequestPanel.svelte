@@ -1,6 +1,6 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
-	import { fetchDatasetsForFeatures } from '#lib/api.js';
+	import { untrack, type Snippet } from 'svelte';
+	import { fetchDatasetCoverage } from '#lib/api.js';
 	import { knownCoverage, rememberCoverage } from '#lib/stores/coverageCounts.js';
 	import CoverageStatus from '#lib/components/map/CoverageStatus.svelte';
 	import { goToStep } from '#lib/steps.js';
@@ -8,6 +8,7 @@
 	import { selection, selectionFcIds, selectionSummary, canCustomize } from '#lib/stores/selection.js';
 	import { customBoundary } from '#lib/stores/customBoundary.js';
 	import { requestSize } from '#lib/stores/requestLimit.js';
+	import { coverageKey, selectionCoverageQuery } from '#lib/utils/selectionSize.js';
 	import { cart, cartCount } from '#lib/stores/cart.js';
 	import { entryColumns } from '#lib/utils/outputColumns.js';
 	import { isExploreView, type Step } from '#lib/stores/ui.js';
@@ -54,15 +55,21 @@
 	let coverageError = $state(false);
 	const countsOwnCoverage = $derived(active === 'search' || !!notes.search);
 
+	// Compared as text, so only a real change to the selection asks again
+	const storedCoverageKey = $derived(
+		$customBoundary.active ? '' : coverageKey(selectionCoverageQuery($selection))
+	);
+
 	$effect(() => {
-		const ids = $selection && !$customBoundary.active ? $selection.resolvedFeatureIds : [];
+		const key = storedCoverageKey;
+		const query = untrack(() => selectionCoverageQuery($selection));
 		coverageError = false;
-		if (countsOwnCoverage || ids.length === 0) {
+		if (countsOwnCoverage || !key || !query) {
 			coverageCount = null;
 			coverageLoading = false;
 			return;
 		}
-		const known = knownCoverage(ids);
+		const known = knownCoverage(query);
 		if (known !== undefined) {
 			coverageCount = known;
 			coverageLoading = false;
@@ -70,9 +77,9 @@
 		}
 		let cancelled = false;
 		coverageLoading = true;
-		fetchDatasetsForFeatures(ids)
+		fetchDatasetCoverage(query)
 			.then((datasets) => {
-				rememberCoverage(ids, datasets.length);
+				rememberCoverage(query, datasets.length);
 				if (!cancelled) coverageCount = datasets.length;
 			})
 			.catch(() => {

@@ -322,17 +322,28 @@ export async function fetchFeatureIds(fcIds: number[]): Promise<number[]> {
 // ── Dataset API ────────────────────────────────────────────────
 
 /**
- * Datasets covering the selected features. With fcIds (the selected boundary
- * sets), each dataset also says which of those sets it covers.
+ * What to check dataset coverage for (GEO-224): whole boundary sets, asked
+ * about by their ids alone, or some features of one set (clicked on the map),
+ * which need the feature ids.
  */
-export async function fetchDatasetsForFeatures(featureIds: number[], fcIds?: number[]): Promise<DatasetSummary[]> {
+export interface CoverageQuery {
+	fcIds: number[];
+	featureIds?: number[];
+}
+
+/**
+ * Datasets covering a selection, each saying which of the selected boundary
+ * sets it covers.
+ */
+export async function fetchDatasetCoverage(query: CoverageQuery): Promise<DatasetSummary[]> {
 	// Must go through apiFetch: this endpoint authenticates the session so that
 	// catalog-granted datasets are included, and DRF then enforces CSRF on it
 	// for logged-in users. A bare fetch 403s once you sign in.
+	const body = query.featureIds ? { featureIds: query.featureIds, fcIds: query.fcIds } : { fcIds: query.fcIds };
 	const response = await apiFetch('/api/datasets/coverage/', {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify(fcIds ? { featureIds, fcIds } : { featureIds }),
+		body: JSON.stringify(body),
 	});
 	if (!response.ok) {
 		throw new Error(`Failed to fetch datasets: ${response.status}`);

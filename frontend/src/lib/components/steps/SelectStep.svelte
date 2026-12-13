@@ -14,8 +14,9 @@
 	import { currentStep } from '#lib/stores/ui.js';
 	import { selection, canCustomize, type FCRef } from '#lib/stores/selection.js';
 	import { requestSize } from '#lib/stores/requestLimit.js';
+	import { coverageQuery } from '#lib/utils/selectionSize.js';
 	import { cartCount } from '#lib/stores/cart.js';
-	import { searchBoundaries, intersectingBoundaryIds, fetchFeatureIds, fetchDatasetsForFeatures, fetchBoundaryPresets, fetchFeaturedExamples, type BoundaryResult, type BoundaryPreset, type FeaturedExamples } from '#lib/api.js';
+	import { searchBoundaries, intersectingBoundaryIds, fetchDatasetCoverage, fetchBoundaryPresets, fetchFeaturedExamples, type BoundaryResult, type BoundaryPreset, type FeaturedExamples } from '#lib/api.js';
 	import ExamplePin from '#lib/components/map/ExamplePin.svelte';
 	import GeographySearch from '#lib/components/map/GeographySearch.svelte';
 	import AreaSelectPanel from '#lib/components/map/AreaSelectPanel.svelte';
@@ -302,15 +303,14 @@
 		datasetCountLoading = true;
 		let cancelled = false;
 
+		// Asked about by boundary set, without listing their features (GEO-224);
+		// the steps that send the request resolve its feature ids themselves
+		const query = coverageQuery(fcIds, featureIds);
 		const timer = setTimeout(async () => {
 			try {
-				const ids = featureIds.length > 0 ? featureIds : await fetchFeatureIds(fcIds);
-				if (cancelled) return;
-				// The request needs the flat list; save it while it still matches.
-				if (key === storeKey()) selection.setResolvedFeatureIds(ids);
-				const datasets = await fetchDatasetsForFeatures(ids);
+				const datasets = await fetchDatasetCoverage(query!);
 				// Kept for the panel on the other steps, if it's the stored selection's
-				if (key === storeKey()) rememberCoverage(ids, datasets.length);
+				if (key === storeKey()) rememberCoverage(query, datasets.length);
 				if (!cancelled) { datasetCount = datasets.length; datasetCountLoading = false; }
 			} catch {
 				if (!cancelled) { datasetCount = null; datasetCountError = true; datasetCountLoading = false; }

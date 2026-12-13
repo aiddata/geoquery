@@ -11,16 +11,14 @@
 	import { datasetChoices } from '#lib/stores/datasetChoices.js';
 	import {
 		selection,
-		selectionFcIds,
 		selectedFeatureIds,
 		type FCRef
 	} from '#lib/stores/selection.js';
 	import {
-		fetchDatasetsForFeatures,
+		fetchDatasetCoverage,
 		fetchAllDatasets,
 		fetchDatasetDetail,
 		fetchDatasetCategories,
-		fetchFeatureIds,
 		type DatasetSummary,
 		type DatasetDetail,
 		type DatasetCategory,
@@ -40,6 +38,7 @@
 	import DatasetActions from '#lib/components/datasets/DatasetActions.svelte';
 	import RequestPanel from '#lib/components/layout/RequestPanel.svelte';
 	import { rememberCoverage } from '#lib/stores/coverageCounts.js';
+	import { coverageKey, selectionCoverageQuery } from '#lib/utils/selectionSize.js';
 	import OutputSummary from '#lib/components/datasets/OutputSummary.svelte';
 	import VersionCards from '#lib/components/datasets/VersionCards.svelte';
 	import { columnsByDataset, cleanVersionName, invalidVersionNames, narrowedFilters, uniqueVersionName } from '#lib/utils/outputColumns.js';
@@ -66,26 +65,10 @@
 		return fcs.map((fc) => ({ id: fc.id, title: fc.title ?? fc.short_name ?? fc.name }));
 	});
 
-	// Resolved feature IDs from the store (set by map page before navigation)
-	let resolvedIds = $derived($selection?.resolvedFeatureIds ?? []);
-
-	// If the user arrived directly (e.g. browser back/forward) without resolved IDs,
-	// re-resolve from the FC IDs so the page still works.
-	$effect(() => {
-		if (!$selection || resolvedIds.length > 0) return;
-		const fcIds = $selectionFcIds;
-		if (!fcIds.length) return;
-		// As below: a late answer for a since-changed selection is dropped
-		let cancelled = false;
-		fetchFeatureIds(fcIds)
-			.then((ids) => {
-				if (!cancelled) selection.setResolvedFeatureIds(ids);
-			})
-			.catch(console.error);
-		return () => {
-			cancelled = true;
-		};
-	});
+	// What to check the datasets' coverage for: the stored selection's
+	// boundary sets, without listing their features (GEO-224). Compared as
+	// text, so only a real change to the selection fetches again.
+	const coverageKeyOf = $derived(coverageKey(selectionCoverageQuery($selection)));
 
 	// Bbox of the user's uploaded boundary for out-of-range flagging
 	let userBbox = $derived.by((): [number, number, number, number] | null => {
@@ -394,18 +377,17 @@
 		});
 	});
 
-	// Fetch datasets when resolved feature IDs become available (standard) or in custom mode
+	// Fetch the datasets covering the selection (each saying which of its
+	// boundary sets it covers, GEO-127), or every dataset for a custom upload
 	$effect(() => {
-		const ids = resolvedIds;
 		const custom = isCustomMode;
-		if (!ids.length && !custom) return;
+		if (!custom && !coverageKeyOf) return;
+		const query = untrack(() => selectionCoverageQuery($selection));
 
 		loadError = null;
 		datasetsLoading = true;
 
-		// With the boundary sets, each dataset also says which of them it covers (GEO-127)
-		const fcIds = untrack(() => $selectionFcIds);
-		const datasetPromise = custom ? fetchAllDatasets() : fetchDatasetsForFeatures(ids, fcIds);
+		const datasetPromise = custom ? fetchAllDatasets() : fetchDatasetCoverage(query!);
 
 		// A large selection's coverage can take a while; if the selection changes
 		// meanwhile, a late answer for the old one mustn't replace the list or
@@ -419,7 +401,7 @@
 				datasetsLoading = false;
 				if (!custom) {
 					// Kept for the panel's Customize Datasets summary on Review
-					rememberCoverage(ids, ds.length);
+					rememberCoverage(query, ds.length);
 					const covered = new Set(ds.map((d) => d.name));
 					const current = get(cart);
 					if (current.length > 0) {
@@ -655,8 +637,8 @@
 				<p class="font-bold text-destructive">Failed to load datasets</p>
 				<p class="mt-2 text-sm text-muted-foreground">{loadError}</p>
 			</div>
-		{:else if (!resolvedIds.length && !isCustomMode) || datasetsLoading}
-			<!-- The boundaries' feature ids, then the datasets covering them -->
+		{:else if (!coverageKeyOf && !isCustomMode) || datasetsLoading}
+			<!-- The datasets covering the selection -->
 			<Loading label="Loading available datasets…" class="flex-1 justify-center px-4 py-10" />
 		{:else}
 			<div class="min-h-0 flex-1">

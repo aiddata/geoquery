@@ -69,3 +69,34 @@ class DatasetCoverageViewTests(ReplicaReadsTestMixin, TestCase):
             "/api/datasets/coverage/", {"featureIds": self.ids, "fcIds": ["a"]}, content_type="application/json"
         )
         self.assertEqual(response.status_code, 400)
+
+    # By boundary set (GEO-224): fcIds without featureIds, answered from the
+    # sets themselves rather than a list of their feature ids
+
+    def test_by_set_matches_by_feature(self):
+        by_set = self.post({"fcIds": self.fc_ids})
+        by_feature = self.post({"featureIds": self.ids, "fcIds": self.fc_ids})
+        self.assertEqual(
+            {name: d["covered_boundary_sets"] for name, d in by_set.items()},
+            {name: d["covered_boundary_sets"] for name, d in by_feature.items()},
+        )
+
+    def test_by_set_leaves_out_datasets_covering_none_of_them(self):
+        tza = self.sets[2]
+        result = self.post({"fcIds": [tza.id]})
+        self.assertEqual(set(result), {"world"})
+        self.assertEqual(result["world"]["covered_boundary_sets"], [tza.id])
+
+    def test_by_set_ignores_sets_the_caller_cannot_see(self):
+        hidden = FeatureCollection.objects.create(name="private", path="/private", active=True, public=False)
+        feature = Feature.objects.create(shape="POINT(0 0)")
+        FeatMap.objects.create(fc=hidden, geom=feature)
+        Coverage.objects.create(geom=feature, dataset=self.ghana, status=1)
+
+        result = self.post({"fcIds": [hidden.id]})
+        self.assertEqual(set(result), {"world"})
+        self.assertEqual(result["world"]["covered_boundary_sets"], [])
+
+    def test_by_set_needs_a_list(self):
+        response = self.client.post("/api/datasets/coverage/", {"fcIds": 3}, content_type="application/json")
+        self.assertEqual(response.status_code, 400)
