@@ -147,7 +147,9 @@ class SelectionDataView(APIView):
     asks for what it shows. ``columns`` and ``layers`` in the response still
     list every column computed so far. Without it, every value is sent.
     With ``valuesOnly`` too, the response is just ``{"features": {id: {column:
-    value}}}``: for filling in a column the page already lists.
+    value}}}``: for filling in a column the page already lists. With
+    ``progressOnly``, it is just ``{"progress": ..., "unavailable": [...]}``,
+    and nothing is queued: how much of a selection can be shown right away.
     """
 
     # Authentication left at the project default so catalog grants resolve.
@@ -181,10 +183,12 @@ class SelectionDataView(APIView):
             .filter(id__in=fc_ids)
             .values_list("id", flat=True)
         )
+        progress_only = body.get("progressOnly") is True
         payload = build_selection_data(
-            request.user, fc_ids, feature_ids, datasets, columns=columns, values_only=values_only
+            request.user, fc_ids, feature_ids, datasets, columns=columns, values_only=values_only,
+            progress_only=progress_only,
         )
-        if values_only:
+        if values_only or progress_only:
             return Response(payload)
         payload["computing"] = False
         if body.get("compute") is True and payload.get("progress", {}).get("pending"):

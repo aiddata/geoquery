@@ -619,6 +619,23 @@ class VisualizeDataTestCase(ReplicaReadsTestMixin, TestCase):
         )
         self.assertEqual(values, {"features": {str(self.feature.id): {"ds1-s2.mean": 2.0}}})
 
+    def test_build_selection_data_progress_only_counts_tasks_without_features(self):
+        self._make_public()
+        done = DatasetResource.objects.create(dataset=self.dataset, name="ds1-q1", path="a.tif")
+        DatasetResource.objects.create(dataset=self.dataset, name="ds1-q2", path="b.tif")
+        self._task(self.fm, done, 1.0)
+        user = get_user_model().objects.create_user(username="viz9", email="viz9@example.com")
+
+        result = build_selection_data(
+            user, [self.fc.id], [self.feature.id], [{"datasetName": "ds1", "extractTypes": ["mean"]}],
+            progress_only=True,
+        )
+
+        self.assertEqual(result, {
+            "progress": {"total": 2, "done": 1, "failed": 0, "pending": 1},
+            "unavailable": [],
+        })
+
     def test_build_selection_data_lists_planned_columns_before_any_are_computed(self):
         self._make_public()
         DatasetResource.objects.create(dataset=self.dataset, name="ds1-p1", label="2020", path="a.tif")

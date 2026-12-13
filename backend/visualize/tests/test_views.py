@@ -144,6 +144,30 @@ class BetaGateTests(TestCase):
         compute.delay.assert_not_called()
 
     @mock.patch("visualize.views.compute_selection")
+    @mock.patch(
+        "visualize.views.build_selection_data",
+        return_value={"progress": {"total": 4, "done": 1, "failed": 0, "pending": 3}, "unavailable": []},
+    )
+    def test_selection_progress_only_counts_without_queueing(self, build, compute):
+        from features.models import FeatureCollection
+
+        fc = FeatureCollection.objects.create(name="shown5", path="/x", active=True, public=True)
+        self.sign_in_beta_tester()
+
+        response = self.client.post(
+            reverse("visualize:selection-data"),
+            {"fcIds": [fc.id], "featureIds": [5], "datasets": [{"datasetName": "x"}],
+             "progressOnly": True, "compute": True},
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["progress"]["done"], 1)
+        self.assertNotIn("computing", response.json())
+        self.assertTrue(build.call_args.kwargs["progress_only"])
+        compute.delay.assert_not_called()
+
+    @mock.patch("visualize.views.compute_selection")
     @mock.patch("visualize.views.build_selection_data")
     def test_selection_data_queues_pending_work_only_when_asked(self, build, compute):
         from features.models import FeatureCollection

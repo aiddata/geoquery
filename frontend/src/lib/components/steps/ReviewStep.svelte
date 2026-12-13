@@ -12,7 +12,7 @@
 	import { customBoundary } from '#lib/stores/customBoundary.js';
 	import { requestSize } from '#lib/stores/requestLimit.js';
 	import RequestLimitNotice from '#lib/components/layout/RequestLimitNotice.svelte';
-	import { fetchDatasetDetail, fetchFeatureIds, submitRequest, type DatasetDetail, type CustomBoundaryPayload } from '#lib/api.js';
+	import { fetchDatasetDetail, fetchFeatureIds, fetchSelectionProgress, submitRequest, type DatasetDetail, type CustomBoundaryPayload } from '#lib/api.js';
 	import { auth } from '#lib/stores/auth.js';
 	import { gtagEvent } from '#lib/analytics.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -194,6 +194,43 @@
 	);
 	const showVisualize = $derived($visualizeStepOffered && $canVisualize);
 
+	// How much of the selection is computed already (GEO-216): often most of
+	// it, so the map and charts can show it right away. Asked by text key, so
+	// the stores re-emitting the same selection doesn't ask again.
+	const progressKey = $derived(
+		view === 'explore' && showVisualize && resolvedFeatureIds.length && $cart.length
+			? JSON.stringify({ fcIds: $selectionFcIds, featureIds: resolvedFeatureIds, datasets: requestDatasets($cart) })
+			: null
+	);
+	let progressResult = $state<{ key: string; total: number; done: number } | null>(null);
+	$effect(() => {
+		const key = progressKey;
+		if (!key) return;
+		let cancelled = false;
+		fetchSelectionProgress(JSON.parse(key))
+			.then(({ progress }) => {
+				if (!cancelled) progressResult = { key, total: progress.total, done: progress.done };
+			})
+			// Not known: the line is left out, rather than checking forever
+			.catch(() => {
+				if (!cancelled) progressResult = { key, total: 0, done: 0 };
+			});
+		return () => {
+			cancelled = true;
+		};
+	});
+	// The share ready now, 0–100, rounded down so 100 means all of it; null
+	// while checking, or when nothing in the cart can be mapped before submitting
+	const readyPercent = $derived(
+		progressResult && progressResult.key === progressKey && progressResult.total > 0
+			? Math.floor((progressResult.done / progressResult.total) * 100)
+			: null
+	);
+	const checkingReady = $derived(!!progressKey && progressResult?.key !== progressKey);
+	// Mostly ready: Map it and Chart it come before Get the data
+	const MAP_FIRST_PERCENT = 80;
+	const mapFirst = $derived(readyPercent !== null && readyPercent >= MAP_FIRST_PERCENT);
+
 	// Explore's Share card: the same link as the panel's Copy share link
 	const recipeKey = $derived.by(() => {
 		void $selection;
@@ -323,9 +360,40 @@
 <!-- Explore's options (GEO-205): what can be done with the request. In the
      main area above the overview, or in the panel on narrow screens. -->
 {#snippet options()}
+	{#if $visualizeStepOffered && $canVisualize && (readyPercent !== null || checkingReady)}
+		<!-- How much can be mapped now (GEO-216) -->
+		<div class="mb-3 flex items-center gap-3 text-sm" role="status">
+			{#if readyPercent === null}
+				<span class="text-muted-foreground">Checking how much of your data is ready…</span>
+			{:else}
+				<div class="h-1.5 w-24 shrink-0 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+					<div class="h-full rounded-full bg-primary" style="width: {readyPercent}%"></div>
+				</div>
+				<span>
+					{#if readyPercent === 100}
+						<strong>All of your data is ready.</strong> Map or chart it right away.
+					{:else if readyPercent > 0}
+						<strong>{readyPercent}% of your data is ready now.</strong> Map or chart it right away; the rest fills in as it's computed.
+					{:else if progressResult && progressResult.done > 0}
+						<strong>Some of your data is ready now.</strong> The rest fills in on the map as it's computed.
+					{:else}
+						None of this data is computed yet. Opening the map starts it, and areas fill in as they're ready.
+					{/if}
+				</span>
+			{/if}
+		</div>
+	{/if}
+	<div class="grid gap-3 sm:grid-cols-2">
+		{#if !mapFirst}{@render getData()}{/if}
+		{@render visualizeCards()}
+		{#if mapFirst}{@render getData()}{/if}
+		{@render share()}
+	</div>
+{/snippet}
+
+{#snippet getData()}
 	{@const cardClass = 'flex w-full flex-col items-start gap-1.5 rounded-lg border bg-card p-4 text-left shadow-card transition-colors'}
 	{@const action = 'hover:border-primary hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'}
-	<div class="grid gap-3 sm:grid-cols-2">
 		<button type="button" class="{cardClass} {action}" onclick={() => goToStep('review')}>
 			<span class="flex items-center gap-2 font-heading text-base font-semibold">
 				<FileDown class="size-4 text-primary" aria-hidden="true" />
@@ -339,9 +407,15 @@
 			{:else}
 				<span class="text-sm text-muted-foreground">
 					Review and submit a request. We'll email you a link to download the results.
+					{#if readyPercent === 100}It's all computed already, so it should be ready soon.{/if}
 				</span>
 			{/if}
 		</button>
+{/snippet}
+
+{#snippet visualizeCards()}
+	{@const cardClass = 'flex w-full flex-col items-start gap-1.5 rounded-lg border bg-card p-4 text-left shadow-card transition-colors'}
+	{@const action = 'hover:border-primary hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'}
 
 		{#if $visualizeStepOffered}
 			{@const mapBlocked = $canVisualize ? null : "A custom upload can't be mapped until it's submitted."}
@@ -379,7 +453,10 @@
 				</span>
 			</button>
 		{/if}
+{/snippet}
 
+{#snippet share()}
+	{@const cardClass = 'flex w-full flex-col items-start gap-1.5 rounded-lg border bg-card p-4 text-left shadow-card transition-colors'}
 		<div class={cardClass}>
 			<span class="flex items-center gap-2 font-heading text-base font-semibold">
 				<Share2 class="size-4 text-primary" aria-hidden="true" />
@@ -394,7 +471,6 @@
 				unavailable={isCustomMode ? "Requests with a custom upload can't be shared." : null}
 			/>
 		</div>
-	</div>
 {/snippet}
 
 <Seo title={view === 'explore' ? 'Explore your data' : 'Review Request'} noindex />

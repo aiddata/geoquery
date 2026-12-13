@@ -648,6 +648,28 @@ export async function fetchSelectionValues(payload: {
 	return (await response.json()).features;
 }
 
+/** How much of a selection is computed already: tasks done, failed and pending (GEO-216). */
+export interface SelectionProgress {
+	progress: { total: number; done: number; failed: number; pending: number };
+	/** Datasets that can't be shown before submitting (custom options) */
+	unavailable: string[];
+}
+
+/** How much of a selection and cart Map & Visualize could show now; queues nothing. */
+export async function fetchSelectionProgress(payload: {
+	fcIds: number[];
+	featureIds: number[];
+	datasets: RequestDataset[];
+}): Promise<SelectionProgress> {
+	const response = await apiFetch('/api/visualize/selection/', {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ ...payload, progressOnly: true })
+	});
+	if (!response.ok) throw new Error(`Failed to fetch progress for the selection: ${response.status}`);
+	return response.json();
+}
+
 export async function fetchMyRequests(): Promise<PastRequest[]> {
 	const response = await apiFetch('/api/analytics/my-requests/');
 	if (!response.ok) {

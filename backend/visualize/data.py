@@ -613,6 +613,7 @@ def build_selection_data(
     datasets: list[dict],
     columns: list[str] | None = None,
     values_only: bool = False,
+    progress_only: bool = False,
 ) -> dict:
     """The visualize step's payload: the values already computed for a
     selection and cart that haven't been submitted as a request.
@@ -629,6 +630,9 @@ def build_selection_data(
     got. Features carry values for the ``columns`` argument only (every column
     when it's None). With ``values_only``, the payload is just those values,
     per feature (build_explore_values): the page filling in a column it lists.
+    With ``progress_only``, it is just ``progress`` and ``unavailable``, with
+    no features or columns: Explore saying how much can be mapped right away
+    (GEO-216).
 
     A dataset with custom options (a feature dataset's filters) is listed in
     ``unavailable`` instead: its values are computed for the request that asks
@@ -658,6 +662,14 @@ def build_selection_data(
         return {"features": values()}
 
     progress = plan_progress(RequestPlan(resolved=computable))
+    progress_counts = {
+        "total": progress.total,
+        "done": progress.done,
+        "failed": progress.failed,
+        "pending": progress.pending,
+    }
+    if progress_only:
+        return {"progress": progress_counts, "unavailable": unavailable}
     with _one_snapshot():
         features, fc_names = _feature_rows(fc_id__in=fc_ids, geom_id__in=feature_ids)
         for geom_id, record in values().items():
@@ -690,12 +702,7 @@ def build_selection_data(
         "col_progress": col_progress,
         "features": features,
         "bbox": bbox,
-        "progress": {
-            "total": progress.total,
-            "done": progress.done,
-            "failed": progress.failed,
-            "pending": progress.pending,
-        },
+        "progress": progress_counts,
         "unavailable": unavailable,
         "warnings": plan.warnings,
         "layers": _selection_layers(computable, data_cols),
