@@ -7,6 +7,7 @@
 	import { ArrowRight, Check, Pencil } from '@lucide/svelte';
 	import { selection, selectionFcIds, selectionSummary, canCustomize } from '#lib/stores/selection.js';
 	import { customBoundary } from '#lib/stores/customBoundary.js';
+	import { requestSize } from '#lib/stores/requestLimit.js';
 	import { cart, cartCount } from '#lib/stores/cart.js';
 	import { entryColumns } from '#lib/utils/outputColumns.js';
 	import { isExploreView, type Step } from '#lib/stores/ui.js';
@@ -164,6 +165,9 @@
 	// 3, each under its own step, beside the overview itself.
 	const summaryUnderReview = $derived(panelStep !== 'explore');
 
+	// Over the request size limit, nothing past the boundary page opens (GEO-222)
+	const OVER_LIMIT = 'Over the request size limit: remove boundary sets first';
+
 	const sections = $derived<Section[]>([
 		{
 			id: 'map',
@@ -177,9 +181,9 @@
 			id: 'search',
 			number: 2,
 			title: 'Customize Datasets',
-			reachable: $canCustomize,
+			reachable: $canCustomize && !$requestSize.over,
 			summary: summaryUnderReview ? [] : datasetSummary,
-			blocked: 'Select boundaries first'
+			blocked: $requestSize.over ? OVER_LIMIT : 'Select boundaries first'
 		},
 		{
 			id: 'explore',
@@ -187,10 +191,14 @@
 			title: 'Explore your data',
 			// Needs boundaries as well as a dataset: datasets can stay in the
 			// request after its boundaries are cleared
-			reachable: $canCustomize && $cartCount > 0,
+			reachable: $canCustomize && $cartCount > 0 && !$requestSize.over,
 			summary: [],
 			lines: summaryUnderReview ? [boundarySummary, datasetSummary] : undefined,
-			blocked: $canCustomize ? 'Add a dataset first' : 'Select boundaries first'
+			blocked: !$canCustomize
+				? 'Select boundaries first'
+				: $requestSize.over
+					? OVER_LIMIT
+					: 'Add a dataset first'
 		}
 	]);
 
@@ -200,7 +208,7 @@
 	// it's where the request is used, not something to fill in.
 	type StepState = 'active' | 'done' | 'reachable' | 'blocked';
 	const hasBoundaries = $derived(
-		($customBoundary.saved && $customBoundary.active) || ($selection?.resolvedFeatureIds.length ?? 0) > 0
+		($customBoundary.saved && $customBoundary.active) || $requestSize.features > 0
 	);
 	const done = $derived<Partial<Record<Step, boolean>>>({ map: hasBoundaries, search: $cartCount > 0 });
 	const stateOf = (s: Section): StepState =>

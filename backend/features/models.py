@@ -44,12 +44,28 @@ class FeatureCollection(models.Model):
     group_level = models.IntegerField(blank=True, null=True)
     is_user_upload = models.BooleanField(default=False)
     upload_metadata = models.JSONField(blank=True, null=True)
+    # How many features the collection holds, so a selection can be measured
+    # against the request size limit without listing its features (GEO-222).
+    # Set by whatever writes the collection's feat_map rows, through
+    # refresh_feature_count; None only for a collection never counted.
+    feature_count = models.IntegerField(blank=True, null=True)
 
     class Meta:
         db_table = "feature_collections"
 
     def __str__(self):
         return self.name
+
+    def refresh_feature_count(self) -> int:
+        """Count the collection's features and store the count.
+
+        Saved with update() rather than save(), so it doesn't touch
+        date_updated or any other field.
+        """
+        count = FeatMap.objects.filter(fc_id=self.pk).count()
+        FeatureCollection.objects.filter(pk=self.pk).update(feature_count=count)
+        self.feature_count = count
+        return count
 
     @classmethod
     def search_active_public(cls, query=""):

@@ -9,6 +9,8 @@ export interface FCRef {
 	title: string | null;
 	short_name: string | null;
 	bbox?: [number, number, number, number] | null;
+	/** Features in the set (GEO-222); missing from selections saved before it was sent. */
+	feature_count?: number | null;
 }
 
 export interface SingleFCSelection {

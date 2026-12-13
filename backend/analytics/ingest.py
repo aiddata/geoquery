@@ -81,6 +81,7 @@ def _create_collection(req: Request, geojson_fc: dict) -> tuple[FeatureCollectio
             for feature, raw in zip(features, valid_raw)
         ]
     )
+    fc.refresh_feature_count()
     warnings = [f"{skipped} feature(s) skipped due to null or invalid geometry."] if skipped else []
     return fc, warnings
 

@@ -124,7 +124,7 @@ class Command(BaseIngestCommand):
                 parent=None,
             )
 
-        feature_count = FeatMap.objects.filter(fc=fc).count()
+        feature_count = fc.refresh_feature_count()
         self.stdout.write(
             self.style.SUCCESS(f"  Inserted {feature_count} features for {fc_name}")
         )

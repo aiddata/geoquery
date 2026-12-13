@@ -107,6 +107,8 @@ export interface BoundaryResult {
 	citation: string | null;
 	tags: string[];
 	date_added: string | null;
+	/** Features in the set, for the request size limit (GEO-222). */
+	feature_count: number | null;
 }
 
 export interface BoundaryPreset {

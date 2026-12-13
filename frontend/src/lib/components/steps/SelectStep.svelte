@@ -13,6 +13,7 @@
 	import { browser } from '$app/env';
 	import { currentStep } from '#lib/stores/ui.js';
 	import { selection, canCustomize, type FCRef } from '#lib/stores/selection.js';
+	import { requestSize } from '#lib/stores/requestLimit.js';
 	import { cartCount } from '#lib/stores/cart.js';
 	import { searchBoundaries, intersectingBoundaryIds, fetchFeatureIds, fetchDatasetsForFeatures, fetchBoundaryPresets, fetchFeaturedExamples, type BoundaryResult, type BoundaryPreset, type FeaturedExamples } from '#lib/api.js';
 	import ExamplePin from '#lib/components/map/ExamplePin.svelte';
@@ -71,12 +72,20 @@
 			license_url: null,
 			citation: null,
 			tags: [],
-			date_added: null
+			date_added: null,
+			feature_count: fc.feature_count ?? null
 		};
 	}
 
 	function boundaryToFcRef(b: BoundaryResult): FCRef {
-		return { id: b.id, name: b.name, title: b.title, short_name: b.short_name, bbox: b.bbox ?? null };
+		return {
+			id: b.id,
+			name: b.name,
+			title: b.title,
+			short_name: b.short_name,
+			bbox: b.bbox ?? null,
+			feature_count: b.feature_count
+		};
 	}
 
 	/** Identifies a selection: FC ids, plus feature ids for a single-FC selection. */
@@ -280,6 +289,9 @@
 		const featureIds = fcIds.length === 1 ? [...pendingFeatureIds] : [];
 		datasetCountError = false;
 		if (fcIds.length === 0) { datasetCount = null; datasetCountLoading = false; return; }
+		// Over the request size limit there's nothing to check coverage for
+		// until the selection shrinks, and adding sets only grows it (GEO-222)
+		if ($requestSize.over) { datasetCount = null; datasetCountLoading = false; return; }
 
 		datasetCountLoading = true;
 		let cancelled = false;
@@ -302,8 +314,9 @@
 		return () => { cancelled = true; clearTimeout(timer); };
 	});
 
-	// Nothing to find once coverage has confirmed there are no datasets
-	let findDataDisabled = $derived(!datasetCountLoading && datasetCount === 0);
+	// Nothing to find once coverage has confirmed there are no datasets, and
+	// nowhere to go while over the request size limit (GEO-222)
+	let findDataDisabled = $derived($requestSize.over || (!datasetCountLoading && datasetCount === 0));
 
 	// ── Derived map display values ───────────────────────────────────────────────
 

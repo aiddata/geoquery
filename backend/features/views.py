@@ -134,6 +134,8 @@ class FeatureCollectionAutocompleteView(generics.ListAPIView):
                 "citation": fc.citation,
                 "tags": fc.tags or [],
                 "date_added": fc.date_added.isoformat() if fc.date_added else None,
+                # Measures a selection against the request size limit (GEO-222)
+                "feature_count": fc.feature_count,
                 **(
                     {
                         "matched_places": places[fc.id].names,

@@ -35,6 +35,7 @@ def _fc_ref(fc) -> dict:
         "title": fc.title,
         "short_name": fc.short_name,
         "bbox": list(fc.spatial_extent.extent) if fc.spatial_extent else None,
+        "feature_count": fc.feature_count,
     }
 
 
