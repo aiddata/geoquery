@@ -10,7 +10,6 @@
 	import '#lib/map/maplibreWorker.js';
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	import * as Alert from '#lib/components/ui/alert/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import RequestPanel from '#lib/components/layout/RequestPanel.svelte';
@@ -35,8 +34,8 @@
 		PALETTES, DEFAULT_PALETTE, NO_VALUE_COLOR, quantileBreaks, equalBreaks, buildColorExpression,
 		fmt, prettyColumn, escapeHtml, computeStats
 	} from '#lib/viz.js';
-	import { AlertCircle, ArrowLeft, ChartColumn, ChevronDown, Download, Map as MapIcon } from '@lucide/svelte';
-	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
+	import { AlertCircle, ArrowLeft, ChartColumn, ChartColumnIncreasing, ChevronDown, Download, Map as MapIcon, Palette } from '@lucide/svelte';
+	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { layerKeyOf, layerRefs, liveView, pendingView, type Camera, type VisualizeView } from '#lib/visualizeView.js';
 	import type { ChartCard } from '#lib/components/viz/chartTypes.js';
 
@@ -380,8 +379,8 @@
 	);
 	let currentMethod = $state<'quantile' | 'equal' | 'jenks'>(savedView?.method ?? 'quantile');
 	let currentBreaks = $state<number[] | null>(null);
-	// Colors, classes and stats fold away, leaving the datasets more room
-	let mapOptionsOpen = $state(true);
+	// The summary under the legend folds away, leaving more of the map
+	let statsOpen = $state(true);
 	let stats = $state<{ min: number; max: number; mean: number; n: number } | null>(null);
 
 	const METHOD_LABELS = {
@@ -679,10 +678,10 @@
 				{/if}
 			{:else if activeTab === 'map'}
 				<!-- Map styling; the charts have their own options beside each chart -->
-				<!-- The one part of the panel that shrinks: down to about one dataset,
-				     scrolling inside; below that the whole panel scrolls instead.
-				     Shrinking to nothing let its list spill under the map options. -->
-				<section class="flex min-h-32 flex-col gap-1.5" aria-labelledby="viz-columns">
+				<!-- Fills the panel, scrolling inside; never shorter than about one
+				     dataset (below that the whole panel scrolls). Colors, classes and
+				     the summary are on the map. -->
+				<section class="flex min-h-32 flex-1 flex-col gap-1.5" aria-labelledby="viz-columns">
 					<h2 id="viz-columns" class="panel-title">Data</h2>
 					<div class="min-h-0 flex-1 space-y-2 overflow-y-auto">
 						{#each layers as layer (layer.key)}
@@ -790,52 +789,6 @@
 					</div>
 				</section>
 
-				<!-- Keeps its size; only the datasets above shrink -->
-				<Collapsible.Root bind:open={mapOptionsOpen} class="shrink-0">
-					<Collapsible.Trigger
-						class="flex w-full items-center justify-between gap-2 rounded-sm text-left font-heading text-sm font-bold text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-					>
-						Map options
-						<ChevronDown class="size-4 text-muted-foreground transition-transform {mapOptionsOpen ? 'rotate-180' : ''}" aria-hidden="true" />
-					</Collapsible.Trigger>
-					<Collapsible.Content class="space-y-3 pt-1">
-						<div class="grid grid-cols-2 gap-2">
-							<div>
-								<div class="field-label mb-1" id="palette-label">Colors</div>
-								<Select.Root type="single" bind:value={currentPalette}>
-									<Select.Trigger size="sm" class="w-full" aria-labelledby="palette-label">
-										{PALETTES[currentPalette].label}
-									</Select.Trigger>
-									<Select.Content>
-										{#each Object.entries(PALETTES) as [key, p] (key)}
-											<Select.Item value={key} label={p.label} />
-										{/each}
-									</Select.Content>
-								</Select.Root>
-							</div>
-							<div>
-								<div class="field-label mb-1" id="method-label">Classes</div>
-								<Select.Root type="single" value={currentMethod} onValueChange={(v) => (currentMethod = v as typeof currentMethod)}>
-									<Select.Trigger size="sm" class="w-full" aria-labelledby="method-label">
-										{METHOD_LABELS[currentMethod]}
-									</Select.Trigger>
-									<Select.Content>
-										{#each Object.entries(METHOD_LABELS) as [key, label] (key)}
-											<Select.Item value={key} {label} />
-										{/each}
-									</Select.Content>
-								</Select.Root>
-							</div>
-						</div>
-
-						<div class="stats-grid">
-							<div><div class="stat-label">Min</div><div class="stat-value">{stats ? fmt(stats.min) : '—'}</div></div>
-							<div><div class="stat-label">Max</div><div class="stat-value">{stats ? fmt(stats.max) : '—'}</div></div>
-							<div><div class="stat-label">Mean</div><div class="stat-value">{stats ? fmt(stats.mean) : '—'}</div></div>
-							<div><div class="stat-label">Features</div><div class="stat-value">{stats?.n ?? '—'}</div></div>
-						</div>
-					</Collapsible.Content>
-				</Collapsible.Root>
 			{/if}
 
 			{#if data.unavailable.length > 0}
@@ -892,6 +845,50 @@
 					<Button size="sm" variant="outline" onclick={retryValues}>Try again</Button>
 				</div>
 			{/if}
+			{#if activeTab === 'map' && data?.columns.some(computed)}
+				<!-- Map styling, over the map's top right -->
+				<div class="absolute right-3 top-3 z-20 flex gap-2">
+					<DropdownMenu.Root>
+						<DropdownMenu.Trigger>
+							{#snippet child({ props })}
+								<Button {...props} variant="outline" size="sm" class="bg-card shadow-card" title="Colors: {PALETTES[currentPalette].label}">
+									<Palette />
+									Colors
+								</Button>
+							{/snippet}
+						</DropdownMenu.Trigger>
+						<DropdownMenu.Content align="end" class="w-72">
+							<DropdownMenu.RadioGroup bind:value={currentPalette}>
+								{#each Object.entries(PALETTES) as [key, p] (key)}
+									<DropdownMenu.RadioItem value={key}>
+										<span class="flex h-3 w-16 shrink-0 overflow-hidden rounded-sm" aria-hidden="true">
+											{#each p.colors as color (color)}<span class="flex-1" style:background={color}></span>{/each}
+										</span>
+										{p.label}
+									</DropdownMenu.RadioItem>
+								{/each}
+							</DropdownMenu.RadioGroup>
+						</DropdownMenu.Content>
+					</DropdownMenu.Root>
+					<DropdownMenu.Root>
+						<DropdownMenu.Trigger>
+							{#snippet child({ props })}
+								<Button {...props} variant="outline" size="sm" class="bg-card shadow-card" title="Classes: {METHOD_LABELS[currentMethod]}">
+									<ChartColumnIncreasing />
+									Classes
+								</Button>
+							{/snippet}
+						</DropdownMenu.Trigger>
+						<DropdownMenu.Content align="end" class="w-56">
+							<DropdownMenu.RadioGroup value={currentMethod} onValueChange={(v) => (currentMethod = v as typeof currentMethod)}>
+								{#each Object.entries(METHOD_LABELS) as [key, label] (key)}
+									<DropdownMenu.RadioItem value={key}>{label}</DropdownMenu.RadioItem>
+								{/each}
+							</DropdownMenu.RadioGroup>
+						</DropdownMenu.Content>
+					</DropdownMenu.Root>
+				</div>
+			{/if}
 			{#if activeTab === 'map' && currentBreaks && activeColumn}
 				<div class="card-surface absolute bottom-6 left-3 z-10 w-56 p-3">
 					<!-- Long names and column ids wrap inside the card instead of running out of it -->
@@ -906,6 +903,26 @@
 						{/if}
 					</div>
 					<MapLegend palette={PALETTES[currentPalette].colors} breaks={currentBreaks} />
+					{#if stats}
+						<button
+							type="button"
+							class="mt-2.5 flex w-full items-center justify-between gap-2 border-t pt-2 text-left text-xs font-bold text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+							aria-expanded={statsOpen}
+							aria-controls="map-summary"
+							onclick={() => (statsOpen = !statsOpen)}
+						>
+							Summary
+							<ChevronDown class="size-3.5 transition-transform {statsOpen ? 'rotate-180' : ''}" aria-hidden="true" />
+						</button>
+						{#if statsOpen}
+							<dl id="map-summary" class="stats-grid mt-1.5">
+								<div><dt class="stat-label">Min</dt><dd class="stat-value">{fmt(stats.min)}</dd></div>
+								<div><dt class="stat-label">Max</dt><dd class="stat-value">{fmt(stats.max)}</dd></div>
+								<div><dt class="stat-label">Mean</dt><dd class="stat-value">{fmt(stats.mean)}</dd></div>
+								<div><dt class="stat-label">Features</dt><dd class="stat-value">{stats.n.toLocaleString()}</dd></div>
+							</dl>
+						{/if}
+					{/if}
 				</div>
 			{/if}
 			{#if chartsOpened && data}
@@ -1052,8 +1069,8 @@
 	}
 	.stats-grid {
 		display: grid;
-		grid-template-columns: repeat(4, 1fr);
-		gap: 6px;
+		grid-template-columns: repeat(2, 1fr);
+		gap: 6px 12px;
 	}
 	.stat-label { font-size: var(--text-xs); color: var(--muted-foreground); }
 	.stat-value {
