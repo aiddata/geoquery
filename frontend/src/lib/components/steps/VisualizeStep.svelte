@@ -679,9 +679,12 @@
 				{/if}
 			{:else if activeTab === 'map'}
 				<!-- Map styling; the charts have their own options beside each chart -->
-				<section class="flex min-h-0 flex-col gap-1.5" aria-labelledby="viz-columns">
+				<!-- The one part of the panel that shrinks: down to about one dataset,
+				     scrolling inside; below that the whole panel scrolls instead.
+				     Shrinking to nothing let its list spill under the map options. -->
+				<section class="flex min-h-32 flex-col gap-1.5" aria-labelledby="viz-columns">
 					<h2 id="viz-columns" class="panel-title">Data</h2>
-					<div class="min-h-24 flex-1 space-y-2 overflow-y-auto">
+					<div class="min-h-0 flex-1 space-y-2 overflow-y-auto">
 						{#each layers as layer (layer.key)}
 							{@const choice = choices[layer.key]}
 							{@const col = columnFor(layer, choice)}
@@ -787,7 +790,7 @@
 					</div>
 				</section>
 
-				<!-- Only the datasets above shrink and scroll; these keep their size -->
+				<!-- Keeps its size; only the datasets above shrink -->
 				<Collapsible.Root bind:open={mapOptionsOpen} class="shrink-0">
 					<Collapsible.Trigger
 						class="flex w-full items-center justify-between gap-2 rounded-sm text-left font-heading text-sm font-bold text-foreground focus-visible:outline-2 focus-visible:outline-ring"
