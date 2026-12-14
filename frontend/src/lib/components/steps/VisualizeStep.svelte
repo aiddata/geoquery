@@ -684,7 +684,7 @@
 				     dataset (below that the whole panel scrolls). Colors, classes and
 				     the summary are on the map. -->
 				<section class="flex min-h-32 flex-1 flex-col gap-1.5" aria-labelledby="viz-columns">
-					<div class="flex items-center gap-1.5">
+					<div class="mb-1 flex items-center gap-1.5">
 						<h2 id="viz-columns" class="panel-title">Data</h2>
 						{#if data.unavailable.length > 0}
 							<!-- Datasets with the user's own filters aren't precomputed -->
@@ -998,7 +998,6 @@
 		font-size: var(--text-sm);
 		font-weight: 700;
 		color: var(--foreground);
-		margin-bottom: 4px;
 	}
 	.layer-card {
 		cursor: pointer;
