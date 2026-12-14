@@ -21,7 +21,8 @@
 	import { canVisualize, visualizeStepOffered } from '#lib/stores/visualize.js';
 	import { openDetail } from '#lib/stepDetail.js';
 	import { requestDatasets } from '#lib/utils/requestDatasets.js';
-	import { mergeColumns, mergeValues, planValueFetches, withNames } from '#lib/utils/selectionColumns.js';
+	import { cardColumns, mergeColumns, mergeValues, planValueFetches, withNames } from '#lib/utils/selectionColumns.js';
+	import { normalizeFormula } from '#lib/formula.js';
 	import { selectionCoverageQuery } from '#lib/utils/selectionSize.js';
 	import { parseMeasure } from '#lib/utils/measures.js';
 	import { basemapStyle, followTheme } from '#lib/map/basemap.js';
@@ -32,13 +33,43 @@
 	import { boundaryTileUrl, fetchSelectionData, fetchSelectionNames, fetchSelectionValues, type SelectionLayer, type SelectionPayload } from '#lib/api.js';
 	import {
 		PALETTES, DEFAULT_PALETTE, NO_VALUE_COLOR, quantileBreaks, equalBreaks, buildColorExpression,
-		fmt, prettyColumn, escapeHtml, computeStats
+		fmt, prettyColumn, escapeHtml, computeStats, centeredBreaks, isDiverging, DIVERGING_DEFAULT
 	} from '#lib/viz.js';
-	import { AlertCircle, ArrowLeft, ChartColumn, ChartColumnIncreasing, ChevronDown, Download, Info, Map as MapIcon, Palette } from '@lucide/svelte';
+	import {
+		changeColumn,
+		countIndexValues,
+		dependsOnIndex,
+		FIXED_PERIOD,
+		indexColumn,
+		indexLayer,
+		indexLayerKey,
+		indexPeriods,
+		isDerived,
+		isIndexLayer,
+		newIndexId,
+		parseDerived,
+		realInputs,
+		usedLetters,
+		withDerived,
+		type IndexDef,
+		type IndexTerm,
+		type ShowMode
+	} from '#lib/utils/derivedColumns.js';
+	import { AlertCircle, ArrowLeft, ChartColumn, ChartColumnIncreasing, ChevronDown, Download, Info, Map as MapIcon, Palette, Pencil, Plus, X } from '@lucide/svelte';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { layerKeyOf, layerRefs, liveView, pendingView, type Camera, type VisualizeView } from '#lib/visualizeView.js';
+	import {
+		layerKeyOf,
+		layerRefs,
+		liveView,
+		pendingView,
+		type Camera,
+		type LayerRef,
+		type ViewTarget,
+		type VisualizeView
+	} from '#lib/visualizeView.js';
 	import type { ChartCard } from '#lib/components/viz/chartTypes.js';
+	import IndexDialog from '#lib/components/viz/IndexDialog.svelte';
 
 	// Map & Visualize (beta), a view of step 3, Explore your data (GEO-205): the
 	// boundaries and datasets chosen in the first two steps, on the map, before
@@ -76,8 +107,10 @@
 	const MAX_VALUE_FETCHES = 1;
 	// Clicking through layers fetches only where the clicks stop
 	const VALUE_FETCH_DELAY_MS = 250;
-	// The columns the charts draw, once they've been opened
-	let chartCols = $state<string[]>([]);
+	// The columns the charts draw, once they've been opened. Seeded from a
+	// saved view's charts, so the change and index columns they draw are in
+	// the data when the charts first check their columns against it
+	let chartCols = $state<string[]>(savedView?.charts ? cardColumns(savedView.charts) : []);
 	let chartsOpened = $state(false);
 
 	// Refetched whenever the selection or the cart changes. Whole boundary
@@ -115,7 +148,7 @@
 			// refresh what has been loaded since
 			const first = compute;
 			const loaded = untrack(() => loadedCols);
-			const sent = first ? untrack(() => wantedColumns) : [...loaded];
+			const sent = first ? untrack(() => fetchColumns) : [...loaded];
 			try {
 				const result = await fetchSelectionData({ ...q, compute, columns: sent });
 				if (cancelled) return;
@@ -142,9 +175,9 @@
 	// Columns that only some features have a value for
 	const partialCols = $derived.by(() => {
 		const partial = new Set<string>();
-		if (!data) return partial;
-		const records = Object.values(data.features);
-		for (const col of data.columns) {
+		if (!viewData) return partial;
+		const records = Object.values(viewData.features);
+		for (const col of viewData.columns) {
 			const missing = records.filter((f) => f[col] === null || f[col] === undefined).length;
 			if (missing > 0 && missing < records.length) partial.add(col);
 		}
@@ -154,25 +187,137 @@
 	// ── Styling ───────────────────────────────────────────────────────────────
 	// Each dataset shows one measure for one time period; one dataset is
 	// mapped, and any can be ticked to show in the hover popup.
-	type Choice = { measure: string; period: number };
+	// show and from are set when the card shows a change (GEO-200): `from`
+	// is the first period's index, `period` the last
+	type Choice = { measure: string; period: number; show?: ShowMode; from?: number };
+	const SHOW_OPTIONS: { value: ShowMode; label: string }[] = [
+		{ value: 'year', label: 'One year' },
+		{ value: 'diff', label: 'Difference' },
+		{ value: 'pct', label: '% change' }
+	];
+	// Custom indices (GEO-200); a share link holds at most this many (recipe.py's MAX_VIEW_INDICES)
+	const MAX_INDICES = 10;
+	let indices = $state<IndexDef[]>([]);
 	let choices = $state<Record<string, Choice>>({});
 	let mappedLayer = $state<string | null>(null);
 	let hoverLayers = $state<Set<string>>(new Set());
 
-	const layers = $derived(data?.layers ?? []);
+	let indexDialogOpen = $state(false);
+	let editingIndex = $state<IndexDef | null>(null);
+	// The dialog's index while it's valid: its inputs are fetched for the preview
+	let draftIndex = $state<IndexDef | null>(null);
+
+	function indexOf(key: string): IndexDef | undefined {
+		return indices.find((i) => indexLayerKey(i.id) === key);
+	}
+
+	function openIndexDialog(def: IndexDef | null) {
+		editingIndex = def;
+		indexDialogOpen = true;
+	}
+
+	const draftInputs = $derived.by(() => {
+		if (!draftIndex || !data) return [];
+		const last = indexPeriods(draftIndex, data.layers).at(-1);
+		return last ? realInputs([indexColumn(draftIndex.id, last.key)], data.layers, [draftIndex]) : [];
+	});
+
+	function previewOf(def: IndexDef): string {
+		if (!data) return '';
+		const periods = indexPeriods(def, data.layers);
+		const last = periods.at(-1);
+		if (!last) return '';
+		const fixed = last.key === FIXED_PERIOD;
+		const range = fixed ? 'One value' : periods.length > 1 ? `${periods[0].label}–${last.label}` : last.label;
+		const inputs = realInputs([indexColumn(def.id, last.key)], data.layers, [def]);
+		if (inputs.some((c) => computed(c) && !loadedCols.has(c) && !failedCols.has(c))) return `${range} · Loading values…`;
+		// Counted from the inputs: this runs on every keystroke in the dialog
+		const n = countIndexValues(data, def, last.key);
+		return `${range} · ${n.toLocaleString()} features${fixed ? '' : ` in ${last.label}`} have a value`;
+	}
+
+	function saveIndex(saved: IndexDef) {
+		// Saved as plain ASCII arithmetic, which share links accept
+		const def = { ...saved, formula: normalizeFormula(saved.formula) };
+		const old = indices.find((i) => i.id === def.id);
+		const exists = !!old;
+		const oldPeriods = old && data ? indexPeriods(old, data.layers) : [];
+		const newPeriods = data ? indexPeriods(def, data.layers) : [];
+		indices = exists ? indices.map((i) => (i.id === def.id ? def : i)) : [...indices, def];
+		const key = indexLayerKey(def.id);
+		// An edit can change the periods: the card keeps its years by label
+		// (an index's period keys are its labels), not by position
+		const prev = choices[key];
+		const at = (n: number | undefined) =>
+			n === undefined || !oldPeriods[n] ? -1 : newPeriods.findIndex((p) => p.key === oldPeriods[n].key);
+		const period = prev ? at(prev.period) : -1;
+		const from = prev ? at(prev.from) : -1;
+		const kept: Choice =
+			period >= 0
+				? {
+						measure: 'index',
+						period,
+						...(prev?.show && prev.show !== 'year' && from >= 0 && from < period ? { show: prev.show, from } : {})
+					}
+				: { measure: 'index', period: Math.max(newPeriods.length - 1, 0) };
+		choices = { ...choices, [key]: kept };
+		if (!exists) mappedLayer = key;
+		draftIndex = null;
+		// An edit can drop periods: take the index's columns for them out of the charts
+		if (exists && data) {
+			const periods = new Set(indexPeriods(def, data.layers).map((p) => p.key));
+			chartPanel?.removeColumns((col) => {
+				if (!dependsOnIndex(col, def.id)) return false;
+				const d = parseDerived(col);
+				if (d?.kind === 'idx') return !periods.has(d.period);
+				if (d?.kind === 'chg') return !periods.has(d.from) || !periods.has(d.to);
+				return false;
+			});
+		}
+	}
+
+	function removeIndex(def: IndexDef) {
+		const key = indexLayerKey(def.id);
+		indices = indices.filter((i) => i.id !== def.id);
+		const { [key]: _removed, ...rest } = choices;
+		choices = rest;
+		hoverLayers = new Set([...hoverLayers].filter((k) => k !== key));
+		if (mappedLayer === key) mappedLayer = data?.layers[0]?.key ?? null;
+		chartPanel?.removeColumns((col) => dependsOnIndex(col, def.id));
+	}
+
+	// "A / B · A = Lightning · Average, B = NDVI · max · 2015"
+	function formulaLine(def: IndexDef): string {
+		const parts = usedLetters(def).map((letter) => {
+			const term = def.terms[letter];
+			const layer = data?.layers.find((l) => l.key === term.layer);
+			if (!layer) return `${letter} = a dataset no longer in the request`;
+			const year = term.period ? layer.periods.find((p) => p.key === term.period)?.label : null;
+			return `${letter} = ${layer.title} · ${measureLabel(layer, term.measure)}${year ? ` · ${year}` : ''}`;
+		});
+		return `${def.formula} · ${parts.join(', ')}`;
+	}
+
+	// The request's datasets, then the custom indices as layers of their own
+	const layers = $derived(data ? [...data.layers, ...indices.map((def) => indexLayer(def, data!.layers))] : []);
 
 	// A column with at least one feature's result; every planned column is listed
 	function computed(col: string | null | undefined): boolean {
-		return !!col && (data?.col_progress[col]?.done ?? 0) > 0;
+		return !!col && (viewData?.col_progress[col]?.done ?? 0) > 0;
 	}
 
 	function columnFor(layer: SelectionLayer, choice: Choice | undefined): string | null {
 		if (!choice) return null;
 		const period = layer.periods[choice.period];
-		return (period && layer.cells[choice.measure]?.[period.key]) ?? null;
+		const col = (period && layer.cells[choice.measure]?.[period.key]) ?? null;
+		if (!col || !choice.show || choice.show === 'year' || choice.from === undefined) return col;
+		const from = layer.periods[choice.from];
+		if (!from || choice.from >= choice.period) return col;
+		return changeColumn(layer.key, choice.measure, from.key, period.key, choice.show);
 	}
 
 	function measureLabel(layer: SelectionLayer, key: string): string {
+		if (isIndexLayer(layer.key)) return '';
 		const m = layer.measures.find((x) => x.key === key);
 		return parseMeasure(key, m?.description).label;
 	}
@@ -186,13 +331,35 @@
 					info[col] = {
 						layer: layer.title,
 						measure: measureLabel(layer, measure),
-						period: layer.periods.find((p) => p.key === periodKey)?.label ?? ''
+						period: periodKey === FIXED_PERIOD ? '' : (layer.periods.find((p) => p.key === periodKey)?.label ?? '')
 					};
 				}
+			}
+			// The change the card shows, if any
+			const col = columnFor(layer, choices[layer.key]);
+			const d = col ? parseDerived(col) : null;
+			if (col && d?.kind === 'chg') {
+				const label = (key: string) => layer.periods.find((p) => p.key === key)?.label ?? key;
+				info[col] = {
+					layer: layer.title,
+					measure: measureLabel(layer, d.measure),
+					period: `${d.mode === 'pct' ? '% change' : 'Difference'} ${label(d.from)}–${label(d.to)}`
+				};
 			}
 		}
 		return info;
 	});
+
+	// "%" after % change values
+	function unitOf(col: string | null): string {
+		const d = col ? parseDerived(col) : null;
+		return d?.kind === 'chg' && d.mode === 'pct' ? '%' : '';
+	}
+
+	function formatValue(col: string, value: unknown): string {
+		if (value === null || value === undefined) return '—';
+		return isDerived(col) ? `${fmt(Number(value))}${unitOf(col)}` : String(value);
+	}
 
 	function columnLabel(col: string): string {
 		const i = colInfo[col];
@@ -216,6 +383,17 @@
 
 	// Every column on screen: mapped, in the popup, or in a chart
 	const wantedColumns = $derived([...new Set([...popupColumns, ...(chartsOpened ? chartCols : [])])]);
+
+	// The page's data with the derived columns on screen computed (GEO-200):
+	// everything that draws reads this; fetching works on the real columns
+	// they need
+	// Keyed on text, so it's recomputed (copying every feature) only when the
+	// derived set changes, not on each slider move or hover tick
+	const derivedKey = $derived(wantedColumns.filter(isDerived).join('\n'));
+	const viewData = $derived(data ? withDerived(data, indices, derivedKey ? derivedKey.split('\n') : []) : null);
+	const realOf = (cols: (string | null)[]) =>
+		realInputs(cols.filter((c): c is string => !!c), data?.layers ?? [], indices);
+	const fetchColumns = $derived([...new Set([...realOf(wantedColumns), ...draftInputs])]);
 
 	// The dataset each column belongs to, so values are fetched a dataset at a time
 	const colLayer = $derived.by(() => {
@@ -241,8 +419,8 @@
 		const key = queryKey;
 		const slots = MAX_VALUE_FETCHES - valueFetches;
 		if (!key || !data || dataKey !== key || slots <= 0) return;
-		const missing = wantedColumns.filter((col) => needsValues(col) && !fetchingCols.has(col));
-		const batches = planValueFetches(missing, colLayer, activeColumn, slots);
+		const missing = fetchColumns.filter((col) => needsValues(col) && !fetchingCols.has(col));
+		const batches = planValueFetches(missing, colLayer, realOf([activeColumn])[0] ?? null, slots);
 		if (!batches.length) return;
 		const timer = setTimeout(() => {
 			for (const cols of batches) fetchValues(key, cols);
@@ -298,13 +476,13 @@
 		};
 	});
 	const namesReady = $derived(!!names && names.key === boundariesKey);
-	const chartData = $derived(data && names && namesReady ? withNames(data, names.names) : data);
+	const chartData = $derived(viewData && names && namesReady ? withNames(viewData, names.names) : viewData);
 
 	// Waiting on values only for what is in front of the user, so a slow
 	// dataset clicked past doesn't keep the map covered
-	const mapLoading = $derived(needsValues(activeColumn));
-	const chartsLoading = $derived(!namesReady || chartCols.some((col) => needsValues(col)));
-	const failedOnScreen = $derived(wantedColumns.filter((col) => failedCols.has(col)));
+	const mapLoading = $derived(realOf([activeColumn]).some((col) => needsValues(col)));
+	const chartsLoading = $derived(!namesReady || realOf(chartCols).some((col) => needsValues(col)));
+	const failedOnScreen = $derived(fetchColumns.filter((col) => failedCols.has(col)));
 
 	function retryValues() {
 		for (const col of failedOnScreen) failedCols.delete(col);
@@ -314,6 +492,7 @@
 	// period; choices already made are kept as results arrive.
 	function syncChoices(next: SelectionLayer[]) {
 		const saved = next.length ? takeSavedChoices(next) : null;
+		if (saved?.indices.length) indices = saved.indices;
 		const updated: Record<string, Choice> = {};
 		for (const layer of next) {
 			const kept = choices[layer.key] ?? saved?.choices[layer.key];
@@ -328,40 +507,131 @@
 			while (period > 0 && !computed(byPeriod[layer.periods[period].key])) period--;
 			updated[layer.key] = { measure, period: Math.max(period, 0) };
 		}
+		// Custom indices aren't in the server's layers; their cards keep their choices
+		for (const def of indices) {
+			const key = indexLayerKey(def.id);
+			const kept = choices[key] ?? saved?.choices[key];
+			if (kept) updated[key] = kept;
+		}
+		const known = new Set([...next.map((l) => l.key), ...indices.map((def) => indexLayerKey(def.id))]);
 		choices = updated;
 		if (saved?.mapped) mappedLayer = saved.mapped;
 		if (saved) hoverLayers = new Set(saved.hover);
-		if (!next.some((l) => l.key === mappedLayer)) {
+		if (!mappedLayer || !known.has(mappedLayer)) {
 			mappedLayer =
 				next.find((l) => Object.values(l.cells).some((byPeriod) => Object.values(byPeriod).some(computed)))?.key ??
 				next[0]?.key ??
 				null;
 		}
-		hoverLayers = new Set([...hoverLayers].filter((k) => next.some((l) => l.key === k)));
+		hoverLayers = new Set([...hoverLayers].filter((k) => known.has(k)));
 	}
 
-	// The saved view's choices, mapped and hover datasets, as layer keys, the
-	// first time there are layers; those no longer in the request are dropped
+	// The saved view's choices, indices, mapped and hover layers, as layer keys,
+	// the first time there are layers; those no longer in the request are dropped
 	function takeSavedChoices(next: SelectionLayer[]) {
 		const view = savedView;
 		if (!view) return null;
+		// Taken once: polls must not restore it again (indices would come back
+		// under new ids, and the saved mapped layer would undo the user's clicks)
+		savedView = null;
 		const refs = layerRefs(next);
 		const saved: Record<string, Choice> = {};
+		const changeFrom = (periods: { key: string }[], period: number, show?: ShowMode, from?: string) => {
+			const f = from ? periods.findIndex((p) => p.key === from) : -1;
+			return show && show !== 'year' && f >= 0 && f < period ? { show, from: f } : {};
+		};
 		for (const c of view.choices) {
 			const key = layerKeyOf(refs, c.layer);
 			const layer = next.find((l) => l.key === key);
 			const period = layer?.periods.findIndex((p) => p.key === c.period) ?? -1;
-			if (key && period >= 0) saved[key] = { measure: c.measure, period };
+			if (key && layer && period >= 0) {
+				saved[key] = { measure: c.measure, period, ...changeFrom(layer.periods, period, c.show, c.from) };
+			}
 		}
+		const restored: IndexDef[] = [];
+		const indexKeys: (string | null)[] = [];
+		for (const vi of view.indices ?? []) {
+			const terms: Record<string, IndexTerm> = {};
+			let fits = true;
+			for (const [letter, t] of Object.entries(vi.terms)) {
+				const key = layerKeyOf(refs, t.layer);
+				const layer = next.find((l) => l.key === key);
+				if (
+					!key ||
+					!layer ||
+					!layer.measures.some((m) => m.key === t.measure) ||
+					(t.period !== null && !layer.periods.some((p) => p.key === t.period))
+				) {
+					fits = false;
+					break;
+				}
+				terms[letter] = { layer: key, measure: t.measure, period: t.period };
+			}
+			// The saved id, so saved charts of the index still apply
+			const id = vi.id && !restored.some((r) => r.id === vi.id) ? vi.id : newIndexId();
+			const def: IndexDef = { id, name: vi.name, formula: vi.formula, terms };
+			const used = fits ? usedLetters(def) : [];
+			const periods = fits ? indexPeriods(def, next) : [];
+			if (!used.length || used.some((l) => !(l in terms)) || !periods.length) {
+				indexKeys.push(null);
+				continue;
+			}
+			restored.push(def);
+			const key = indexLayerKey(def.id);
+			indexKeys.push(key);
+			const found = periods.findIndex((p) => p.key === vi.period);
+			const period = found >= 0 ? found : periods.length - 1;
+			saved[key] = { measure: 'index', period, ...changeFrom(periods, period, vi.show, vi.from) };
+		}
+		const keyOf = (t: ViewTarget | null) =>
+			!t ? null : 'index' in t ? (indexKeys[t.index] ?? null) : layerKeyOf(refs, t);
+		const mapped = keyOf(view.mapped);
+		// A mapped change with no saved palette gets the diverging one, as
+		// switching a card off One year does
+		const show = mapped ? saved[mapped]?.show : undefined;
+		if (show && show !== 'year' && !(view.palette && view.palette in PALETTES)) currentPalette = DIVERGING_DEFAULT;
 		return {
 			choices: saved,
-			mapped: layerKeyOf(refs, view.mapped),
-			hover: view.hover.map((r) => layerKeyOf(refs, r)).filter((k): k is string => !!k)
+			indices: restored,
+			mapped,
+			hover: view.hover.map(keyOf).filter((k): k is string => !!k)
 		};
 	}
 
 	function setChoice(key: string, patch: Partial<Choice>) {
 		choices = { ...choices, [key]: { ...choices[key], ...patch } };
+	}
+
+	// Off One year, the range starts at the first period and ends at the one
+	// picked (or the last, when that was the first); the palette turns
+	// diverging, since a change runs either side of zero
+	function setShow(layer: SelectionLayer, show: ShowMode) {
+		const choice = choices[layer.key];
+		if (!choice) return;
+		const was = choice.show ?? 'year';
+		if (show === 'year') return setChoice(layer.key, { show });
+		let { from, period } = choice;
+		if (from === undefined || from >= period) {
+			from = 0;
+			if (period === 0) period = layer.periods.length - 1;
+		}
+		setChoice(layer.key, { show, from, period });
+		if (was === 'year' && !isDiverging(currentPalette)) currentPalette = DIVERGING_DEFAULT;
+	}
+
+	// The handles can't meet: from stays before to
+	function setFrom(layer: SelectionLayer, input: HTMLInputElement) {
+		const choice = choices[layer.key];
+		const from = Math.min(Number(input.value), choice.period - 1);
+		setChoice(layer.key, { from });
+		input.value = String(from);
+	}
+
+	function setTo(layer: SelectionLayer, input: HTMLInputElement) {
+		const choice = choices[layer.key];
+		const period = Math.max(Number(input.value), (choice.from ?? 0) + 1);
+		setChoice(layer.key, { period });
+		input.value = String(period);
 	}
 
 	function selectLayer(key: string, e: Event) {
@@ -410,7 +680,7 @@
 	const activeTab = $derived<'map' | 'charts'>(page.state.vizView === 'charts' ? 'charts' : 'map');
 
 	// The charts, for Save images in the panel
-	let chartPanel = $state<{ exportAll: () => Promise<void> } | null>(null);
+	let chartPanel = $state<{ exportAll: () => Promise<void>; removeColumns: (drop: (col: string) => boolean) => void } | null>(null);
 	let chartCount = $state(0);
 	let exportingCharts = $state(false);
 	let popup: maplibregl.Popup | null = null;
@@ -447,6 +717,11 @@
 	});
 
 	onDestroy(() => {
+		// Leaving for Other options and coming back (e.g. Map it → Chart it)
+		// remounts the step: hand the current view back so indices, change
+		// settings and the rest come back as they were. A share link opened
+		// meanwhile has already set its own view, which wins
+		if (!get(pendingView)) pendingView.set(get(liveView));
 		liveView.set(null);
 		stopTheme?.();
 		popup?.remove();
@@ -504,7 +779,7 @@
 				m.setFeatureState({ source: fcSourceId(fc), sourceLayer: fc, id: hovered }, { hover: false });
 			hovered = id;
 			m.setFeatureState({ source: fcSourceId(fc), sourceLayer: fc, id }, { hover: true });
-			const record = data?.features[String(feature.properties?.id ?? id)];
+			const record = viewData?.features[String(feature.properties?.id ?? id)];
 			if (!record) return;
 			// The data doesn't name features; the tiles do (GEO-225)
 			const tileName = feature.properties?.name;
@@ -528,10 +803,12 @@
 		for (const col of popupColumns) {
 			const value = record[col];
 			const info = colInfo[col];
-			const meta = info ? [info.layer, info.period].filter(Boolean).join(' · ') : '';
+			// An index has no measure: its name labels the row instead
+			const label = info?.measure || info?.layer || prettyColumn(col);
+			const meta = info ? [info.measure ? info.layer : '', info.period].filter(Boolean).join(' · ') : '';
 			if (meta) lines.push(`<div class="popup-desc">${escapeHtml(meta)}</div>`);
 			lines.push(
-				`<div class="popup-row${col === activeColumn ? ' popup-row-active' : ''}"><span class="popup-col">${escapeHtml(info?.measure ?? prettyColumn(col))}</span><span class="popup-val">${escapeHtml(value === null || value === undefined ? '—' : String(value))}</span></div>`
+				`<div class="popup-row${col === activeColumn ? ' popup-row-active' : ''}"><span class="popup-col">${escapeHtml(label)}</span><span class="popup-val">${escapeHtml(formatValue(col, value))}</span></div>`
 			);
 		}
 		return lines.join('');
@@ -543,26 +820,28 @@
 		const paintAll = (color: string) => {
 			for (const fc of fcOnMap) if (m.getLayer(fcFillId(fc))) m.setPaintProperty(fcFillId(fc), 'fill-color', color);
 		};
-		const values = data && activeColumn
-			? Object.values(data.features)
+		const values = viewData && activeColumn
+			? Object.values(viewData.features)
 					.map((f) => f[activeColumn!])
 					.filter((v) => v !== null && v !== undefined && !isNaN(Number(v)))
 					.map(Number)
 			: [];
-		if (!data || !activeColumn || values.length === 0) {
+		if (!viewData || !activeColumn || values.length === 0) {
 			stats = null;
 			currentBreaks = null;
 			paintAll(NO_VALUE_COLOR);
 			return;
 		}
 		let breaks: number[];
-		if (currentMethod === 'quantile') breaks = quantileBreaks(values, 5);
+		const change = parseDerived(activeColumn)?.kind === 'chg';
+		if (currentMethod === 'equal' && change && isDiverging(currentPalette)) breaks = centeredBreaks(values, 5);
+		else if (currentMethod === 'quantile') breaks = quantileBreaks(values, 5);
 		else if (currentMethod === 'equal') breaks = equalBreaks(values, 5);
 		else breaks = (await import('simple-statistics')).jenks(values, 5) as number[];
 		const palette = PALETTES[currentPalette].colors;
 		for (const fc of fcOnMap) {
 			if (!m.getLayer(fcFillId(fc))) continue;
-			const expr = buildColorExpression(fc, activeColumn, breaks, palette, data.features);
+			const expr = buildColorExpression(fc, activeColumn, breaks, palette, viewData.features);
 			m.setPaintProperty(fcFillId(fc), 'fill-color', expr as maplibregl.ExpressionSpecification);
 		}
 		currentBreaks = breaks;
@@ -570,28 +849,66 @@
 	}
 
 	$effect(() => {
-		void activeColumn; void currentPalette; void currentMethod; void fcOnMap; void data;
+		void activeColumn; void currentPalette; void currentMethod; void fcOnMap; void viewData;
 		if (mapReady) void applyColors();
 	});
 
 	// What the page shows, for Copy share link (GEO-215): datasets by name,
 	// not by position, so the link still applies if the cart changes
 	$effect(() => {
-		if (!layers.length) {
+		if (!data?.layers.length) {
 			liveView.set(null);
 			return;
 		}
-		const refs = layerRefs(layers);
+		const refs = layerRefs(data.layers);
+		const changeOf = (layer: SelectionLayer, choice: Choice | undefined) =>
+			choice?.show && choice.show !== 'year' && choice.from !== undefined && layer.periods[choice.from]
+				? { show: choice.show, from: layer.periods[choice.from].key }
+				: {};
+		// Each saved index's position, by layer key: an index whose dataset has
+		// gone is left out, so positions follow the saved list, not `indices`
+		const indexPos = new Map<string, number>();
+		const savedIndices = indices.flatMap((def) => {
+			const terms: Record<string, { layer: LayerRef; measure: string; period: string | null }> = {};
+			for (const [letter, t] of Object.entries(def.terms)) {
+				const ref = refs.get(t.layer);
+				if (!ref) return [];
+				terms[letter] = { layer: ref, measure: t.measure, period: t.period };
+			}
+			const key = indexLayerKey(def.id);
+			const layer = layers.find((l) => l.key === key);
+			const choice = choices[key];
+			const period = layer && choice ? layer.periods[choice.period]?.key : undefined;
+			indexPos.set(key, indexPos.size);
+			return [
+				{
+					id: def.id,
+					name: def.name,
+					formula: def.formula,
+					terms,
+					...(period ? { period } : {}),
+					...(layer ? changeOf(layer, choice) : {})
+				}
+			];
+		});
+		const target = (key: string): ViewTarget | null => {
+			if (!isIndexLayer(key)) return refs.get(key) ?? null;
+			const n = indexPos.get(key);
+			return n !== undefined ? { index: n } : null;
+		};
 		liveView.set({
 			tab: activeTab,
-			mapped: (mappedLayer && refs.get(mappedLayer)) || null,
-			hover: [...hoverLayers].flatMap((k) => refs.get(k) ?? []),
-			choices: layers.flatMap((layer) => {
+			mapped: mappedLayer ? target(mappedLayer) : null,
+			hover: [...hoverLayers].flatMap((k) => target(k) ?? []),
+			choices: data.layers.flatMap((layer) => {
 				const choice = choices[layer.key];
 				const period = choice && layer.periods[choice.period];
 				const ref = refs.get(layer.key);
-				return choice && period && ref ? [{ layer: ref, measure: choice.measure, period: period.key }] : [];
+				return choice && period && ref
+					? [{ layer: ref, measure: choice.measure, period: period.key, ...changeOf(layer, choice) }]
+					: [];
 			}),
+			...(savedIndices.length ? { indices: savedIndices } : {}),
 			palette: currentPalette,
 			method: currentMethod,
 			charts: chartCards ? $state.snapshot(chartCards) : null,
@@ -710,6 +1027,8 @@
 							{@const col = columnFor(layer, choice)}
 							{@const mapped = mappedLayer === layer.key}
 							{@const period = choice ? layer.periods[choice.period] : undefined}
+							{@const changing = (choice?.show ?? 'year') !== 'year' && choice?.from !== undefined}
+							{@const def = indexOf(layer.key)}
 							<!-- Clicking or focusing anywhere in a card maps it, except the hover tick box -->
 							<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 							<div
@@ -720,11 +1039,27 @@
 								<div class="flex items-center gap-2">
 									<button
 										type="button"
-										class="min-w-0 flex-1 truncate text-left text-sm font-bold text-foreground"
+										class="min-w-0 flex-1 truncate text-left text-sm font-bold text-foreground {def ? 'italic' : ''}"
 										title={layer.title}
 										aria-pressed={mapped}
 										aria-label="Map {layer.title}"
 									>{layer.title}</button>
+									{#if def}
+										<span class="hover-toggle flex shrink-0 items-center">
+											<Button variant="ghost" size="icon-sm" class="size-6" aria-label="Edit {def.name}" onclick={() => openIndexDialog(def)}>
+												<Pencil class="size-3.5" />
+											</Button>
+											<Button
+												variant="ghost"
+												size="icon-sm"
+												class="size-6 hover:text-destructive"
+												aria-label="Remove {def.name}"
+												onclick={() => removeIndex(def)}
+											>
+												<X class="size-3.5" />
+											</Button>
+										</span>
+									{/if}
 									{#if mapped}
 										<span class="active-badge">map</span>
 									{:else}
@@ -737,9 +1072,13 @@
 										</label>
 									{/if}
 								</div>
+								{#if def}
+									<p class="mt-0.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">{formulaLine(def)}</p>
+								{/if}
 
 								{#if choice}
 										<div class="layer-fields">
+											{#if !def}
 											<span class="field-label" id="measure-label-{layer.key}">Measure</span>
 											<div class="flex flex-wrap gap-x-3 gap-y-0.5" role="radiogroup" aria-labelledby="measure-label-{layer.key}">
 												{#each layer.measures as m (m.key)}
@@ -755,11 +1094,66 @@
 														/>
 														{parsed.label}
 													</label>
-												{/each}
-											</div>
+													{/each}
+													</div>
+													{/if}
 
-											<label class="field-label" for="period-{layer.key}">Time period</label>
-											{#if layer.periods.length > 1}
+													{#if layer.periods.length > 1}
+													<span class="field-label" id="show-label-{layer.key}">Show</span>
+												<div class="show-switch" role="radiogroup" aria-labelledby="show-label-{layer.key}">
+													{#each SHOW_OPTIONS as opt (opt.value)}
+														<button
+															type="button"
+															role="radio"
+															aria-checked={(choice.show ?? 'year') === opt.value}
+															class="show-option"
+															onclick={() => setShow(layer, opt.value)}
+														>{opt.label}</button>
+													{/each}
+												</div>
+											{/if}
+
+											<label class="field-label" for="period-{layer.key}">{changing ? 'Years' : 'Time period'}</label>
+											{#if layer.periods.length > 1 && changing}
+												<div class="flex items-center gap-2">
+													<span class="period-value">{layer.periods[choice.from ?? 0]?.label}</span>
+													<div class="period-track min-w-0 flex-1">
+														{#each layer.periods as p, i (p.key)}
+															<span
+																class="period-tick {computed(layer.cells[choice.measure]?.[p.key]) ? '' : 'period-tick-missing'}"
+																style="--at: {i / (layer.periods.length - 1)}"
+																aria-hidden="true"
+															></span>
+														{/each}
+														<input
+															type="range"
+															min="0"
+															max={layer.periods.length - 1}
+															step="1"
+															value={choice.from}
+															style:z-index={(choice.from ?? 0) > (layer.periods.length - 1) / 2 ? 3 : 1}
+															oninput={(e) => setFrom(layer, e.currentTarget)}
+															aria-label="First year for {layer.title}"
+															aria-valuetext={layer.periods[choice.from ?? 0]?.label}
+															class="period-slider period-slider-dual"
+														/>
+														<input
+															id="period-{layer.key}"
+															type="range"
+															min="0"
+															max={layer.periods.length - 1}
+															step="1"
+															value={choice.period}
+															style:z-index="2"
+															oninput={(e) => setTo(layer, e.currentTarget)}
+															aria-label="Last year for {layer.title}"
+															aria-valuetext={period?.label}
+															class="period-slider period-slider-dual"
+														/>
+													</div>
+													<span class="period-value">{period?.label}</span>
+												</div>
+											{:else if layer.periods.length > 1}
 												<div class="flex items-center gap-2">
 													<div class="period-track min-w-0 flex-1">
 														<!-- One tick per time period: a single value is picked, not a range -->
@@ -788,9 +1182,14 @@
 											{:else}
 												<span id="period-{layer.key}" class="text-xs text-foreground">{period?.label}</span>
 											{/if}
+											{#if def && layer.periods.length > 1}
+												<p class="col-span-2 text-xs text-muted-foreground">
+													Years all inputs have: {layer.periods[0].label}–{layer.periods[layer.periods.length - 1].label}
+												</p>
+											{/if}
 										</div>
 
-									{@const colProgress = col ? data.col_progress[col] : undefined}
+									{@const colProgress = col ? viewData?.col_progress[col] : undefined}
 									{#if colProgress && colProgress.done + colProgress.failed < colProgress.total}
 										<p class="mt-1 text-xs text-muted-foreground tabular-nums">
 											Still computing this one: {colProgress.done.toLocaleString()} of {colProgress.total.toLocaleString()} features.
@@ -807,6 +1206,18 @@
 								{/if}
 							</div>
 						{/each}
+						{#if data && data.layers.length}
+							{@const full = indices.length >= MAX_INDICES}
+							<!-- The title is on a wrapper: a disabled button takes no pointer events -->
+							<span
+								class="inline-block"
+								title={full ? `Up to ${MAX_INDICES} custom indices: remove one to add another.` : undefined}
+							>
+								<Button variant="link" size="xs" class="px-0" disabled={full} onclick={() => openIndexDialog(null)}>
+									<Plus />Add custom index
+								</Button>
+							</span>
+						{/if}
 					</div>
 				</section>
 
@@ -927,7 +1338,7 @@
 							<span class="block text-sm font-bold text-balance text-foreground">
 								{colInfo[activeColumn]?.layer ?? prettyColumn(activeColumn)}
 							</span>
-							{#if colInfo[activeColumn]}
+							{#if colInfo[activeColumn] && (colInfo[activeColumn].measure || colInfo[activeColumn].period)}
 								<span class="mt-0.5 block text-xs text-muted-foreground">
 									{[colInfo[activeColumn].measure, colInfo[activeColumn].period].filter(Boolean).join(' · ')}
 								</span>
@@ -937,7 +1348,7 @@
 					</button>
 					{#if legendOpen}
 					<div id="map-legend-body">
-					<MapLegend palette={PALETTES[currentPalette].colors} breaks={currentBreaks} />
+					<MapLegend palette={PALETTES[currentPalette].colors} breaks={currentBreaks} unit={unitOf(activeColumn)} />
 					{#if stats}
 						<button
 							type="button"
@@ -951,9 +1362,9 @@
 						</button>
 						{#if statsOpen}
 							<dl id="map-summary" class="stats-grid mt-1.5">
-								<div><dt class="stat-label">Min</dt><dd class="stat-value">{fmt(stats.min)}</dd></div>
-								<div><dt class="stat-label">Max</dt><dd class="stat-value">{fmt(stats.max)}</dd></div>
-								<div><dt class="stat-label">Mean</dt><dd class="stat-value">{fmt(stats.mean)}</dd></div>
+								<div><dt class="stat-label">Min</dt><dd class="stat-value">{fmt(stats.min)}{unitOf(activeColumn)}</dd></div>
+								<div><dt class="stat-label">Max</dt><dd class="stat-value">{fmt(stats.max)}{unitOf(activeColumn)}</dd></div>
+								<div><dt class="stat-label">Mean</dt><dd class="stat-value">{fmt(stats.mean)}{unitOf(activeColumn)}</dd></div>
 								<div><dt class="stat-label">Features</dt><dd class="stat-value">{stats.n.toLocaleString()}</dd></div>
 							</dl>
 						{/if}
@@ -991,6 +1402,16 @@
 		</div>
 	</div>
 </div>
+
+<IndexDialog
+	bind:open={indexDialogOpen}
+	layers={data?.layers ?? []}
+	editing={editingIndex}
+	takenNames={indices.filter((i) => i.id !== editingIndex?.id).map((i) => i.name)}
+	preview={previewOf}
+	onDraft={(def) => (draftIndex = def)}
+	onSave={saveIndex}
+/>
 
 <style>
 	.panel-title {
@@ -1092,6 +1513,32 @@
 	.period-slider:focus-visible { outline: none; }
 	.period-slider:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 1px var(--primary), 0 0 0 4px var(--ring); }
 	.period-slider:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 1px var(--primary), 0 0 0 4px var(--ring); }
+	/* One year | Difference | % change (GEO-200) */
+	.show-switch {
+		display: inline-flex;
+		justify-self: start;
+		border: 1px solid var(--border);
+		border-radius: 4px;
+		overflow: hidden;
+	}
+	.show-option {
+		padding: 1px 8px;
+		font-size: var(--text-xs);
+		color: var(--muted-foreground);
+	}
+	.show-option[aria-checked='true'] {
+		background: var(--primary);
+		color: var(--primary-foreground);
+		font-weight: 700;
+	}
+	.show-option:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+	/* Two handles on one track: the second input lies over the first, and only the thumbs take clicks.
+	   To is on top (z-index 2) unless From is in the right half (z-index 3), so near either end
+	   the thumb that can still move isn't covered by the other */
+	.period-slider-dual { pointer-events: none; }
+	.period-slider-dual + .period-slider-dual { position: absolute; left: 0; top: 0; }
+	.period-slider-dual::-webkit-slider-thumb { pointer-events: auto; }
+	.period-slider-dual::-moz-range-thumb { pointer-events: auto; }
 	.active-badge {
 		font-family: var(--font-ui);
 		font-size: var(--text-xs);

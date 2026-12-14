@@ -12,7 +12,7 @@
 	import ColumnSelect from './ColumnSelect.svelte';
 	import OptionSelect from './OptionSelect.svelte';
 	import { type ChartCard, type SingleColCard, type TimeSeriesCard, type ScatterCard, type CorrelationCard, CHART_TYPES } from './chartTypes';
-	import { cardColumns } from '#lib/utils/selectionColumns.js';
+	import { cardColumns, withoutColumns } from '#lib/utils/selectionColumns.js';
 	import Histogram from './charts/Histogram.svelte';
 	import RankedBar from './charts/RankedBar.svelte';
 	import BinaryBar from './charts/BinaryBar.svelte';
@@ -58,14 +58,18 @@
 	}: Props = $props();
 
 	let chartCards = $state<ChartCard[]>([]);
+	// Set once the cards are first built: until then there's nothing to tell,
+	// and telling the page "no columns" would drop the derived columns saved
+	// charts need from the data before they are checked against it
+	let cardsReady = $state(false);
 	$effect(() => {
 		chartCount = chartCards.length;
 	});
 	$effect(() => {
-		onColumns?.(cardColumns(chartCards));
+		if (cardsReady) onColumns?.(cardColumns(chartCards));
 	});
 	$effect(() => {
-		onCards?.(chartCards);
+		if (cardsReady) onCards?.(chartCards);
 	});
 	// Saved charts are used once, for the first columns the panel sees
 	let pendingCards = untrack(() => initialCards);
@@ -91,12 +95,21 @@
 				}
 	);
 
-	let columnsKey = $derived(data.columns.join('\x00'));
-	let _lastKey = '';
+	// Rebuilt from the defaults only when the real columns change (a new
+	// query): derived columns (ids starting with ~: changes and custom
+	// indices) come and go as the page's settings change, and mustn't wipe
+	// the charts; the page drops charts of a removed index with removeColumns
+	let columnsKey = $derived(data.columns.filter((c) => !c.startsWith('~')).join('\x00'));
+	let _lastKey: string | null = null;
 	$effect(() => {
 		const key = columnsKey;
 		if (key === _lastKey) return;
 		_lastKey = key;
+		untrack(() => resetCards());
+	});
+
+	function resetCards() {
+		cardsReady = true;
 		if (!data.columns.length) { chartCards = []; activeFcs = new Set(); return; }
 		activeFcs = new Set(data.fc_names);
 
@@ -161,7 +174,7 @@
 		newCardCol = firstCol;
 		newCardDatasetKey = Object.keys(getTemporalDatasets(data))[0] ?? Object.keys(data.col_groups)[0] ?? '';
 		newCardType = 'histogram';
-	});
+	}
 
 	function removeCard(id: string) {
 		chartCards = chartCards.filter((c) => c.id !== id);
@@ -224,6 +237,11 @@
 		if (!handle) return;
 		const png = await exportPng(handle);
 		if (png) download(png, cardFilename(card));
+	}
+
+	/** Take columns that no longer exist out of the charts (a removed custom index, GEO-200) */
+	export function removeColumns(drop: (col: string) => boolean) {
+		chartCards = withoutColumns(chartCards, drop);
 	}
 
 	export async function exportAll() {

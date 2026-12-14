@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections import defaultdict
 
 from django.db.models import Count
@@ -327,11 +328,22 @@ def normalize_recipe(value) -> dict:
 # link is opened): {"dataset": name, "version": feature version or null,
 # "n": which of the layers with that dataset and version, from 0}. Charts are
 # the chart cards as the page holds them; their columns are checked when the
-# page applies them, so they're only checked here for shape.
+# page applies them, so they're only checked here for shape. Change settings
+# and custom indices (GEO-200) are optional; views without them normalize as
+# before.
 
 VIEW_TABS = ("map", "charts")
 VIEW_METHODS = ("quantile", "equal", "jenks")
 MAX_VIEW_CHARTS = 50
+VIEW_SHOWS = ("year", "diff", "pct")
+MAX_VIEW_INDICES = 10
+MAX_FORMULA_LENGTH = 300
+# Term letters, numbers and arithmetic: an index formula is data, never code
+# (× ÷ − · – are the aliases the page's formula parser reads)
+FORMULA_CHARS = re.compile(r"[A-Za-z0-9.+\-*/×÷−·–()\s]*")
+TERM_LETTER = re.compile(r"[A-Z]")
+# The page's id for an index, kept so saved charts of it still apply
+INDEX_ID = re.compile(r"[A-Za-z0-9_-]{1,40}")
 
 
 def _text(value, what, max_length=200) -> str:
@@ -360,6 +372,65 @@ def _layer_ref(value, what) -> dict:
     }
 
 
+def _show_fields(src: dict, dst: dict, what: str, keys: tuple[str, ...]) -> None:
+    """A change view's settings (GEO-200), copied only when given."""
+    if "show" in src:
+        if src["show"] not in VIEW_SHOWS:
+            raise InvalidRecipe(f"{what}.show must be year, diff or pct")
+        dst["show"] = src["show"]
+    for key in keys:
+        if key in src:
+            dst[key] = _text(src[key], f"{what}.{key}")
+
+
+def _view_index(value) -> dict:
+    if not isinstance(value, dict):
+        raise InvalidRecipe("view.indices must hold indices")
+    formula = _text(value.get("formula"), "view.indices.formula", MAX_FORMULA_LENGTH)
+    if not FORMULA_CHARS.fullmatch(formula):
+        raise InvalidRecipe("view.indices.formula may only use term letters, numbers and + - * / ( )")
+    terms = value.get("terms")
+    if (
+        not isinstance(terms, dict)
+        or not terms
+        or not all(isinstance(k, str) and TERM_LETTER.fullmatch(k) for k in terms)
+    ):
+        raise InvalidRecipe("view.indices.terms must be keyed by the letters A to Z")
+    index = {}
+    if "id" in value:
+        if not isinstance(value["id"], str) or not INDEX_ID.fullmatch(value["id"]):
+            raise InvalidRecipe("view.indices.id must be up to 40 letters, digits, _ or -")
+        index["id"] = value["id"]
+    index |= {
+        "name": _text(value.get("name"), "view.indices.name", 80),
+        "formula": formula,
+        "terms": {letter: _view_term(term) for letter, term in terms.items()},
+    }
+    _show_fields(value, index, "view.indices", ("period", "from"))
+    return index
+
+
+def _view_term(value) -> dict:
+    if not isinstance(value, dict):
+        raise InvalidRecipe("view.indices.terms must hold terms")
+    period = value.get("period")
+    return {
+        "layer": _layer_ref(value.get("layer"), "view.indices.terms.layer"),
+        "measure": _text(value.get("measure"), "view.indices.terms.measure"),
+        "period": None if period is None else _text(period, "view.indices.terms.period"),
+    }
+
+
+def _view_target(value, what: str, n_indices: int) -> dict:
+    """A dataset, or one of the view's indices by position."""
+    if isinstance(value, dict) and "index" in value:
+        i = value["index"]
+        if type(i) is not int or not 0 <= i < n_indices:
+            raise InvalidRecipe(f"{what}.index must name one of the view's indices")
+        return {"index": i}
+    return _layer_ref(value, what)
+
+
 def _normalize_view(value) -> dict:
     if not isinstance(value, dict):
         raise InvalidRecipe("view must be an object")
@@ -368,23 +439,30 @@ def _normalize_view(value) -> dict:
     if tab not in VIEW_TABS:
         raise InvalidRecipe("view.tab must be map or charts")
     view["tab"] = tab
+    indices = value.get("indices")
+    if indices is not None:
+        if not isinstance(indices, list) or len(indices) > MAX_VIEW_INDICES:
+            raise InvalidRecipe(f"view.indices must be a list of at most {MAX_VIEW_INDICES} indices")
+        view["indices"] = [_view_index(i) for i in indices]
+    n_indices = len(view.get("indices", []))
     mapped = value.get("mapped")
-    view["mapped"] = None if mapped is None else _layer_ref(mapped, "view.mapped")
+    view["mapped"] = None if mapped is None else _view_target(mapped, "view.mapped", n_indices)
     hover = value.get("hover", [])
     if not isinstance(hover, list):
         raise InvalidRecipe("view.hover must be a list")
-    view["hover"] = [_layer_ref(h, "view.hover") for h in hover]
+    view["hover"] = [_view_target(h, "view.hover", n_indices) for h in hover]
     choices = value.get("choices", [])
     if not isinstance(choices, list):
         raise InvalidRecipe("view.choices must be a list")
-    view["choices"] = [
-        {
+    view["choices"] = []
+    for c in choices:
+        choice = {
             "layer": _layer_ref(c.get("layer") if isinstance(c, dict) else None, "view.choices.layer"),
             "measure": _text(c.get("measure"), "view.choices.measure"),
             "period": _text(c.get("period"), "view.choices.period"),
         }
-        for c in choices
-    ]
+        _show_fields(c, choice, "view.choices", ("from",))
+        view["choices"].append(choice)
     view["palette"] = None if value.get("palette") is None else _text(value["palette"], "view.palette", 60)
     method = value.get("method")
     if method is not None and method not in VIEW_METHODS:

@@ -1,29 +1,53 @@
 // Minimal expression parser for user-defined column indices.
-// Supports: +, -, *, / with standard precedence, parentheses, numeric
-// literals, and column references using [column.name] bracket syntax.
+// Supports: +, -, *, / with standard precedence, unary minus, parentheses,
+// numeric literals (× ÷ − are accepted as aliases), and terms, which are
+// either single letters (A-Z, case-insensitive) or [column.name] references.
 
 export type FormulaExpr =
 	| { type: 'num'; val: number }
 	| { type: 'col'; name: string }
 	| { type: 'binop'; op: '+' | '-' | '*' | '/'; left: FormulaExpr; right: FormulaExpr };
 
+// × ÷ · and the minus and en dash, as people type or paste them
+const ALIASES: Record<string, string> = { '×': '*', '÷': '/', '−': '-', '–': '-', '·': '*' };
+
+/**
+ * A formula as it's saved: the aliases as plain + - * /, and runs of
+ * whitespace as one space, so a saved view only holds ASCII arithmetic
+ */
+export function normalizeFormula(input: string): string {
+	return input
+		.replace(/[×÷−–·]/g, (ch) => ALIASES[ch])
+		.replace(/\s+/g, ' ')
+		.trim();
+}
+
 function tokenize(input: string): string[] {
 	const tokens: string[] = [];
 	let i = 0;
 	while (i < input.length) {
-		if (/\s/.test(input[i])) { i++; continue; }
-		if (input[i] === '[') {
+		const ch = ALIASES[input[i]] ?? input[i];
+		if (/\s/.test(ch)) { i++; continue; }
+		if (ch === '[') {
 			const end = input.indexOf(']', i);
 			if (end === -1) throw new Error('Unclosed [');
 			tokens.push(input.slice(i, end + 1));
 			i = end + 1;
-		} else if (/[0-9.]/.test(input[i])) {
+		} else if (/[0-9.]/.test(ch)) {
 			let j = i;
 			while (j < input.length && /[0-9.]/.test(input[j])) j++;
 			tokens.push(input.slice(i, j));
 			i = j;
-		} else if (['+', '-', '*', '/', '(', ')'].includes(input[i])) {
-			tokens.push(input[i]);
+		} else if (/[A-Za-z]/.test(ch)) {
+			// A term is one letter; anything longer is a mistake worth naming
+			let j = i;
+			while (j < input.length && /[A-Za-z0-9_]/.test(input[j])) j++;
+			const word = input.slice(i, j);
+			if (word.length !== 1) throw new Error(`"${word}" isn't a term: use a term letter like A, or a [column]`);
+			tokens.push(word.toUpperCase());
+			i = j;
+		} else if (['+', '-', '*', '/', '(', ')'].includes(ch)) {
+			tokens.push(ch);
 			i++;
 		} else {
 			throw new Error(`Unexpected character: "${input[i]}"`);
@@ -61,6 +85,14 @@ class Parser {
 
 	parseFactor(): FormulaExpr {
 		const tok = this.peek();
+		if (tok === '-') {
+			this.consume();
+			return { type: 'binop', op: '-', left: { type: 'num', val: 0 }, right: this.parseFactor() };
+		}
+		if (tok && /^[A-Z]$/.test(tok)) {
+			this.consume();
+			return { type: 'col', name: tok };
+		}
 		if (tok === '(') {
 			this.consume();
 			const expr = this.parseExpr();

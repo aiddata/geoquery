@@ -142,6 +142,74 @@ class ShareLinkTests(ReplicaReadsTestMixin, TestCase):
             with self.subTest(view=view):
                 self.share({**self.recipe(), "view": view}, expect=400)
 
+    # Change over time and custom indices (GEO-200)
+
+    NTL = {"dataset": "ntl", "version": None, "n": 0}
+    INDEX = {
+        "id": "k3x9_a-1",
+        "name": "Lights per person",
+        "formula": "A / B × 1000",
+        "terms": {
+            "A": {"layer": NTL, "measure": "mean", "period": None},
+            "B": {"layer": {"dataset": "pop", "version": None, "n": 0}, "measure": "sum", "period": "pop_2020"},
+        },
+        "show": "diff",
+        "period": "2020",
+        "from": "2015",
+    }
+
+    def test_change_and_indices_are_kept(self):
+        view = {
+            **self.VIEW,
+            "mapped": {"index": 0},
+            "hover": [{"index": 0}, self.NTL],
+            "choices": [{**self.VIEW["choices"][0], "show": "pct", "from": "ntl_2015"}],
+            "indices": [self.INDEX],
+        }
+        recipe = normalize_recipe({**self.recipe(), "view": view})
+        self.assertEqual(recipe["view"], view)
+
+    def test_formula_aliases_and_whitespace_are_accepted(self):
+        for formula in ("A · B", "A – B", "A\t/\nB", "A − B ÷ B × 2"):
+            with self.subTest(formula=formula):
+                view = {**self.VIEW, "indices": [{**self.INDEX, "formula": formula}]}
+                recipe = normalize_recipe({**self.recipe(), "view": view})
+                self.assertEqual(recipe["view"]["indices"][0]["formula"], formula)
+
+    def test_index_id_is_optional(self):
+        index = {k: v for k, v in self.INDEX.items() if k != "id"}
+        recipe = normalize_recipe({**self.recipe(), "view": {**self.VIEW, "indices": [index]}})
+        self.assertNotIn("id", recipe["view"]["indices"][0])
+
+    def test_old_views_gain_no_new_fields(self):
+        recipe = normalize_recipe({**self.recipe(), "view": self.VIEW})
+        self.assertNotIn("indices", recipe["view"])
+        self.assertNotIn("show", recipe["view"]["choices"][0])
+
+    def test_malformed_change_and_indices_are_refused(self):
+        choice = self.VIEW["choices"][0]
+        for view in (
+            {"choices": [{**choice, "show": "ratio"}]},
+            {"choices": [{**choice, "from": 2015}]},
+            {"indices": "x"},
+            {"indices": [self.INDEX] * 11},
+            {"indices": [{**self.INDEX, "formula": "A; B"}]},
+            {"indices": [{**self.INDEX, "formula": "A" * 301}]},
+            {"indices": [{**self.INDEX, "terms": {}}]},
+            {"indices": [{**self.INDEX, "terms": {"AB": self.INDEX["terms"]["A"]}}]},
+            {"indices": [{**self.INDEX, "terms": {"A": {**self.INDEX["terms"]["A"], "period": 3}}}]},
+            {"indices": [{**self.INDEX, "show": "ratio"}]},
+            {"indices": [{**self.INDEX, "id": ""}]},
+            {"indices": [{**self.INDEX, "id": "a" * 41}]},
+            {"indices": [{**self.INDEX, "id": "a b"}]},
+            {"indices": [{**self.INDEX, "id": 7}]},
+            {"mapped": {"index": 0}},
+            {"indices": [self.INDEX], "hover": [{"index": 1}]},
+            {"indices": [self.INDEX], "mapped": {"index": "0"}},
+        ):
+            with self.subTest(view=view):
+                self.share({**self.recipe(), "view": view}, expect=400)
+
     def test_unknown_link(self):
         self.open("nope", expect=404)
 

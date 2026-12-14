@@ -34,6 +34,7 @@
 	import ShareLinkButton from '#lib/components/ShareLinkButton.svelte';
 	import { currentRecipe } from '#lib/recipe.js';
 	import { selectionCoverageQuery, selectionFeatureCount } from '#lib/utils/selectionSize.js';
+	import { pendingView } from '#lib/visualizeView.js';
 
 	// Step 3, Explore your data (GEO-205), in two of its views: explore, the
 	// hub, with what can be done with the request above an overview of it; and
@@ -245,6 +246,8 @@
 		customBoundary.reset();
 		requestForm.resetAfterSubmit();
 		submittedRequest.set(null);
+		// Don't carry the last Map & Visualize view into the new request
+		pendingView.set(null);
 		goToStep('map');
 	}
 

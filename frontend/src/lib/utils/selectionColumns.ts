@@ -94,6 +94,18 @@ export function cardColumns(cards: ChartCard[]): string[] {
 	return [...cols];
 }
 
+/** `cards` without `drop`'s columns: series leave multi-column charts, and charts left with nothing go */
+export function withoutColumns(cards: ChartCard[], drop: (col: string) => boolean): ChartCard[] {
+	return cards.flatMap((card): ChartCard[] => {
+		if (card.type === 'time_series' || card.type === 'correlation') {
+			const columns = card.columns.filter((c) => !drop(c));
+			return columns.length ? [{ ...card, columns }] : [];
+		}
+		if (card.type === 'scatter') return drop(card.xCol) || drop(card.yCol) ? [] : [card];
+		return drop(card.column) ? [] : [card];
+	});
+}
+
 /**
  * Which values requests to start next. Columns are grouped by dataset, one
  * request each, so a dataset that is slow to read (one being reset, say)

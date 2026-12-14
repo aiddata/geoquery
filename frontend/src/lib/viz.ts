@@ -21,6 +21,14 @@ export const PALETTES: Record<string, { label: string; colors: string[] }> = {
 	BrBG:    { label: 'Brown → Blue-Green ↔',   colors: ['#8c510a','#d8b365','#f5f5f5','#5ab4ac','#01665e'] },
 };
 
+/** Palettes with a light middle, for values either side of zero */
+const DIVERGING = new Set(['RdBu', 'PuOr', 'BrBG']);
+export const DIVERGING_DEFAULT = 'RdBu';
+
+export function isDiverging(palette: string): boolean {
+	return DIVERGING.has(palette);
+}
+
 export function quantileBreaks(values: number[], n: number): number[] {
 	const sorted = [...values].sort((a, b) => a - b);
 	if (sorted[0] === sorted[sorted.length - 1]) {
@@ -38,6 +46,13 @@ export function equalBreaks(values: number[], n: number): number[] {
 	const max = values.reduce((a, b) => (b > a ? b : a), values[0]);
 	const step = (max - min) / n;
 	return Array.from({ length: n + 1 }, (_, i) => min + i * step);
+}
+
+/** Equal steps from −m to +m, m the largest absolute value: a change's middle class holds zero */
+export function centeredBreaks(values: number[], n: number): number[] {
+	const m = values.reduce((a, b) => Math.max(a, Math.abs(b)), 0) || 1;
+	const step = (2 * m) / n;
+	return Array.from({ length: n + 1 }, (_, i) => -m + i * step);
 }
 
 export function getColor(value: unknown, breaks: number[], palette: string[]): string {
