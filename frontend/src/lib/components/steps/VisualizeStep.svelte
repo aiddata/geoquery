@@ -34,7 +34,8 @@
 		PALETTES, DEFAULT_PALETTE, NO_VALUE_COLOR, quantileBreaks, equalBreaks, buildColorExpression,
 		fmt, prettyColumn, escapeHtml, computeStats
 	} from '#lib/viz.js';
-	import { AlertCircle, ArrowLeft, ChartColumn, ChartColumnIncreasing, ChevronDown, Download, Map as MapIcon, Palette } from '@lucide/svelte';
+	import { AlertCircle, ArrowLeft, ChartColumn, ChartColumnIncreasing, ChevronDown, Download, Info, Map as MapIcon, Palette } from '@lucide/svelte';
+	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { layerKeyOf, layerRefs, liveView, pendingView, type Camera, type VisualizeView } from '#lib/visualizeView.js';
 	import type { ChartCard } from '#lib/components/viz/chartTypes.js';
@@ -381,6 +382,7 @@
 	let currentBreaks = $state<number[] | null>(null);
 	// The summary under the legend folds away, leaving more of the map
 	let statsOpen = $state(true);
+	let legendOpen = $state(true);
 	let stats = $state<{ min: number; max: number; mean: number; n: number } | null>(null);
 
 	const METHOD_LABELS = {
@@ -682,7 +684,26 @@
 				     dataset (below that the whole panel scrolls). Colors, classes and
 				     the summary are on the map. -->
 				<section class="flex min-h-32 flex-1 flex-col gap-1.5" aria-labelledby="viz-columns">
-					<h2 id="viz-columns" class="panel-title">Data</h2>
+					<div class="flex items-center gap-1.5">
+						<h2 id="viz-columns" class="panel-title">Data</h2>
+						{#if data.unavailable.length > 0}
+							<!-- Datasets with the user's own filters aren't precomputed -->
+							<Tooltip.Provider>
+								<Tooltip.Root>
+									<Tooltip.Trigger
+										class="flex size-5 items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+										aria-label="Only after submitting: {data.unavailable.join(', ')}, which use your own filters"
+									>
+										<Info class="size-3.5" aria-hidden="true" />
+									</Tooltip.Trigger>
+									<Tooltip.Content side="right">
+										<p class="max-w-64 text-xs font-bold">Only after submitting</p>
+										<p class="max-w-64 text-xs">{data.unavailable.join(', ')}, which use your own filters.</p>
+									</Tooltip.Content>
+								</Tooltip.Root>
+							</Tooltip.Provider>
+						{/if}
+					</div>
 					<div class="min-h-0 flex-1 space-y-2 overflow-y-auto">
 						{#each layers as layer (layer.key)}
 							{@const choice = choices[layer.key]}
@@ -791,7 +812,8 @@
 
 			{/if}
 
-			{#if data.unavailable.length > 0}
+			<!-- With the Data list showing, this note is a tooltip on its header -->
+			{#if data.unavailable.length > 0 && !(activeTab === 'map' && data.columns.some(computed))}
 				<p class="shrink-0 rounded-md bg-band p-2.5 text-xs text-muted-foreground" role="note">
 					<strong class="text-foreground">Only after submitting:</strong>
 					{data.unavailable.join(', ')}, which use your own filters.
@@ -891,17 +913,30 @@
 			{/if}
 			{#if activeTab === 'map' && currentBreaks && activeColumn}
 				<div class="card-surface absolute bottom-6 left-3 z-10 w-56 p-3">
-					<!-- Long names and column ids wrap inside the card instead of running out of it -->
-					<div class="mb-1.5 [overflow-wrap:anywhere]">
-						<p class="text-sm font-bold text-balance text-foreground">
-							{colInfo[activeColumn]?.layer ?? prettyColumn(activeColumn)}
-						</p>
-						{#if colInfo[activeColumn]}
-							<p class="mt-0.5 text-xs text-muted-foreground">
-								{[colInfo[activeColumn].measure, colInfo[activeColumn].period].filter(Boolean).join(' · ')}
-							</p>
-						{/if}
-					</div>
+					<!-- The title folds the legend away. Long names and column ids wrap
+					     inside the card instead of running out of it. -->
+					<button
+						type="button"
+						class="flex w-full items-start justify-between gap-2 text-left [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-ring {legendOpen ? 'mb-1.5' : ''}"
+						aria-expanded={legendOpen}
+						aria-controls="map-legend-body"
+						title={legendOpen ? 'Hide the legend' : 'Show the legend'}
+						onclick={() => (legendOpen = !legendOpen)}
+					>
+						<span class="min-w-0">
+							<span class="block text-sm font-bold text-balance text-foreground">
+								{colInfo[activeColumn]?.layer ?? prettyColumn(activeColumn)}
+							</span>
+							{#if colInfo[activeColumn]}
+								<span class="mt-0.5 block text-xs text-muted-foreground">
+									{[colInfo[activeColumn].measure, colInfo[activeColumn].period].filter(Boolean).join(' · ')}
+								</span>
+							{/if}
+						</span>
+						<ChevronDown class="mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform {legendOpen ? 'rotate-180' : ''}" aria-hidden="true" />
+					</button>
+					{#if legendOpen}
+					<div id="map-legend-body">
 					<MapLegend palette={PALETTES[currentPalette].colors} breaks={currentBreaks} />
 					{#if stats}
 						<button
@@ -922,6 +957,8 @@
 								<div><dt class="stat-label">Features</dt><dd class="stat-value">{stats.n.toLocaleString()}</dd></div>
 							</dl>
 						{/if}
+					{/if}
+					</div>
 					{/if}
 				</div>
 			{/if}
