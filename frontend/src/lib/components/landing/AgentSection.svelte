@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { BadgeCheck, Bot, Map, Table2 } from '@lucide/svelte';
+	import { Badge } from '#lib/components/ui/badge/index.js';
 	import CopyPromptButton from './CopyPromptButton.svelte';
 	import AnswerMap from './AnswerMap.svelte';
 	import ArrowLink from './ArrowLink.svelte';
@@ -30,6 +31,7 @@
 <section class="py-16 md:py-20" aria-labelledby="agent-heading">
 	<div class="mx-auto grid max-w-6xl items-center gap-12 px-6 lg:grid-cols-[1fr_1fr]">
 		<div>
+			<Badge variant="secondary" class="mb-3">Coming soon!</Badge>
 			<h2 id="agent-heading" class="text-h2">Your agent can access GeoQuery, too</h2>
 			<p class="mt-4 max-w-[40rem] text-standfirst text-muted-foreground">
 				GeoQuery's MCP server gives AI tools like Claude and ChatGPT direct access to its database and processing
