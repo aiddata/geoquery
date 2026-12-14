@@ -1,15 +1,12 @@
 <script lang="ts">
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { Check, Copy } from '@lucide/svelte';
+	import { Bot, Check, Copy } from '@lucide/svelte';
 	import { MCP_PROMPT } from './examples.js';
-	import claude from '#lib/assets/landing/claude.svg';
-	import openai from '#lib/assets/landing/openai.svg';
-	import openaiWhite from '#lib/assets/landing/openai_white.svg';
-	import gemini from '#lib/assets/landing/gemini.svg';
 
-	// Copies a first message for an AI assistant (MCP_PROMPT), with the logos
-	// of the assistants it works with. `onDark` is the hero's version: outlined
-	// in light on the dark green, where the OpenAI mark is always white.
+	// Copies a first message for an AI assistant (MCP_PROMPT). A generic
+	// assistant icon stands in for the assistants it works with: Anthropic,
+	// OpenAI and Google all require permission to show their logos.
+	// `onDark` is the hero's version: outlined in light on the dark green.
 	let { onDark = false }: { onDark?: boolean } = $props();
 
 	let copied = $state(false);
@@ -37,15 +34,8 @@
 >
 	{#if copied}<Check aria-hidden="true" />{:else}<Copy aria-hidden="true" />{/if}
 	<span aria-live="polite">{copied ? 'Copied' : 'Copy prompt'}</span>
-	<span class="ml-1 flex items-center gap-2 border-l pl-3 {onDark ? 'border-sage-gray' : 'border-input'}" aria-hidden="true">
-		<img src={claude} alt="" class="h-4 w-auto" />
-		{#if onDark}
-			<img src={openaiWhite} alt="" class="h-4 w-auto" />
-		{:else}
-			<img src={openai} alt="" class="h-4 w-auto dark:hidden" />
-			<img src={openaiWhite} alt="" class="hidden h-4 w-auto dark:block" />
-		{/if}
-		<img src={gemini} alt="" class="h-4 w-auto" />
+	<span class="ml-1 flex items-center border-l pl-3 {onDark ? 'border-sage-gray' : 'border-input'}" aria-hidden="true">
+		<Bot class="size-4" />
 	</span>
 	<span class="sr-only">for Claude, ChatGPT or Gemini</span>
 </Button>
