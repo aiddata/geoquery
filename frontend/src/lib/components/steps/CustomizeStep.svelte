@@ -36,6 +36,8 @@
 	import OutcomeSelector from '#lib/components/datasets/OutcomeSelector.svelte';
 	import MoreOptionsHint from '#lib/components/datasets/MoreOptionsHint.svelte';
 	import DatasetActions from '#lib/components/datasets/DatasetActions.svelte';
+	import GroupOptions from '#lib/components/datasets/GroupOptions.svelte';
+	import { buildEntries, groupKey, groupNameFromKey, type GroupEntry } from '#lib/utils/datasetGroups.js';
 	import RequestPanel from '#lib/components/layout/RequestPanel.svelte';
 	import { rememberCoverage } from '#lib/stores/coverageCounts.js';
 	import { coverageKey, selectionCoverageQuery } from '#lib/utils/selectionSize.js';
@@ -107,6 +109,13 @@
 	// Full detail for the selected dataset
 	let selectedDatasetDetail = $state<DatasetDetail | null>(null);
 	let detailLoading = $state(false);
+	// The open dataset group (GEO-52), instead of a dataset
+	let selectedGroup = $state<GroupEntry | null>(null);
+	// Bumped by Clear All, to reopen the group's panel with nothing ticked
+	let groupPanelRun = $state(0);
+	const entries = $derived(buildEntries(datasets));
+	const findGroup = (name: string) =>
+		entries.find((e): e is GroupEntry => e.kind === 'group' && e.group.name === name);
 	// The options pane, which scrolls; MoreOptionsHint watches it
 	let optionsPane = $state<HTMLElement | undefined>();
 	// Custom filters shown, by dataset, once toggled (GEO-164); until then,
@@ -332,7 +341,7 @@
 		const names = new Set<string>();
 		for (const [name, choices] of Object.entries($datasetChoices)) {
 			// A raster's options are only kept here while incomplete
-			if (choices.rasterOptions) {
+			if (choices.rasterOptions || choices.groupSelection) {
 				names.add(name);
 				continue;
 			}
@@ -345,13 +354,16 @@
 		return names;
 	});
 	// The notice under the list: the unfinished datasets other than the open
-	// one, whose own status line already says what's missing
+	// one, whose own status line already says what's missing. A group's
+	// choices are under groupKey(name), and named by its title.
 	const unfinishedElsewhere = $derived(
 		[...unsavedNames]
-			.filter((name) => name !== selectedDatasetSummary?.name)
+			.filter((name) => name !== selectedDatasetSummary?.name && name !== (selectedGroup && groupKey(selectedGroup.group.name)))
 			.map((name) => {
-				const summary = datasets.find((d) => d.name === name) ?? null;
-				return { name, title: summary?.title ?? name, summary };
+				const groupName = groupNameFromKey(name);
+				const group = groupName ? (findGroup(groupName) ?? null) : null;
+				const summary = groupName ? null : (datasets.find((d) => d.name === name) ?? null);
+				return { name, title: group?.group.title ?? summary?.title ?? name, summary, group };
 			})
 	);
 
@@ -399,6 +411,17 @@
 				datasets = ds;
 				categories = cats;
 				datasetsLoading = false;
+				// Tag group members' entries rebuilt without their group (from a
+				// saved request or share link), or with a stale tag; emits only
+				// when something changes.
+				const tags = new Map<string, NonNullable<CartItem['group']>>();
+				for (const e of buildEntries(ds)) {
+					if (e.kind !== 'group') continue;
+					for (const m of e.members) {
+						tags.set(m.name, { name: e.group.name, title: e.group.title, size: e.members.length, dimensions: { ...m.group!.dimensions } });
+					}
+				}
+				if (tags.size) cart.tagGroups(tags);
 				if (!custom) {
 					// Kept for the panel's Customize Datasets summary on Review
 					rememberCoverage(query, ds.length);
@@ -426,6 +449,15 @@
 	$effect(() => {
 		const wanted = page.state.dataset;
 		if (!wanted || openedFromLink || datasets.length === 0) return;
+		const groupName = groupNameFromKey(wanted);
+		if (groupName) {
+			const entry = findGroup(groupName);
+			if (entry) {
+				openedFromLink = true;
+				untrack(() => handleGroupSelect(entry));
+			}
+			return;
+		}
 		const dataset = datasets.find((d) => d.name === wanted);
 		if (dataset) {
 			openedFromLink = true;
@@ -437,21 +469,29 @@
 	$effect(() => {
 		if (!selectedDatasetSummary) {
 			selectedDatasetDetail = null;
+			detailLoading = false;
 			return;
 		}
 
+		// A late answer for a dataset no longer open (another one, or a group,
+		// opened meanwhile) is dropped
+		let cancelled = false;
 		detailLoading = true;
 		fetchDatasetDetail(selectedDatasetSummary.name)
 			.then((detail) => {
-				selectedDatasetDetail = detail;
+				if (!cancelled) selectedDatasetDetail = detail;
 			})
 			.catch((err) => {
+				if (cancelled) return;
 				console.error('Failed to load dataset detail:', err);
 				selectedDatasetDetail = null;
 			})
 			.finally(() => {
-				detailLoading = false;
+				if (!cancelled) detailLoading = false;
 			});
+		return () => {
+			cancelled = true;
+		};
 	});
 
 	function handleDatasetSelect(dataset: DatasetSummary) {
@@ -459,6 +499,7 @@
 		// even the one already open
 		openDetail();
 		if (dataset.name === selectedDatasetSummary?.name) return;
+		selectedGroup = null;
 		// Drop the old detail now, so nothing can save the next dataset's
 		// choices under the previous name while its detail loads.
 		selectedDatasetDetail = null;
@@ -470,6 +511,14 @@
 			: waiting
 				? { extractTypes: [...waiting.extractTypes], resources: [...waiting.resources] }
 				: { extractTypes: [], resources: [] };
+	}
+
+	// Opening a group: no dataset stays open (or highlighted) behind it
+	function handleGroupSelect(entry: GroupEntry) {
+		openDetail();
+		selectedDatasetDetail = null;
+		selectedDatasetSummary = null;
+		selectedGroup = entry;
 	}
 
 	function handleRasterChange(options: { extractTypes: string[]; resources: string[] }) {
@@ -621,6 +670,7 @@
 		datasetChoices.clearAll();
 		const detail = selectedDatasetDetail;
 		rasterOptions = { extractTypes: [], resources: [] };
+		groupPanelRun++;
 		if (detail && isFeature(detail)) {
 			filterSelections = newSelections(detail);
 			selectedOutcome = newOutcome(detail);
@@ -647,6 +697,8 @@
 					{categories}
 					selectedDataset={selectedDatasetSummary}
 					onSelect={handleDatasetSelect}
+					selectedGroupName={selectedGroup?.group.name ?? null}
+					onSelectGroup={handleGroupSelect}
 					{outOfRangeNames}
 					{unsavedNames}
 					columnCounts={columnsByDataset($cart)}
@@ -668,8 +720,9 @@
 				class="flex cursor-pointer items-center gap-2 self-start text-left text-sm font-medium text-warning-text hover:underline"
 				title={unfinishedElsewhere.map((d) => d.title).join(', ')}
 				onclick={() => {
-					const first = unfinishedElsewhere.find((d) => d.summary);
-					if (first) handleDatasetSelect(first.summary!);
+					const first = unfinishedElsewhere.find((d) => d.summary || d.group);
+					if (first?.group) handleGroupSelect(first.group);
+					else if (first?.summary) handleDatasetSelect(first.summary);
 				}}
 			>
 				<CircleAlert class="size-4 shrink-0" aria-hidden="true" />
@@ -697,7 +750,7 @@
 	<div class="step-main flex min-w-0 flex-1 flex-col">
 		<!-- Narrow screens: back to the list, "Done" once this dataset is in the request -->
 		<div class="border-b bg-card px-4 py-2 md:hidden">
-			{#if selectedDatasetSummary && inRequestNames.has(selectedDatasetSummary.name)}
+			{#if (selectedDatasetSummary && inRequestNames.has(selectedDatasetSummary.name)) || (selectedGroup && $cart.some((i) => i.group?.name === selectedGroup!.group.name))}
 				<DetailBack label="Done" done />
 			{:else}
 				<DetailBack label="Datasets" />
@@ -718,7 +771,19 @@
 		     "More options below" pill (MoreOptionsHint), which floats over the
 		     pane's bottom 45px (WCAG 2.4.11). -->
 		<div bind:this={optionsPane} class="min-w-0 flex-1 scroll-pb-12 overflow-y-auto overflow-x-hidden bg-background">
-			{#if !selectedDatasetDetail && !detailLoading}
+			{#if selectedGroup}
+				<!-- A dataset group (GEO-52): its own panel, which loads the group -->
+				{#key `${selectedGroup.group.name}:${groupPanelRun}`}
+					<GroupOptions
+						name={selectedGroup.group.name}
+						memberNames={selectedGroup.members.map((m) => m.name)}
+						bind:citeOpen={metadataCiteOpen}
+						bind:moreOpen={metadataMoreOpen}
+					/>
+				{/key}
+				<div class="h-12" aria-hidden="true"></div>
+				<MoreOptionsHint scroller={optionsPane} />
+			{:else if !selectedDatasetDetail && !detailLoading}
 				<div class="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
 					<p class="text-muted-foreground">
 						{selectedDatasetSummary

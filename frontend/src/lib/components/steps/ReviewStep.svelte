@@ -35,6 +35,7 @@
 	import { currentRecipe } from '#lib/recipe.js';
 	import { selectionCoverageQuery, selectionFeatureCount } from '#lib/utils/selectionSize.js';
 	import { pendingView } from '#lib/visualizeView.js';
+	import { groupKey, groupSummaryLine, reviewRows } from '#lib/utils/datasetGroups.js';
 
 	// Step 3, Explore your data (GEO-205), in two of its views: explore, the
 	// hub, with what can be done with the request above an overview of it; and
@@ -143,7 +144,8 @@
 	// Dataset definitions, for the entries' display names and filter details
 	let details = $state<Record<string, DatasetDetail>>({});
 	$effect(() => {
-		for (const name of new Set($cart.map((i) => i.datasetName))) {
+		// Group cards show the group, not their members' definitions
+		for (const name of new Set($cart.filter((i) => !i.group).map((i) => i.datasetName))) {
 			if (details[name]) continue;
 			fetchDatasetDetail(name)
 				.then((d) => (details = { ...details, [name]: d }))
@@ -295,6 +297,30 @@
 		// A raster's options live in the cart; removing it starts the dataset over.
 		if (item && item.kwargs == null) datasetChoices.clear(item.datasetName);
 	}
+
+	/** A group's dimension values in the order its entries list them (GEO-52). */
+	function orderOf(items: CartItem[]): Record<string, string[]> {
+		const order: Record<string, string[]> = {};
+		for (const i of items) {
+			for (const [dim, v] of Object.entries(i.group?.dimensions ?? {})) {
+				order[dim] ??= [];
+				if (!order[dim].includes(v)) order[dim].push(v);
+			}
+		}
+		return order;
+	}
+
+	function editGroup(name: string) {
+		if ($canCustomize) goToStep('search', { dataset: groupKey(name) });
+		else goToStep('map');
+	}
+
+	function removeGroup(name: string) {
+		cart.setGroupItems(name, []);
+		datasetChoices.clear(groupKey(name));
+	}
+
+	const selectionCount = $derived(reviewRows($cart).length);
 
 	async function handleSubmit() {
 		if (!canSubmit) return;
@@ -486,7 +512,7 @@
 								<span class="min-w-0">
 									<span class="block text-sm font-bold">Review your request</span>
 									<span class="block truncate text-xs text-muted-foreground">
-										{[isCustomMode ? $customBoundary.fileName : $selectionSummary?.label, `${$cartCount} ${$cartCount === 1 ? 'dataset' : 'datasets'}`]
+										{[isCustomMode ? $customBoundary.fileName : $selectionSummary?.label, plural(selectionCount, 'dataset selection')]
 											.filter(Boolean)
 											.join(' · ')}
 									</span>
@@ -733,7 +759,7 @@
 						<h3 class="text-base font-semibold">Datasets</h3>
 						{#if $cartCount > 0}
 							<p class="text-xs text-muted-foreground">
-								{plural(totalColumns, 'column')} across {plural($cartCount, 'dataset selection')}
+								{plural(totalColumns, 'column')} across {plural(selectionCount, 'dataset selection')}
 							</p>
 						{/if}
 					</div>
@@ -752,79 +778,109 @@
 					</div>
 				{/if}
 
-				{#each $cart as item, i}
-					<Card.Root>
-						<Card.Header class="pb-3">
-							<div class="min-w-0 flex items-center gap-3">
-								<Collapsible.Root class="min-w-0 flex-1">
-									<div class="min-w-0 flex items-center gap-3">
-										<Collapsible.Trigger>
-											{#snippet child({ props })}
-												<Button {...props} variant="ghost" size="icon-sm" class="text-muted-foreground" aria-label="Show details">
-													<ChevronRight class="transition-transform [[data-state=open]_&]:rotate-90" />
-												</Button>
-											{/snippet}
-										</Collapsible.Trigger>
-										<label for="review-item-name-{i}" class="sr-only">Selection name</label>
-										<Input
-											id="review-item-name-{i}"
-											type="text"
-											value={item.customName}
-											oninput={(e) => {
-												const el = e.target as HTMLInputElement;
-												// Feature versions name output columns: keep the name clean as typed
-												if (item.kwargs) el.value = cleanVersionName(el.value);
-												cart.updateItemName(i, el.value);
-											}}
-											aria-invalid={invalidNames.has(i) || undefined}
-											aria-describedby={invalidNames.has(i) ? `review-item-name-error-${i}` : undefined}
-											class="flex-1 font-bold"
-										/>
-										<span class="shrink-0 text-xs tabular-nums text-muted-foreground">
-											{plural(entryColumns(item), 'column')}
-										</span>
-										<Button
-											variant="ghost"
-											size="sm"
-											class="shrink-0 text-muted-foreground"
-											onclick={() => editItem(item)}
-										>
-											<Pencil />
-											Edit options
-										</Button>
-										<Button
-											variant="ghost"
-											size="icon-sm"
-											onclick={() => removeItem(i)}
-											class="text-muted-foreground hover:text-destructive"
-											aria-label="Remove {item.customName || item.datasetTitle}"
-										>
-											<Trash2 />
-										</Button>
+				{#each reviewRows($cart) as row (row.kind === 'item' ? `i${row.index}` : `g${row.group.name}`)}
+					{#if row.kind === 'group'}
+						{@const cols = row.items.reduce((n, it) => n + entryColumns(it), 0)}
+						<Card.Root>
+							<Card.Header class="pb-3">
+								<div class="flex min-w-0 items-center gap-3">
+									<div class="min-w-0 flex-1 pl-11">
+										<p class="font-bold">{row.group.title}</p>
+										<p class="text-xs text-muted-foreground">{groupSummaryLine(row.items, orderOf(row.items))}</p>
 									</div>
-									{#if invalidNames.has(i)}
-										<p id="review-item-name-error-{i}" class="mt-1 pl-11 text-xs text-destructive">
-											{item.customName ? 'Another version already uses this name.' : 'Give this version a name.'}
-											It names this version's columns in your results.
-										</p>
-									{/if}
-
-									<Collapsible.Content class="mt-3 space-y-2 pl-7">
-										{#if item.kwargs && item.customName !== item.datasetTitle}
-											<p class="text-xs text-muted-foreground">{item.datasetTitle}</p>
+									<span class="shrink-0 text-xs tabular-nums text-muted-foreground">{plural(cols, 'column')}</span>
+									<Button variant="ghost" size="sm" class="shrink-0 text-muted-foreground" onclick={() => editGroup(row.group.name)}>
+										<Pencil />
+										Edit options
+									</Button>
+									<Button
+										variant="ghost"
+										size="icon-sm"
+										onclick={() => removeGroup(row.group.name)}
+										class="text-muted-foreground hover:text-destructive"
+										aria-label="Remove {row.group.title}"
+									>
+										<Trash2 />
+									</Button>
+								</div>
+							</Card.Header>
+						</Card.Root>
+					{:else}
+						{@const item = row.item}
+						{@const i = row.index}
+						<Card.Root>
+							<Card.Header class="pb-3">
+								<div class="min-w-0 flex items-center gap-3">
+									<Collapsible.Root class="min-w-0 flex-1">
+										<div class="min-w-0 flex items-center gap-3">
+											<Collapsible.Trigger>
+												{#snippet child({ props })}
+													<Button {...props} variant="ghost" size="icon-sm" class="text-muted-foreground" aria-label="Show details">
+														<ChevronRight class="transition-transform [[data-state=open]_&]:rotate-90" />
+													</Button>
+												{/snippet}
+											</Collapsible.Trigger>
+											<label for="review-item-name-{i}" class="sr-only">Selection name</label>
+											<Input
+												id="review-item-name-{i}"
+												type="text"
+												value={item.customName}
+												oninput={(e) => {
+													const el = e.target as HTMLInputElement;
+													// Feature versions name output columns: keep the name clean as typed
+													if (item.kwargs) el.value = cleanVersionName(el.value);
+													cart.updateItemName(i, el.value);
+												}}
+												aria-invalid={invalidNames.has(i) || undefined}
+												aria-describedby={invalidNames.has(i) ? `review-item-name-error-${i}` : undefined}
+												class="flex-1 font-bold"
+											/>
+											<span class="shrink-0 text-xs tabular-nums text-muted-foreground">
+												{plural(entryColumns(item), 'column')}
+											</span>
+											<Button
+												variant="ghost"
+												size="sm"
+												class="shrink-0 text-muted-foreground"
+												onclick={() => editItem(item)}
+											>
+												<Pencil />
+												Edit options
+											</Button>
+											<Button
+												variant="ghost"
+												size="icon-sm"
+												onclick={() => removeItem(i)}
+												class="text-muted-foreground hover:text-destructive"
+												aria-label="Remove {item.customName || item.datasetTitle}"
+											>
+												<Trash2 />
+											</Button>
+										</div>
+										{#if invalidNames.has(i)}
+											<p id="review-item-name-error-{i}" class="mt-1 pl-11 text-xs text-destructive">
+												{item.customName ? 'Another version already uses this name.' : 'Give this version a name.'}
+												It names this version's columns in your results.
+											</p>
 										{/if}
-										<DatasetEntryDetails
-											extractTypes={item.extractTypes}
-											resources={item.resources}
-											resourceLabels={item.resourceLabels}
-											kwargs={item.kwargs}
-											detail={details[item.datasetName]}
-										/>
-									</Collapsible.Content>
-								</Collapsible.Root>
-							</div>
-						</Card.Header>
-					</Card.Root>
+
+										<Collapsible.Content class="mt-3 space-y-2 pl-7">
+											{#if item.kwargs && item.customName !== item.datasetTitle}
+												<p class="text-xs text-muted-foreground">{item.datasetTitle}</p>
+											{/if}
+											<DatasetEntryDetails
+												extractTypes={item.extractTypes}
+												resources={item.resources}
+												resourceLabels={item.resourceLabels}
+												kwargs={item.kwargs}
+												detail={details[item.datasetName]}
+											/>
+										</Collapsible.Content>
+									</Collapsible.Root>
+								</div>
+							</Card.Header>
+						</Card.Root>
+					{/if}
 				{/each}
 			</section>
 			</div>

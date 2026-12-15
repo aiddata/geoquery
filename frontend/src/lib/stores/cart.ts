@@ -1,4 +1,4 @@
-import { writable, derived } from 'svelte/store';
+import { writable, derived, get } from 'svelte/store';
 import { mergeFeatureVersions } from '../utils/featureMerge.js';
 
 export interface RangeSelection {
@@ -28,6 +28,21 @@ export interface CartItem {
 	filterSelections?: Record<string, FilterSelection>;
 	// generic per-task kwargs passed through to the backend processing function:
 	kwargs?: Record<string, unknown>;
+	/**
+	 * A member of a dataset group (GEO-52): an ordinary raster entry, tagged so
+	 * Customize and Review can treat the group's entries as one.
+	 */
+	group?: { name: string; title: string; size: number; dimensions: Record<string, string> };
+}
+
+type GroupTag = NonNullable<CartItem['group']>;
+function sameTag(a: GroupTag, b: GroupTag): boolean {
+	const ak = Object.keys(a.dimensions);
+	return (
+		a.name === b.name && a.title === b.title && a.size === b.size &&
+		ak.length === Object.keys(b.dimensions).length &&
+		ak.every((k) => a.dimensions[k] === b.dimensions[k])
+	);
 }
 
 function createCartStore() {
@@ -98,6 +113,40 @@ function createCartStore() {
 		/** Remove a raster dataset's entry (the one without kwargs). */
 		removeRasterItem(datasetName: string) {
 			update((items) => items.filter((i) => !(i.datasetName === datasetName && i.kwargs == null)));
+		},
+		/**
+		 * Put a dataset group's entries in the cart (GEO-52), replacing all of
+		 * its current ones (and any untagged raster entry for one of its
+		 * members) where the first of them was. An empty list removes the group.
+		 */
+		setGroupItems(groupName: string, next: CartItem[]) {
+			const names = new Set(next.map((i) => i.datasetName));
+			const isMine = (i: CartItem) =>
+				i.group?.name === groupName || (i.kwargs == null && !i.group && names.has(i.datasetName));
+			if (next.length === 0 && !get({ subscribe }).some(isMine)) return;
+			update((items) => {
+				const at = items.findIndex(isMine);
+				const rest = items.filter((i) => !isMine(i));
+				if (at === -1) return [...rest, ...next];
+				const before = items.slice(0, at).filter((i) => !isMine(i)).length;
+				return [...rest.slice(0, before), ...next, ...rest.slice(before)];
+			});
+		},
+		/**
+		 * Tag raster entries for group members with their group: those that
+		 * lack it (as entries rebuilt from a saved request or share link do) and
+		 * those whose tag is stale (name, title, size or dimensions differ).
+		 * Doesn't emit when nothing changes.
+		 */
+		tagGroups(tags: Map<string, NonNullable<CartItem['group']>>) {
+			const needs = (i: CartItem) => {
+				if (i.kwargs != null) return false;
+				const t = tags.get(i.datasetName);
+				if (!t) return false;
+				return !i.group || !sameTag(i.group, t);
+			};
+			if (!get({ subscribe }).some(needs)) return;
+			update((items) => items.map((i) => (needs(i) ? { ...i, group: tags.get(i.datasetName) } : i)));
 		},
 		/**
 		 * Replace one feature entry (found by its kwargs) with an edited version,

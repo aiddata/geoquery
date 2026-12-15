@@ -4,7 +4,8 @@
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { ScrollArea } from '#lib/components/ui/scroll-area/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
-	import type { DatasetDetail, ExtractType } from '#lib/api.js';
+	import type { Snippet } from 'svelte';
+	import type { DatasetDetail, DatasetGroupDetail, ExtractType } from '#lib/api.js';
 	import { Info } from '@lucide/svelte';
 	import OptionsSection from './OptionsSection.svelte';
 	import { MISSING_CARD, SPLIT_HELP, SPLIT_SUMMARY } from './optionsHelp.js';
@@ -12,20 +13,34 @@
 	import { parseMeasure } from '#lib/utils/measures.js';
 	import { formatPeriod, periodRange } from '#lib/utils/periods.js';
 
+	/** What the options need: a dataset, or a dataset group's shared options (GEO-52) */
+	type RasterOptionsSource = DatasetDetail | DatasetGroupDetail;
+
 	interface RasterSelection {
 		extractTypes: string[];
 		resources: string[]; // resource names
 	}
 
 	interface Props {
-		dataset: DatasetDetail;
+		dataset: RasterOptionsSource;
 		options: RasterSelection;
 		onOptionsChange: (options: RasterSelection) => void;
 		/** Required cards with nothing chosen, to mark (GEO-163) */
 		missing?: { measure: boolean; periods: boolean };
+		/** More cards for "Split results by", before Time Periods (a group's dimensions) */
+		splits?: Snippet;
+		/** The column note's count, when the caller computes it (a group) */
+		columnCount?: number;
 	}
 
-	let { dataset, options, onOptionsChange, missing = { measure: false, periods: false } }: Props = $props();
+	let {
+		dataset,
+		options,
+		onOptionsChange,
+		missing = { measure: false, periods: false },
+		splits,
+		columnCount
+	}: Props = $props();
 
 	// Shift-click selects a range from the last value clicked in the same list
 	let lastClickedExtractIndex = $state<number | null>(null);
@@ -98,8 +113,11 @@
 	}
 
 	// Columns per feature: one per selected measure and time period, as the
-	// feature datasets' split pill counts them
-	const periodColumns = $derived(options.extractTypes.length * options.resources.length);
+	// feature datasets' split pill counts them. With splits (a group), times
+	// its selected members, with or without periods.
+	const periodColumns = $derived(
+		columnCount ?? options.extractTypes.length * options.resources.length
+	);
 
 	// Each option's label and explanation, from its description
 	const measures = $derived(
@@ -107,7 +125,7 @@
 	);
 
 	/** A period as people read it: "1995 January" rather than "199501" (GEO-161) */
-	const periodLabel = (resource: DatasetDetail['resources'][number]) =>
+	const periodLabel = (resource: RasterOptionsSource['resources'][number]) =>
 		resource.label ? formatPeriod(resource.label) : formatTemporal(resource.temporal);
 	// The span "All time periods" covers, e.g. 1992–2013
 	const allRange = $derived(periodRange(dataset.resources.map((r) => r.label ?? formatTemporal(r.temporal))));
@@ -189,7 +207,7 @@
 		</Card.Root>
 	</OptionsSection>
 
-	{#if isTemporallyVarying}
+	{#if isTemporallyVarying || splits}
 		<OptionsSection
 			id="periods"
 			title="Split results by"
@@ -197,51 +215,56 @@
 			help={SPLIT_HELP}
 			note="{periodColumns} column{periodColumns === 1 ? '' : 's'} per feature"
 		>
-			<Card.Root class="w-72 max-w-full gap-2 {missing.periods ? MISSING_CARD : ''}">
-				<Card.Header class="pb-0">
-					<Card.Title class="text-sm">
-						Time Periods
-						<span class="ml-1 text-xs text-muted-foreground">
-							({options.resources.length}/{dataset.resources.length})
-						</span>
-					</Card.Title>
-					{#if missing.periods}<MissingNote />{/if}
-				</Card.Header>
-				<Card.Content class="pt-0">
-				<ScrollArea class="h-64">
-					<div class="space-y-2 pr-3">
-						<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-						<div class="flex cursor-pointer items-center gap-2 border-b pb-2" onclick={toggleAllResources}>
-							<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-							<span onclick={(e) => e.stopPropagation()}>
-								<Checkbox checked={allResourcesSelected} onCheckedChange={toggleAllResources} aria-label="All time periods" />
-							</span>
-							<Label class="cursor-pointer text-xs font-bold">
-								All time periods
-								{#if allRange}<span class="font-normal text-muted-foreground">({allRange})</span>{/if}
-							</Label>
-						</div>
-
-						{#each dataset.resources as resource, i}
-							<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-							<div class="flex cursor-pointer items-center gap-2" onclick={(e) => toggleResource(resource.name, i, e)}>
-								<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-								<span onclick={(e) => { e.stopPropagation(); toggleResource(resource.name, i, e); }}>
-									<Checkbox
-										checked={options.resources.includes(resource.name)}
-										onCheckedChange={() => {}}
-										aria-label={periodLabel(resource)}
-									/>
+			<div class="flex flex-wrap items-start gap-3">
+				{@render splits?.()}
+				{#if isTemporallyVarying}
+					<Card.Root class="w-72 max-w-full gap-2 {missing.periods ? MISSING_CARD : ''}">
+						<Card.Header class="pb-0">
+							<Card.Title class="text-sm">
+								Time Periods
+								<span class="ml-1 text-xs text-muted-foreground">
+									({options.resources.length}/{dataset.resources.length})
 								</span>
-								<Label class="cursor-pointer select-none text-xs font-normal">
-									{periodLabel(resource)}
-								</Label>
+							</Card.Title>
+							{#if missing.periods}<MissingNote />{/if}
+						</Card.Header>
+						<Card.Content class="pt-0">
+						<ScrollArea class="h-64">
+							<div class="space-y-2 pr-3">
+								<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+								<div class="flex cursor-pointer items-center gap-2 border-b pb-2" onclick={toggleAllResources}>
+									<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+									<span onclick={(e) => e.stopPropagation()}>
+										<Checkbox checked={allResourcesSelected} onCheckedChange={toggleAllResources} aria-label="All time periods" />
+									</span>
+									<Label class="cursor-pointer text-xs font-bold">
+										All time periods
+										{#if allRange}<span class="font-normal text-muted-foreground">({allRange})</span>{/if}
+									</Label>
+								</div>
+
+								{#each dataset.resources as resource, i}
+									<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+									<div class="flex cursor-pointer items-center gap-2" onclick={(e) => toggleResource(resource.name, i, e)}>
+										<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+										<span onclick={(e) => { e.stopPropagation(); toggleResource(resource.name, i, e); }}>
+											<Checkbox
+												checked={options.resources.includes(resource.name)}
+												onCheckedChange={() => {}}
+												aria-label={periodLabel(resource)}
+											/>
+										</span>
+										<Label class="cursor-pointer select-none text-xs font-normal">
+											{periodLabel(resource)}
+										</Label>
+									</div>
+								{/each}
 							</div>
-						{/each}
-					</div>
-				</ScrollArea>
-				</Card.Content>
-			</Card.Root>
+						</ScrollArea>
+						</Card.Content>
+					</Card.Root>
+				{/if}
+			</div>
 		</OptionsSection>
 	{/if}
 </div>

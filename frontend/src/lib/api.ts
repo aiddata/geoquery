@@ -231,6 +231,16 @@ export function multiBoundaryTileUrl(fcIds: number[], options: BoundaryTileOptio
 
 // ── Dataset types ──────────────────────────────────────────────
 
+/** A dataset's group (GEO-52): members of a group are listed as one entry. */
+export interface DatasetGroupRef {
+	name: string;
+	title: string | null;
+	/** This member's position along each dimension, for sorting */
+	rank: number[];
+	/** This member's value for each dimension */
+	dimensions: Record<string, string>;
+}
+
 export interface DatasetSummary {
 	id: number;
 	name: string;
@@ -254,6 +264,8 @@ export interface DatasetSummary {
 	/** From the coverage endpoint when boundary sets were given: the selected
 	 *  boundary set ids this dataset covers (GEO-127). */
 	covered_boundary_sets?: number[];
+	/** Set when the dataset is a member of a dataset group (GEO-52) */
+	group?: DatasetGroupRef | null;
 }
 
 export interface DatasetResource {
@@ -365,6 +377,33 @@ export async function fetchDatasetDetail(datasetName: string): Promise<DatasetDe
 	const response = await fetch(`/api/datasets/${encodeURIComponent(datasetName)}/`);
 	if (!response.ok) {
 		throw new Error(`Failed to fetch dataset detail: ${response.status}`);
+	}
+	return response.json();
+}
+
+export interface DatasetGroupMember {
+	name: string;
+	title: string | null;
+	dimensions: Record<string, string>;
+	/** Period label (as in DatasetGroupDetail.resources[].name) → this member's resource name */
+	resource_names: Record<string, string>;
+}
+
+/**
+ * A dataset group (GEO-52): the shared metadata of one member, the measures
+ * and periods every visible member has, and the members. Shaped like
+ * DatasetDetail (without id) so the raster options and metadata panels can
+ * show it; resources[].name is the period label, not a resource name.
+ */
+export interface DatasetGroupDetail extends Omit<DatasetDetail, 'id' | 'filters' | 'outcomes'> {
+	order: Record<string, string[]>;
+	members: DatasetGroupMember[];
+}
+
+export async function fetchDatasetGroup(name: string): Promise<DatasetGroupDetail> {
+	const response = await fetch(`/api/datasets/groups/${encodeURIComponent(name)}/`);
+	if (!response.ok) {
+		throw new Error(`Failed to fetch dataset group: ${response.status}`);
 	}
 	return response.json();
 }

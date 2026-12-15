@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.db.models import Q
+from django.http import Http404
 from django.utils.text import slugify
 from rest_framework import generics
 from rest_framework.permissions import AllowAny
@@ -12,7 +13,7 @@ from catalog.access import visible_datasets, visible_feature_collections
 from features.models import FeatureCollection
 
 from .models import Dataset
-from .serializers import DatasetDetailSerializer, DatasetSummarySerializer
+from .serializers import DatasetDetailSerializer, DatasetSummarySerializer, group_of
 
 
 def _replica_datasets(user):
@@ -183,6 +184,87 @@ class DatasetDetailView(generics.RetrieveAPIView):
         return _replica_datasets(self.request.user).prefetch_related(
             "resources", "mappings", "processing_options"
         )
+
+
+class DatasetGroupView(APIView):
+    """One dataset group (GEO-52): its members' shared options.
+
+    Members are ordinary datasets carrying other.group. Only members visible
+    to the caller count; the measures and periods offered are those every one
+    of them has, so a selection can never ask a member for something it
+    lacks. Periods are matched by label, since resource names include the
+    dataset name.
+    """
+
+    # Detail fields that belong to one dataset, not the group
+    _MEMBER_ONLY = ("id", "name", "title", "description", "resources",
+                    "extract_types", "filters", "outcomes")
+
+    def get(self, request, name):
+        members = list(
+            _replica_datasets(request.user)
+            .filter(other__group__name=name)
+            .prefetch_related("resources", "processing_options")
+            .order_by("name")
+        )
+        if not members:
+            raise Http404
+
+        details = [
+            DatasetDetailSerializer(m, context={"request": request}).data for m in members
+        ]
+
+        def period(resource):
+            return resource["label"] or "none"
+
+        shared_types = set.intersection(
+            *({t["short_name"] for t in d["extract_types"]} for d in details)
+        )
+        shared_periods = set.intersection(
+            *({period(r) for r in d["resources"]} for d in details)
+        )
+
+        base = details[0]
+        # Group metadata comes from the first member that declares an order
+        groups = [group_of(m) for m in members]
+        group = next((g for g in groups if g.get("order")), groups[0])
+        member_dims = [g.get("dimensions") or {} for g in groups]
+        # Only values a visible member carries, in the group's value order;
+        # a carried value the order lacks goes at the end so it stays reachable
+        order = {}
+        for dim, values in (group.get("order") or {}).items():
+            order[dim] = [v for v in values if any(d.get(dim) == v for d in member_dims)]
+        for dims in member_dims:
+            for dim, value in dims.items():
+                if dim in order and value not in order[dim]:
+                    order[dim].append(value)
+        resources = [
+            {k: v for k, v in r.items() if k != "id"} | {"name": period(r)}
+            for r in base["resources"]
+            if period(r) in shared_periods
+        ]
+        times = [r["temporal"] for r in resources if r.get("temporal")]
+        data = {k: v for k, v in base.items() if k not in self._MEMBER_ONLY}
+        data.update(
+            name=group["name"],
+            title=group.get("title"),
+            description=group.get("description"),
+            order=order,
+            extract_types=[t for t in base["extract_types"] if t["short_name"] in shared_types],
+            resources=resources,
+            temporal_start=min(times) if times else None,
+            temporal_end=max(times) if times else None,
+            members=[
+                {
+                    "name": d["name"],
+                    "title": d["title"],
+                    "dimensions": dims,
+                    "resource_names": {period(r): r["name"] for r in d["resources"]},
+                }
+                for dims, d in zip(member_dims, details)
+            ],
+        )
+        return Response(data)
 
 
 class DatasetCategoryView(generics.ListAPIView):
