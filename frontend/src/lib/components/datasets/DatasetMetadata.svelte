@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Check, ChevronDown, Copy, ExternalLink } from '@lucide/svelte';
-	import type { DatasetDetail } from '#lib/api.js';
+	import type { DatasetDetail, DatasetGroupDetail } from '#lib/api.js';
 	import {
 		formatAddedUpdated,
 		formatResolution,
@@ -11,7 +11,8 @@
 	} from './datasetMetadata.js';
 
 	interface Props {
-		dataset: DatasetDetail;
+		/** A dataset, or a dataset group's shared metadata (GEO-52) */
+		dataset: DatasetDetail | DatasetGroupDetail;
 		/** From the dataset list: the detail endpoint does not carry the extent. */
 		bbox?: [number, number, number, number] | null;
 		/** Kept by the page so a panel stays open while switching datasets. */

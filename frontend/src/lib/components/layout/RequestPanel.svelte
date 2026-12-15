@@ -11,6 +11,7 @@
 	import { coverageKey, selectionCoverageQuery, selectionFeatureCount } from '#lib/utils/selectionSize.js';
 	import { cart, cartCount } from '#lib/stores/cart.js';
 	import { entryColumns } from '#lib/utils/outputColumns.js';
+	import { reviewRows } from '#lib/utils/datasetGroups.js';
 	import { isExploreView, type Step } from '#lib/stores/ui.js';
 	import ShareLinkButton from '#lib/components/ShareLinkButton.svelte';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
@@ -166,10 +167,11 @@
 	};
 
 	const boundarySummary = $derived<Part[]>(boundaryLabel ?? ['No boundary sets selected']);
-	// Every entry counts, so two versions of one dataset are two selections
+	// Every entry counts, so two versions of one dataset are two selections;
+	// a dataset group's entries are one, as Review lists them (GEO-52)
 	const datasetSummary = $derived<Part[]>(
 		$cart.length > 0
-			? [...plural(totalColumns, 'column'), ' across ', ...plural($cart.length, 'dataset selection')]
+			? [...plural(totalColumns, 'column'), ' across ', ...plural(reviewRows($cart).length, 'dataset selection')]
 			: ['No datasets added yet']
 	);
 	// The panel's open section: step 3, Explore your data, is open for each of
