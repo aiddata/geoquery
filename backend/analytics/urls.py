@@ -8,6 +8,11 @@ urlpatterns = [
         "requests/<uuid:pk>/", views.RequestDetailView.as_view(), name="request-detail"
     ),
     path(
+        "requests/<uuid:pk>/reshape/",
+        views.request_reshape,
+        name="request-reshape",
+    ),
+    path(
         "requests/<uuid:pk>/recipe/",
         views.RequestRecipeView.as_view(),
         name="request-recipe",
