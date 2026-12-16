@@ -13,27 +13,10 @@ series, which is the next question after the series itself.
 
 from __future__ import annotations
 
-import re
 from collections import defaultdict
 
-_YEAR_RE = re.compile(r"(?<!\d)(1[89]\d{2}|2[01]\d{2})(?!\d)")
-
-
-def _year_from_text(*candidates: str | None) -> int | None:
-    """Last four-digit year appearing in any of these strings.
-
-    The fallback for a column whose resource row has no ``temporal``. Last
-    rather than first because a resource is named like ``esa_lc_2015`` far
-    more often than it is named like ``2015_esa_lc``, and a dataset name can
-    itself contain a year (``ghsl_2023_release``) ahead of the real one.
-    """
-    for text in candidates:
-        if not text:
-            continue
-        found = _YEAR_RE.findall(text)
-        if found:
-            return int(found[-1])
-    return None
+# Shared with the reshaped downloads, which date columns the same way.
+from analytics.reshape import year_from_text as _year_from_text
 
 
 def column_years(selection, payload: dict, columns: list[str]) -> dict[str, int | None]:

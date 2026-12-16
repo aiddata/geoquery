@@ -619,3 +619,99 @@ class LegacyRequestDetailView(APIView):
         )
         data.update(legacy_request_links(obj))
         return Response(data)
+
+
+# --- Reshaped results downloads (GEO-182) ---------------------------------
+
+# Bytes buffered before a chunk of the reshaped CSV is sent.
+RESHAPE_CHUNK_BYTES = 64 * 1024
+
+
+def _reshaped_chunks(csv_path, shape, request_obj):
+    """The reshaped CSV as encoded chunks, read one input row at a time.
+
+    Raises ValueError (before anything is yielded) if the columns cannot be
+    reshaped; the view turns that into a 409.
+    """
+    import csv
+    import io
+
+    from analytics import reshape
+    from analytics.reshape_columns import column_info
+
+    f = open(csv_path, newline="", encoding="utf-8")
+    try:
+        reader = csv.DictReader(f)
+        header = reader.fieldnames or []
+        layout = reshape.make_layout(header, column_info(request_obj, header))
+    except BaseException:
+        f.close()
+        raise
+    if shape == "long":
+        out_header, rows = reshape.long_header(layout), reshape.long_rows
+    else:
+        out_header, rows = reshape.panel_header(layout), reshape.panel_rows
+
+    def chunks():
+        with f:
+            buf = io.StringIO()
+            writer = csv.writer(buf)
+            writer.writerow(out_header)
+            for row in reader:
+                writer.writerows(rows(row, layout))
+                if buf.tell() >= RESHAPE_CHUNK_BYTES:
+                    yield buf.getvalue().encode("utf-8")
+                    buf.seek(0)
+                    buf.truncate()
+            if buf.tell():
+                yield buf.getvalue().encode("utf-8")
+
+    return chunks()
+
+
+async def _async_chunks(sync_chunks):
+    """Serve a synchronous chunk generator from an async iterator.
+
+    Under ASGI, Django reads a *synchronous* streaming iterator into a list
+    before sending any of it, which for a large results file would hold the
+    whole reshaped CSV in memory. Pulling each chunk in a worker thread keeps
+    it streaming.
+    """
+    from asgiref.sync import sync_to_async
+
+    get = sync_to_async(lambda: next(sync_chunks, None), thread_sensitive=False)
+    while (chunk := await get()) is not None:
+        yield chunk
+
+
+def request_reshape(request, pk):
+    """GET /api/analytics/requests/{id}/reshape/?shape=long|panel
+
+    The request's results CSV reshaped as it streams: ``long`` has one row per
+    value, ``panel`` one row per feature per date (analytics.reshape). Access
+    is by UUID alone, like RequestDetailView. Only completed requests whose
+    results CSV is on disk can be reshaped.
+    """
+    from django.http import HttpResponseNotAllowed, JsonResponse, StreamingHttpResponse
+
+    from analytics.reshape import SHAPES
+
+    if request.method != "GET":
+        return HttpResponseNotAllowed(["GET"])
+    shape = request.GET.get("shape")
+    if shape not in SHAPES:
+        return JsonResponse({"error": f"shape must be one of: {', '.join(SHAPES)}"}, status=400)
+
+    req = Request.objects.filter(id=pk).first()
+    csv_path = settings.REQUESTS_DIR / str(pk) / f"{pk}_results.csv"
+    if req is None or req.status != 1 or not csv_path.is_file():
+        return JsonResponse({"error": "Not found"}, status=404)
+
+    try:
+        chunks = _reshaped_chunks(csv_path, shape, req)
+    except ValueError:
+        return JsonResponse({"error": "These results can't be reshaped."}, status=409)
+
+    response = StreamingHttpResponse(_async_chunks(chunks), content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = f'attachment; filename="{pk}_results_{shape}.csv"'
+    return response

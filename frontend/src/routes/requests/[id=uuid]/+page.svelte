@@ -263,6 +263,22 @@
 									The GeoPackage has your features' boundaries, for mapping your results in GIS software. It's a separate download from the results zip.
 								</p>
 							{/if}
+							<div class="flex flex-col gap-2">
+								<div class="flex flex-wrap items-center gap-2">
+									<span class="text-sm font-medium">Reshape results:</span>
+									<Button variant="outline" size="sm" href={`/api/analytics/requests/${request.id}/reshape/?shape=long`}>
+										<Download />
+										Long CSV
+									</Button>
+									<Button variant="outline" size="sm" href={`/api/analytics/requests/${request.id}/reshape/?shape=panel`}>
+										<Download />
+										Panel CSV
+									</Button>
+								</div>
+								<p class="text-sm text-muted-foreground">
+									Long: one row per value, with its dataset, date and measure. Panel: one row per feature per year or month, with a column per dataset measure.
+								</p>
+							</div>
 							{#if vizError}
 								<p class="text-sm text-destructive" role="alert">{vizError}</p>
 							{/if}
