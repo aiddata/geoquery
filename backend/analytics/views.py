@@ -709,8 +709,8 @@ def request_reshape(request, pk):
 
     try:
         chunks = _reshaped_chunks(csv_path, shape, req)
-    except ValueError as exc:
-        return JsonResponse({"error": f"These results can't be reshaped: {exc}"}, status=409)
+    except ValueError:
+        return JsonResponse({"error": "These results can't be reshaped."}, status=409)
 
     response = StreamingHttpResponse(_async_chunks(chunks), content_type="text/csv; charset=utf-8")
     response["Content-Disposition"] = f'attachment; filename="{pk}_results_{shape}.csv"'
