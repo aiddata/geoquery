@@ -28,6 +28,7 @@ EXPECTED_PROCESSOR_NAMES = {
     "ged261_dynamic_filter_and_agg",
     "acled_dynamic_filter_and_agg",
     "landmarkmap_filter_and_agg",
+    "ibtracs_v04r01_dynamic_filter_and_agg",
 }
 
 
