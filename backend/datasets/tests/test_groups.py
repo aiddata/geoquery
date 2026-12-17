@@ -51,10 +51,12 @@ def group_json(**overrides):
 class GroupExpansionTests(SimpleTestCase):
     def test_defaults_are_merged_and_member_fields_win(self):
         data = group_json()
-        data["members"][0]["license"] = "CC BY-NC 4.0"
+        data["defaults"]["variable_description"] = "people"
+        data["members"][0]["variable_description"] = "people per km²"
         members = expand_dataset_group(data)
         self.assertEqual(len(members), 4)
-        self.assertEqual(members[0]["license"], "CC BY-NC 4.0")
+        self.assertEqual(members[0]["variable_description"], "people per km²")
+        self.assertEqual(members[1]["variable_description"], "people")
         self.assertEqual(members[1]["license"], "CC BY 4.0")
         self.assertEqual(members[1]["type"], "raster")
         self.assertNotIn("dimensions", members[0])
@@ -124,6 +126,49 @@ class GroupValidationTests(SimpleTestCase):
             expand_dataset_group(data)
         for fragment in fragments:
             self.assertIn(fragment, str(ctx.exception))
+
+    def test_shared_fields_must_match(self):
+        data = group_json()
+        data["members"][0]["license"] = "CC BY-NC 4.0"
+        data["members"][1]["source_name"] = "Other"
+        self.assertInvalid(
+            data,
+            "license differs between members: 'CC BY 4.0', 'CC BY-NC 4.0'",
+            "source_name differs between members: 'Other', None",
+        )
+
+    def test_blank_citations_do_not_count_as_different(self):
+        data = group_json()
+        data["defaults"].pop("citation", None)
+        for i, member in enumerate(data["members"]):
+            member.pop("citation", None)
+            if i < 2:
+                member["citation"] = ["", "  "][i]
+        expand_dataset_group(data)
+
+    def test_differing_citations_need_a_group_citation(self):
+        data = group_json()
+        data["members"][0]["citation"] = "A (2025)"
+        self.assertInvalid(data, "members have different citations; set group.citation")
+        data["group"]["citation"] = "A and B (2025)"
+        members = expand_dataset_group(data)
+        self.assertEqual(members[0]["citation"], "A (2025)")
+        self.assertEqual(members[0]["other"]["group"]["citation"], "A and B (2025)")
+        self.assertNotIn("source_url", members[0]["other"]["group"])
+
+    def test_group_overrides_must_be_strings(self):
+        data = group_json()
+        data["group"]["source_url"] = ["https://a"]
+        self.assertInvalid(data, "group.source_url must be a string")
+
+    def test_units_notes_and_source_url_may_differ(self):
+        data = group_json()
+        data["members"][0]["variable_description"] = "mm"
+        data["members"][0]["details"] = "Notes"
+        data["members"][0]["source_url"] = "https://a"
+        member = expand_dataset_group(data)[0]
+        self.assertEqual(member["variable_description"], "mm")
+        self.assertEqual(member["source_url"], "https://a")
 
     def test_non_dict_order_is_rejected(self):
         data = group_json()
@@ -299,14 +344,65 @@ class SummaryGroupFieldTests(ReplicaReadsTestMixin, TestCase):
 
 
 class GroupEndpointTests(ReplicaReadsTestMixin, TestCase):
-    def member(self, name, sex, years, measures, public=True, order=None):
+    def test_nothing_varies_for_a_uniform_group(self):
+        self.member("wp_f", "Female", [2015], ["sum"])
+        self.member("wp_m", "Male", [2015], ["sum"])
+        data = self.get()
+        self.assertEqual(data["varies"], [])
+        self.assertEqual(data["citation"], "WorldPop (2025)")
+        self.assertNotIn("variable_description", data["members"][0])
+
+    def test_differing_metadata_is_listed_per_member(self):
+        self.member("wp_f", "Female", [2015], ["sum"], variable_description="mm",
+                    details="From A", other={"resolution": "0.5"}, citation="A (2025)",
+                    source_url="https://a", group={"citation": "A and B (2025)"})
+        self.member("wp_m", "Male", [2015], ["sum"], variable_description="°C",
+                    details="From B", citation="B (2025)", source_url="https://b")
+        data = self.get()
+        self.assertEqual(
+            data["varies"],
+            ["variable_description", "details", "resolution", "citation", "source_url"],
+        )
+        self.assertEqual(data["citation"], "A and B (2025)")
+        for field in ("variable_description", "details", "resolution", "source_url"):
+            self.assertIsNone(data[field], field)
+        by = {m["name"]: m for m in data["members"]}
+        self.assertEqual(by["wp_f"]["variable_description"], "mm")
+        self.assertEqual(by["wp_m"]["variable_description"], "°C")
+        self.assertEqual(by["wp_f"]["resolution"], 0.5)
+        self.assertEqual(by["wp_m"]["resolution"], 0.0083)
+        self.assertEqual(by["wp_f"]["citation"], "A (2025)")
+        self.assertEqual(by["wp_m"]["source_url"], "https://b")
+
+    def test_blank_and_missing_values_do_not_vary(self):
+        self.member("wp_f", "Female", [2015], ["sum"], details="")
+        self.member("wp_m", "Male", [2015], ["sum"], details="  ")
+        self.member("wp_x", "Both", [2015], ["sum"])
+        self.assertEqual(self.get()["varies"], [])
+
+    def test_matching_fields_stay_shared_when_others_vary(self):
+        self.member("wp_f", "Female", [2015], ["sum"], variable_description="people")
+        self.member("wp_m", "Male", [2015], ["sum"], variable_description="people",
+                    details="Adjusted")
+        data = self.get()
+        self.assertEqual(data["varies"], ["details"])
+        self.assertEqual(data["variable_description"], "people")
+        by = {m["name"]: m for m in data["members"]}
+        self.assertEqual(by["wp_m"]["details"], "Adjusted")
+        self.assertNotIn("variable_description", by["wp_m"])
+
+    def member(self, name, sex, years, measures, public=True, order=None,
+               other=None, group=None, **fields):
         ds = Dataset.objects.create(
             name=name, path=f"/d/{name}", active=True, public=public, type="raster",
-            title=f"WorldPop test: {sex}", citation="WorldPop (2025)", temporal_type="year",
+            title=f"WorldPop test: {sex}", temporal_type="year",
+            **{"citation": "WorldPop (2025)", **fields},
             other={
                 "group": {**GROUP, "dimensions": {"Sex": sex},
-                          **({} if order is None else {"order": order})},
+                          **({} if order is None else {"order": order}),
+                          **(group or {})},
                 "resolution": "0.0083",
+                **(other or {}),
             },
         )
         for y in years:

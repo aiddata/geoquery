@@ -3,7 +3,7 @@
  * extra dimensions (e.g. WorldPop by sex and age band). Members stay
  * ordinary datasets; everything here is presentation and cart bookkeeping.
  */
-import type { DatasetGroupDetail, DatasetGroupMember, DatasetSummary } from '#lib/api.js';
+import type { DatasetGroupDetail, DatasetGroupMember, DatasetSummary, VaryingField } from '#lib/api.js';
 import type { CartItem } from '#lib/stores/cart.js';
 import { entryColumns } from './outputColumns.js';
 import { compactPeriods } from './periods.js';
@@ -295,3 +295,67 @@ export function groupSummaryLine(items: CartItem[], order: Record<string, string
 	parts.push(`${measures.join(', ')} → ${columns.toLocaleString()} column${columns === 1 ? '' : 's'}`);
 	return parts.join(' · ');
 }
+
+// ── Metadata that differs between members ─────────────────────
+
+type VaryShape = Pick<DatasetGroupDetail, 'order' | 'members' | 'varies'>;
+
+/** Whether the group's members have different values of the field. */
+export const groupVaries = (d: Pick<DatasetGroupDetail, 'varies'>, field: VaryingField) =>
+	(d.varies ?? []).includes(field);
+
+/**
+ * The dimension a varying field follows: the first whose every value gives a
+ * single value of the field among the members carrying it. Null when the
+ * field doesn't vary, or when no one dimension determines it.
+ */
+export function varyingBy(d: VaryShape, field: VaryingField): string | null {
+	if (!groupVaries(d, field)) return null;
+	for (const [dim, values] of Object.entries(d.order)) {
+		const consistent =
+			values.length > 0 &&
+			values.every(
+				(value) => new Set(d.members.filter((m) => m.dimensions[dim] === value).map((m) => m[field] || null)).size <= 1
+			);
+		if (consistent) return dim;
+	}
+	return null;
+}
+
+/**
+ * {dimension value: the field's value}, in the dimension's order. Empty or
+ * missing values are null; values no member carries are left out.
+ */
+export function valuesByDimension(
+	d: VaryShape,
+	field: VaryingField,
+	dim: string,
+	format: (v: string | number) => string | null = String
+): Record<string, string | null> {
+	const out: Record<string, string | null> = {};
+	for (const value of d.order[dim] ?? []) {
+		const member = d.members.find((m) => m.dimensions[dim] === value);
+		if (!member) continue;
+		const raw = member[field];
+		out[value] = raw == null || raw === '' ? null : format(raw);
+	}
+	return out;
+}
+
+/**
+ * Per-value metadata as one line, values that share a field value merged in
+ * order of first appearance: "CH4, CO: 0.05°; NO2: 0.02°". Values with no
+ * field value are left out.
+ */
+export function groupedList(byValue: Record<string, string | null>, separator = '; '): string {
+	const merged = new Map<string, string[]>();
+	for (const [value, text] of Object.entries(byValue)) {
+		if (!text) continue;
+		merged.set(text, [...(merged.get(text) ?? []), value]);
+	}
+	return [...merged].map(([text, values]) => `${values.join(', ')}: ${text}`).join(separator);
+}
+
+/** How many datasets the entries hold: each member of a group counts, as on the boundary page. */
+export const datasetCount = (entries: DatasetEntry[]) =>
+	entries.reduce((n, e) => n + entryDatasets(e).length, 0);

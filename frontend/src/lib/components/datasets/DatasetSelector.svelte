@@ -20,6 +20,7 @@
 		entryKey,
 		entryMatchesSearch,
 		entryTitle,
+		datasetCount,
 		groupKey,
 		type DatasetEntry,
 		type GroupEntry
@@ -218,7 +219,7 @@
 				<Tooltip.Content>Sorted {directionLabel}</Tooltip.Content>
 			</Tooltip.Root>
 			<span class="ml-auto tabular-nums text-muted-foreground" aria-live="polite">
-				{filteredEntries.length} of {entries.length} datasets
+				{datasetCount(filteredEntries)} of {datasetCount(entries)} datasets
 			</span>
 		</div>
 		{#if anyPartial}

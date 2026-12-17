@@ -15,9 +15,11 @@
 		selected: string[];
 		onChange: (selected: string[]) => void;
 		missing?: boolean;
+		/** A second line per value, e.g. its units when they differ by this dimension */
+		hints?: Record<string, string | null>;
 	}
 
-	let { name, values, selected, onChange, missing = false }: Props = $props();
+	let { name, values, selected, onChange, missing = false, hints }: Props = $props();
 
 	// Shift-click selects a range from the last value clicked
 	let lastClicked = $state<number | null>(null);
@@ -65,12 +67,17 @@
 				</div>
 				{#each values as value, i (value)}
 					<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-					<div class="flex cursor-pointer items-center gap-2" onclick={(e) => toggle(i, e)}>
+					<div class="flex cursor-pointer gap-2 {hints ? 'items-start' : 'items-center'}" onclick={(e) => toggle(i, e)}>
 						<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 						<span onclick={(e) => { e.stopPropagation(); toggle(i, e); }}>
-							<Checkbox checked={selected.includes(value)} onCheckedChange={() => {}} aria-label="{name}: {value}" />
+							<Checkbox checked={selected.includes(value)} onCheckedChange={() => {}} aria-label={hints?.[value] ? `${name}: ${value} (${hints[value]})` : `${name}: ${value}`} />
 						</span>
-						<Label class="cursor-pointer select-none text-xs font-normal">{value}</Label>
+						<div class="flex min-w-0 flex-col">
+							<Label class="cursor-pointer select-none text-xs font-normal">{value}</Label>
+							{#if hints?.[value]}
+								<span class="text-[11px] leading-tight text-muted-foreground">{hints[value]}</span>
+							{/if}
+						</div>
 					</div>
 				{/each}
 			</div>

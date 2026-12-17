@@ -381,12 +381,21 @@ export async function fetchDatasetDetail(datasetName: string): Promise<DatasetDe
 	return response.json();
 }
 
+/** Group metadata a member may have its own value for */
+export type VaryingField = 'variable_description' | 'details' | 'resolution' | 'citation' | 'source_url';
+
 export interface DatasetGroupMember {
 	name: string;
 	title: string | null;
 	dimensions: Record<string, string>;
 	/** Period label (as in DatasetGroupDetail.resources[].name) → this member's resource name */
 	resource_names: Record<string, string>;
+	/** Present only for fields listed in DatasetGroupDetail.varies */
+	variable_description?: string | null;
+	details?: string | null;
+	resolution?: number | null;
+	citation?: string | null;
+	source_url?: string | null;
 }
 
 /**
@@ -398,6 +407,12 @@ export interface DatasetGroupMember {
 export interface DatasetGroupDetail extends Omit<DatasetDetail, 'id' | 'filters' | 'outcomes'> {
 	order: Record<string, string[]>;
 	members: DatasetGroupMember[];
+	/**
+	 * Fields whose value differs between members. For these the shared value
+	 * is the group's stand-in (citation, source_url) or null, and members[]
+	 * carry their own.
+	 */
+	varies?: VaryingField[];
 }
 
 export async function fetchDatasetGroup(name: string): Promise<DatasetGroupDetail> {

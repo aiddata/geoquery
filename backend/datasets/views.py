@@ -186,6 +186,11 @@ class DatasetDetailView(generics.RetrieveAPIView):
         )
 
 
+def _blank_to_none(value):
+    """Treat empty and whitespace-only strings as missing, so they don't count as a difference."""
+    return (value.strip() or None) if isinstance(value, str) else value
+
+
 class DatasetGroupView(APIView):
     """One dataset group (GEO-52): its members' shared options.
 
@@ -199,6 +204,11 @@ class DatasetGroupView(APIView):
     # Detail fields that belong to one dataset, not the group
     _MEMBER_ONLY = ("id", "name", "title", "description", "resources",
                     "extract_types", "filters", "outcomes")
+    # Metadata a member may have its own value for. When members differ, the
+    # group shows its stand-in (citation, source_url) or nothing, lists the
+    # field in `varies`, and each member entry carries its own value.
+    _MAY_VARY = ("variable_description", "details", "resolution", "citation", "source_url")
+    _GROUP_OVERRIDES = ("citation", "source_url")
 
     def get(self, request, name):
         members = list(
@@ -264,6 +274,12 @@ class DatasetGroupView(APIView):
                 for dims, d in zip(member_dims, details)
             ],
         )
+        varies = [f for f in self._MAY_VARY if len({_blank_to_none(d.get(f)) for d in details}) > 1]
+        for field in varies:
+            data[field] = group.get(field) if field in self._GROUP_OVERRIDES else None
+        data["varies"] = varies
+        for entry, d in zip(data["members"], details):
+            entry.update({field: d.get(field) for field in varies})
         return Response(data)
 
 

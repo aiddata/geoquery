@@ -1,8 +1,12 @@
 import { describe, expect, test } from 'bun:test';
-import type { DatasetGroupDetail, DatasetSummary } from '#lib/api.js';
+import type { DatasetGroupDetail, DatasetGroupMember, DatasetSummary, VaryingField } from '#lib/api.js';
 import type { CartItem } from '#lib/stores/cart.js';
 import {
 	buildEntries,
+	datasetCount,
+	groupedList,
+	valuesByDimension,
+	varyingBy,
 	emptyGroupSelection,
 	entryCoverage,
 	entryInCategory,
@@ -295,5 +299,72 @@ describe('groupCartItems without a measure', () => {
 		const sel = { extractTypes: [], resources: ['2015'], dimensions: { Sex: ['Male'], 'Age band': ['0–1'] } };
 		expect(groupCartItems(detail(), sel, [])).toEqual([]);
 		expect(groupColumns(detail(), sel)).toBe(0);
+	});
+});
+
+describe('member metadata that varies', () => {
+	const m = (name: string, dims: Record<string, string>, extra: Partial<DatasetGroupMember> = {}): DatasetGroupMember => ({
+		name, title: null, dimensions: dims, resource_names: {}, ...extra
+	});
+	const VARIABLE = { Variable: ['Precipitation', 'Temperature'] };
+	const cru = {
+		order: VARIABLE,
+		varies: ['variable_description'] as VaryingField[],
+		members: [
+			m('pre', { Variable: 'Precipitation' }, { variable_description: 'mm' }),
+			m('tmp', { Variable: 'Temperature' }, { variable_description: '°C' })
+		]
+	};
+	const TWO = { Source: ['GEBCO', 'SRTM'], Variable: ['Elevation', 'Slope'] };
+	const terrain = (units: string[]) => ({
+		order: TWO,
+		varies: ['variable_description'] as VaryingField[],
+		members: [
+			m('a', { Source: 'GEBCO', Variable: 'Elevation' }, { variable_description: units[0] }),
+			m('b', { Source: 'GEBCO', Variable: 'Slope' }, { variable_description: units[1] }),
+			m('c', { Source: 'SRTM', Variable: 'Elevation' }, { variable_description: units[2] }),
+			m('d', { Source: 'SRTM', Variable: 'Slope' }, { variable_description: units[3] })
+		]
+	});
+
+	test('a field that does not vary follows no dimension', () => {
+		expect(varyingBy(cru, 'details')).toBeNull();
+		expect(varyingBy({ ...cru, varies: undefined }, 'variable_description')).toBeNull();
+	});
+
+	test('units follow the one dimension', () => {
+		expect(varyingBy(cru, 'variable_description')).toBe('Variable');
+		expect(valuesByDimension(cru, 'variable_description', 'Variable')).toEqual({ Precipitation: 'mm', Temperature: '°C' });
+	});
+
+	test('with two dimensions, the one that determines the field', () => {
+		expect(varyingBy(terrain(['m', 'degrees', 'm', 'degrees']), 'variable_description')).toBe('Variable');
+		expect(varyingBy(terrain(['m', 'degrees', 'degrees', 'm']), 'variable_description')).toBeNull();
+	});
+
+	test('values are formatted and empty ones are null', () => {
+		const d = {
+			order: VARIABLE,
+			varies: ['resolution', 'details'] as VaryingField[],
+			members: [
+				m('pre', { Variable: 'Precipitation' }, { resolution: 0.5, details: '' }),
+				m('tmp', { Variable: 'Temperature' }, { resolution: 0.25, details: 'Notes' })
+			]
+		};
+		expect(valuesByDimension(d, 'resolution', 'Variable', (v) => `${v}°`)).toEqual({ Precipitation: '0.5°', Temperature: '0.25°' });
+		expect(valuesByDimension(d, 'details', 'Variable')).toEqual({ Precipitation: null, Temperature: 'Notes' });
+	});
+
+	test('groupedList merges values that share a field value', () => {
+		expect(groupedList({ CH4: '0.05°', CO: '0.05°', NO2: '0.02°', SO2: null })).toBe('CH4, CO: 0.05°; NO2: 0.02°');
+		expect(groupedList({ A: 'x', B: 'y' }, '\n')).toBe('A: x\nB: y');
+		expect(groupedList({ A: null })).toBe('');
+	});
+
+	test('datasetCount counts every member of a group', () => {
+		const entries = buildEntries([summary('plain'), member('wp_f0', 'Female', '0–1'), member('wp_m0', 'Male', '0–1')]);
+		expect(entries.length).toBe(2);
+		expect(datasetCount(entries)).toBe(3);
+		expect(datasetCount([])).toBe(0);
 	});
 });
