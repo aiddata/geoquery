@@ -6,7 +6,7 @@ import {
 	numericValue,
 	pearsonCorrelation,
 	pearsonMatrix
-} from '#lib/viz.js';
+} from './viz.js';
 
 function payload(features: Record<string, Record<string, string | number | null>>): VizPayload {
 	const columns = [...new Set(Object.values(features).flatMap((f) => Object.keys(f)))];
