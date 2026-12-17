@@ -22,6 +22,8 @@
 		groupStarted,
 		selectionFromItems,
 		selectionMatchesItems,
+		valuesByDimension,
+		varyingBy,
 		type GroupSelection
 	} from '#lib/utils/datasetGroups.js';
 
@@ -113,6 +115,12 @@
 	const partialItems = $derived(partial && detail ? groupItemsIn(detail, $cart) : []);
 	const partialCount = $derived(partialItems.length);
 	const partialColumns = $derived(partialItems.reduce((n, i) => n + entryColumns(i), 0));
+
+	// Units, when they differ by one dimension, are shown under its values
+	const unitsDim = $derived(detail ? varyingBy(detail, 'variable_description') : null);
+	const unitHints = $derived(
+		detail && unitsDim ? valuesByDimension(detail, 'variable_description', unitsDim) : undefined
+	);
 </script>
 
 {#if loadError}
@@ -198,6 +206,7 @@
 				<DimensionCard
 					name={dim}
 					{values}
+					hints={dim === unitsDim ? unitHints : undefined}
 					selected={selection.dimensions[dim] ?? []}
 					missing={started && !!missing?.dimensions.includes(dim)}
 					onChange={(picked) => apply({ ...selection, dimensions: { ...selection.dimensions, [dim]: picked } })}

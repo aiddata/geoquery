@@ -434,6 +434,34 @@ def is_dataset_group(data: dict) -> bool:
     return isinstance(data, dict) and data.get("type") == "dataset_group"
 
 
+# A group's members must agree on these; the group page shows one value of each
+GROUP_SHARED_FIELDS = ("source_name", "license", "license_url", "type")
+# Group-level stand-ins the group page shows when members' own values differ;
+# members keep their own, which downloads, request docs and the MCP use
+GROUP_OVERRIDE_KEYS = ("citation", "source_url")
+
+
+def _member_consistency_errors(members: list[dict], group: dict) -> list[str]:
+    """Problems with what a group's members must share. A missing value counts
+    as a value, so a licence on one member and none on another is reported."""
+    errors = []
+    for field in GROUP_SHARED_FIELDS:
+        values = sorted({repr(m.get(field)) for m in members})
+        if len(values) > 1:
+            errors.append(f"{field} differs between members: {', '.join(values)}")
+    for key in GROUP_OVERRIDE_KEYS:
+        if key in group and not isinstance(group[key], str):
+            errors.append(f"group.{key} must be a string")
+    # Blank counts as missing; repr keeps a malformed (e.g. list) citation hashable
+    citations = {
+        (c.strip() or None) if isinstance(c, str) else None if c is None else repr(c)
+        for c in (m.get("citation") for m in members)
+    }
+    if len(citations) > 1 and not group.get("citation"):
+        errors.append("members have different citations; set group.citation")
+    return errors
+
+
 def expand_dataset_group(data: dict) -> list[dict]:
     """Validate a group ingest JSON and return one ingest dict per member.
 
@@ -500,6 +528,7 @@ def expand_dataset_group(data: dict) -> list[dict]:
             seen_combos[combo] = label
 
     group_meta = {k: group.get(k) for k in ("name", "title", "description", "order")}
+    group_meta.update({k: group[k] for k in GROUP_OVERRIDE_KEYS if k in group})
     group_title = group.get("title") or name
     expanded = []
     if not errors:
@@ -520,6 +549,7 @@ def expand_dataset_group(data: dict) -> list[dict]:
                 "group": {**group_meta, "dimensions": dict(member["dimensions"])},
             }
             expanded.append(merged)
+        errors.extend(_member_consistency_errors(expanded, group))
 
     if errors:
         raise DatasetGroupError(
