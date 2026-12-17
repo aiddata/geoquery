@@ -17,6 +17,7 @@ from guardian.shortcuts import assign_perm
 from analytics.models import ProcessingOption
 from catalog.models import Catalog
 from datasets.ingest import DatasetGroupError, expand_dataset_group, ingest_dataset_group
+from datasets.measures import group_measure_description
 from datasets.models import Dataset, DatasetResource
 from datasets.serializers import DatasetSummarySerializer
 from geoquery.testing import ReplicaReadsTestMixin
@@ -380,6 +381,16 @@ class GroupEndpointTests(ReplicaReadsTestMixin, TestCase):
         self.member("wp_x", "Both", [2015], ["sum"])
         self.assertEqual(self.get()["varies"], [])
 
+    def test_measures_worded_per_member_get_a_generic_label(self):
+        self.member("wp_f", "Female", [2015], ["mean", "count"], measure_descriptions={
+            "mean": "Average CH4 {{{The average CH4, in ppbv.}}}", "count": "cells"})
+        self.member("wp_m", "Male", [2015], ["mean", "count"], measure_descriptions={
+            "mean": "Average NO2 {{{The average NO2, in µmol/m².}}}", "count": "cells"})
+        types = {t["short_name"]: t["description"] for t in self.get()["extract_types"]}
+        self.assertEqual(types["mean"], group_measure_description("mean"))
+        self.assertTrue(types["mean"].startswith("Average {{{"))
+        self.assertEqual(types["count"], "cells")
+
     def test_matching_fields_stay_shared_when_others_vary(self):
         self.member("wp_f", "Female", [2015], ["sum"], variable_description="people")
         self.member("wp_m", "Male", [2015], ["sum"], variable_description="people",
@@ -392,7 +403,7 @@ class GroupEndpointTests(ReplicaReadsTestMixin, TestCase):
         self.assertNotIn("variable_description", by["wp_m"])
 
     def member(self, name, sex, years, measures, public=True, order=None,
-               other=None, group=None, **fields):
+               other=None, group=None, measure_descriptions=None, **fields):
         ds = Dataset.objects.create(
             name=name, path=f"/d/{name}", active=True, public=public, type="raster",
             title=f"WorldPop test: {sex}", temporal_type="year",
@@ -417,7 +428,8 @@ class GroupEndpointTests(ReplicaReadsTestMixin, TestCase):
             )
         for m in measures:
             ProcessingOption.objects.create(
-                dataset=ds, short_name=m, function="zonal_stats", active=True, public=True
+                dataset=ds, short_name=m, function="zonal_stats", active=True, public=True,
+                description=(measure_descriptions or {}).get(m, ""),
             )
         return ds
 

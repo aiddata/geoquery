@@ -12,6 +12,7 @@ from catalog.access import visible_datasets, visible_feature_collections
 
 from features.models import FeatureCollection
 
+from .measures import group_measure_description
 from .models import Dataset
 from .serializers import DatasetDetailSerializer, DatasetSummarySerializer, group_of
 
@@ -234,6 +235,14 @@ class DatasetGroupView(APIView):
             *({period(r) for r in d["resources"]} for d in details)
         )
 
+        # Members word a measure for their own variable; when they differ the
+        # group shows a generic label, and units come from the dimension values
+        descriptions = {
+            short_name: {t["description"] for d in details for t in d["extract_types"]
+                         if t["short_name"] == short_name}
+            for short_name in shared_types
+        }
+
         base = details[0]
         # Group metadata comes from the first member that declares an order
         groups = [group_of(m) for m in members]
@@ -260,7 +269,11 @@ class DatasetGroupView(APIView):
             title=group.get("title"),
             description=group.get("description"),
             order=order,
-            extract_types=[t for t in base["extract_types"] if t["short_name"] in shared_types],
+            extract_types=[
+                t if len(descriptions[t["short_name"]]) == 1
+                else {**t, "description": group_measure_description(t["short_name"])}
+                for t in base["extract_types"] if t["short_name"] in shared_types
+            ],
             resources=resources,
             temporal_start=min(times) if times else None,
             temporal_end=max(times) if times else None,
