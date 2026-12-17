@@ -54,6 +54,8 @@ To view the documentation in your web browser, follow the following steps:
 - Visit http://127.0.0.1:8001 in your browser
 - Changes to files in `/docs` will render live in your browser!
 
+## License
 
-
-.
+- **Code:** BSD 3-Clause License. See [LICENSE](LICENSE).
+- **Documentation** (`/docs`, published at [geoquery.aiddata.wm.edu](https://geoquery.aiddata.wm.edu/about/)): Creative Commons Attribution 4.0 International (CC BY 4.0). See [LICENSE-docs](LICENSE-docs).
+- **Data:** the datasets and boundaries GeoQuery serves come from third-party providers, each under its own license. Each one's license and citation are in the [data documentation](https://geoquery.aiddata.wm.edu/about/data/).

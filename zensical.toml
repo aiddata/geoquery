@@ -43,7 +43,8 @@ repo_name = "aiddata/geoquery"
 #
 # Read more: https://zensical.org/docs/setup/basics/#copyright
 copyright = """
-Copyright &copy; 2026 AidData
+Copyright &copy; 2026 AidData &middot; Documentation licensed under
+<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>
 """
 
 # Zensical supports both implicit navigation and explicitly defined navigation.
