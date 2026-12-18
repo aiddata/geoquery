@@ -34,19 +34,26 @@ button, select, input { font: inherit; }
 	background: var(--map-bg);
 }
 
-[data-display-mode='fullscreen'] #app { height: 100vh; max-height: none; }
+[data-display-mode='fullscreen'] #app { height: var(--fullscreen-height, 100vh); max-height: none; }
 
 header {
 	display: flex;
 	flex: 0 0 auto;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: .5rem;
+	flex-direction: column;
+	gap: .45rem;
 	padding: .55rem .7rem;
 	border-bottom: 1px solid var(--map-line);
 }
 
-header h1 { min-width: 10rem; flex: 1 1 14rem; margin: 0; font-size: .92rem; font-weight: 650; }
+/* Title on the left, Expand across from it on the right. */
+#titlebar { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; }
+#fullscreen { flex: 0 0 auto; }
+header h1 { min-width: 0; flex: 1 1 auto; margin: 0; font-size: .92rem; font-weight: 650; }
+
+/* The options stay on one line; a narrow frame scrolls them rather than wrapping. */
+#options { display: flex; flex-wrap: nowrap; align-items: center; gap: .75rem; overflow-x: auto; }
+#options label { flex: 0 0 auto; white-space: nowrap; }
+#options select { max-width: 14rem; }
 label { display: inline-flex; align-items: center; gap: .3rem; color: var(--map-muted); }
 select, button {
 	border: 1px solid var(--map-line);
@@ -58,8 +65,117 @@ select, button {
 button { cursor: pointer; }
 button:hover { filter: brightness(.97); }
 
-#yearbar { display: none; align-items: center; gap: .5rem; width: 100%; }
-#yearbar input { min-width: 5rem; flex: 1 1 auto; accent-color: var(--map-link); }
+/*
+ * The year slider, matching Map & Visualize's (VisualizeStep.svelte): a plain
+ * track with a tick per period, only the handle in the accent colour so it
+ * doesn't read as a range, and the year in bold beside it. GeoQuery's own
+ * colours, whatever theme the host sends, so it looks like the web app.
+ */
+#yearbar {
+	--gq-primary: #00795e;
+	--gq-fg: #00231b;
+	--gq-muted: #495965;
+	--gq-accent: #eaefed;
+	--thumb: 14px;
+	display: none;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+}
+[data-theme='dark'] #yearbar {
+	--gq-primary: #b79257;
+	--gq-fg: #fcfbfa;
+	--gq-muted: #d8dcdb;
+	--gq-accent: #3d5c52;
+}
+@media (prefers-contrast: more) {
+	#yearbar { --gq-muted: #2e3b44; }
+	[data-theme='dark'] #yearbar { --gq-muted: #eef0ef; }
+}
+.field-label { flex: 0 0 auto; font-size: 13px; font-weight: 700; color: var(--gq-muted); }
+.period-value {
+	flex: 0 0 auto;
+	font-family: 'Noto Sans', 'Helvetica Neue', Arial, sans-serif;
+	font-size: 14px;
+	font-weight: 700;
+	color: var(--gq-fg);
+	font-variant-numeric: tabular-nums;
+}
+.period-track { position: relative; flex: 1 1 auto; min-width: 5rem; height: 18px; }
+.period-track::before {
+	content: '';
+	position: absolute;
+	left: calc(var(--thumb) / 2);
+	right: calc(var(--thumb) / 2);
+	top: 50%;
+	height: 2px;
+	transform: translateY(-50%);
+	background: color-mix(in oklab, var(--gq-muted) 45%, transparent);
+}
+.period-tick {
+	position: absolute;
+	top: 50%;
+	left: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--at));
+	width: 2px;
+	height: 8px;
+	transform: translate(-50%, -50%);
+	background: var(--gq-muted);
+	border-radius: 1px;
+}
+.period-slider {
+	position: relative;
+	width: 100%;
+	height: 18px;
+	margin: 0;
+	background: transparent;
+	appearance: none;
+	-webkit-appearance: none;
+	cursor: pointer;
+}
+.period-slider::-webkit-slider-runnable-track { height: 18px; background: transparent; }
+.period-slider::-moz-range-track { height: 18px; background: transparent; }
+.period-slider::-webkit-slider-thumb {
+	-webkit-appearance: none;
+	width: var(--thumb);
+	height: var(--thumb);
+	margin-top: calc((18px - var(--thumb)) / 2);
+	border-radius: 9999px;
+	background: var(--gq-primary);
+	border: 2px solid var(--map-bg);
+	box-shadow: 0 0 0 1px var(--gq-primary);
+}
+.period-slider::-moz-range-thumb {
+	width: var(--thumb);
+	height: var(--thumb);
+	border-radius: 9999px;
+	background: var(--gq-primary);
+	border: 2px solid var(--map-bg);
+	box-shadow: 0 0 0 1px var(--gq-primary);
+}
+.period-slider:focus-visible { outline: none; }
+.period-slider:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 1px var(--gq-primary), 0 0 0 4px var(--gq-primary); }
+.period-slider:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 1px var(--gq-primary), 0 0 0 4px var(--gq-primary); }
+/* One period: the year as text, no slider (as the web app does). */
+#yearbar.single .period-track, #yearbar.single #play { display: none; }
+
+/* Ghost icon button, as the web app's map controls. */
+.icon-btn {
+	display: inline-flex;
+	flex: 0 0 auto;
+	align-items: center;
+	justify-content: center;
+	width: 32px;
+	height: 32px;
+	padding: 0;
+	border: 0;
+	border-radius: 6px;
+	background: transparent;
+	color: var(--gq-fg);
+}
+.icon-btn:hover { background: var(--gq-accent); filter: none; }
+/* SVG elements ignore the hidden attribute unless told to. */
+.icon-btn svg[hidden] { display: none; }
+.icon-btn:focus-visible { outline: 2px solid var(--gq-primary); outline-offset: 2px; }
 #map { min-height: 250px; flex: 1 1 360px; background: var(--map-surface); }
 
 #notice, #error { display: none; padding: .45rem .7rem; }
@@ -90,10 +206,11 @@ footer {
 a { color: var(--map-link); }
 .maplibregl-popup-content { color: #172033; font: inherit; padding: .5rem .6rem; }
 .maplibregl-popup-content b { display: block; }
+.maplibregl-popup-content small { display: block; color: #64748b; }
 
 @media (max-width: 560px) {
 	#app { min-height: 430px; }
-	header h1 { flex-basis: calc(100% - 5rem); }
-	header label { flex: 1 1 9rem; }
-	header select { min-width: 0; max-width: 10rem; }
+	#options select { max-width: 9rem; }
+	/* Kept for screen readers: the slider's name comes from it. */
+	.field-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }

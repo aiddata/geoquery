@@ -27,6 +27,7 @@
 		"dev": "vite dev",
 		"build": "vite build",
 		"build:mcp-map": "vite build --config vite.mcp-map.config.ts",
+		"dev:mcp-map": "vite --config vite.mcp-map.config.ts",
 		"preview": "vite preview",
 		"test": "bun test",
 		"prepare": "svelte-kit sync || echo ''",

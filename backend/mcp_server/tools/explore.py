@@ -9,16 +9,14 @@ and unlike ``show_map`` it needs no app support.
 
 Caps are deliberate and reported rather than silently applied. When a
 selection is too big the right move is to narrow it or hand the user
-``viz_url`` (when the caller may use /viz, a beta feature), which opens the
-whole thing in GeoQuery's own map -- not to page a million rows through a
-chat window.
+``viz_url``, a share link that opens the whole thing in the GeoQuery web
+app -- not to page a million rows through a chat window.
 """
 
 from __future__ import annotations
 
 import json
 from typing import Annotated
-from urllib.parse import quote
 
 from django.conf import settings
 from pydantic import Field
@@ -58,30 +56,27 @@ def attribution_for_selection(selection: Selection) -> dict:
     return attribution_for(selection.datasets, selection.feature_collections)
 
 
-def viz_url(selection: Selection, **params) -> str | None:
-    """Deep link into the web app showing exactly this selection.
+def viz_url(
+    selection: Selection,
+    payload: dict | None = None,
+    *,
+    col: str | None = None,
+    palette: str | None = None,
+    scheme: str | None = None,
+) -> str | None:
+    """A share link (``/app/<id>``) opening exactly this selection in the web app.
 
     The escape hatch for everything the caps cut off: every truncated result
     carries one, so "too much data for chat" always has an answer better than
-    "try a smaller query". None while /viz is a beta feature the caller lacks.
+    "try a smaller query". For a Map & Visualize (beta) user it opens the map
+    on ``col``; otherwise the selection's Explore step. See
+    ``mcp_server.data.share``.
     """
-    base = getattr(settings, "FRONTEND_BASE_URL", "").rstrip("/")
-    if not base or not selection.can_visualize:
-        return None
+    from mcp_server.data.share import share_url
 
-    if selection.request_id:
-        url = f"{base}/viz/{selection.request_id}"
-    else:
-        fc = ",".join(str(i) for i in selection.fc_ids)
-        po = ",".join(str(i) for i in selection.po_ids)
-        url = f"{base}/viz/explore?fc={fc}&po={po}"
-
-    query = "&".join(
-        f"{key}={quote(str(value))}" for key, value in params.items() if value
+    return share_url(
+        selection, payload, column=col, palette=palette, classification=scheme
     )
-    if not query:
-        return url
-    return f"{url}{'&' if '?' in url else '?'}{query}"
 
 
 def _select_columns(payload: dict, columns: list[str] | None, limit: int) -> list[str]:
@@ -333,9 +328,7 @@ def _table(
         "total_rows": len(ordered),
         "truncated": offset + len(page) < len(ordered),
         "viz_url": viz_url(
-            selection,
-            col=selected[0] if selected else None,
-            formula=formula,
+            selection, payload, col=selected[0] if selected else None
         ),
     }
 
@@ -379,9 +372,7 @@ def _long_table(
         "undated_columns": [col for col in selected if years.get(col) is None],
         "truncated": offset + len(page) < len(ordered),
         "viz_url": viz_url(
-            selection,
-            col=selected[0] if selected else None,
-            formula=formula,
+            selection, payload, col=selected[0] if selected else None
         ),
     }
 
@@ -434,7 +425,7 @@ def _geojson(selection, payload, features, selected, status, attribution) -> dic
         "geometry_omitted": over_cap,
         "truncated": over_cap,
         "bbox": payload.get("bbox"),
-        "viz_url": viz_url(selection, col=selected[0] if selected else None),
+        "viz_url": viz_url(selection, payload, col=selected[0] if selected else None),
     }
 
 

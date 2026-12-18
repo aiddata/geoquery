@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<title>MCP map · local host</title>
+		<link rel="stylesheet" href="./host.css" />
+	</head>
+	<body>
+		<aside id="controls">
+			<h1>MCP map · local host</h1>
+			<p class="hint">
+				Plays the chat client's part: calls <code>show_map</code> on the local MCP server and hands the result to the
+				map app in an iframe, over the same MCP Apps bridge Claude uses.
+			</p>
+
+			<section>
+				<label>Preset <select id="preset"></select></label>
+				<label class="stack">Arguments
+					<textarea id="args" rows="9" spellcheck="false"></textarea>
+				</label>
+				<div class="row">
+					<button id="call" type="button">Call show_map</button>
+					<button id="replay" type="button" title="Send the last result again without calling the server">Replay last</button>
+				</div>
+				<p id="status" class="hint"></p>
+			</section>
+
+			<section>
+				<h2>App source</h2>
+				<label><input type="radio" name="source" value="live" checked /> Live source (Vite, reloads on edit)</label>
+				<label><input type="radio" name="source" value="resource" /> Served resource (<code>ui://</code> via MCP, with its CSP)</label>
+			</section>
+
+			<section>
+				<h2>Host</h2>
+				<label>Theme <select id="theme"><option>light</option><option>dark</option></select></label>
+				<label>Width <select id="width">
+					<option value="720">720 (desktop chat)</option>
+					<option value="560">560 (narrow)</option>
+					<option value="375">375 (phone)</option>
+					<option value="0">fill</option>
+				</select></label>
+				<label><input id="styles" type="checkbox" checked /> Send host style variables</label>
+				<label><input id="strip-meta" type="checkbox" /> Drop <code>_meta</code> from the result (hosts that don't forward it)</label>
+				<label class="stack">Fullscreen sizing <select id="fullscreen-sizing">
+					<option value="app">App-sized, capped at viewport, sends maxHeight (claude.ai-like)</option>
+					<option value="app-nodims">App-sized, capped at viewport, no height hint</option>
+					<option value="host">Host fills the viewport (fixed height)</option>
+				</select></label>
+				<button id="fullscreen" type="button">Toggle fullscreen</button>
+			</section>
+
+			<section class="grow">
+				<h2>Bridge log <button id="clear-log" type="button" class="small">clear</button></h2>
+				<ol id="log"></ol>
+			</section>
+		</aside>
+
+		<main id="chat">
+			<div class="bubble user">Show me a map of this.</div>
+			<div class="bubble assistant">
+				<div id="tool-chip">show_map</div>
+				<div id="frame-wrap"></div>
+				<pre id="model-text"></pre>
+			</div>
+		</main>
+
+		<script type="module" src="./host.ts"></script>
+	</body>
+</html>

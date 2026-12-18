@@ -503,3 +503,23 @@ def share_id(recipe: dict, length: int = 10) -> str:
         n, r = divmod(n, len(_ALPHABET))
         chars.append(_ALPHABET[r])
     return "".join(chars)
+
+
+def save_share(recipe: dict) -> tuple[str, bool]:
+    """Store a recipe as a share link: (id, created).
+
+    The id comes from the recipe, so saving the same recipe again returns the
+    existing link rather than a new row. 10 characters; on the (vanishingly
+    unlikely) clash with a different recipe, the longer id. Raises
+    InvalidRecipe for anything that isn't a recipe. Does no catalog check:
+    a link is checked against the catalog as its viewer sees it when opened.
+    """
+    from analytics.models import SharedRecipe
+
+    recipe = normalize_recipe(recipe)
+    for length in (10, 16):
+        sid = share_id(recipe, length)
+        shared, created = SharedRecipe.objects.get_or_create(id=sid, defaults={"recipe": recipe})
+        if shared.recipe == recipe:
+            return sid, created
+    raise InvalidRecipe("Could not save the link.")
