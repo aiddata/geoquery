@@ -8,7 +8,7 @@ description: "GeoQuery 2.0 is live: a ground-up rebuild of AidData's free tool f
 
 # GeoQuery 2.0 is live
 
-Since 2014, GeoQuery has turned satellite and other spatial data into simple tables for researchers, with nearly 50,000 requests made on earlier versions. GeoQuery 2.0 is a ground-up rebuild of the platform, with a completely redesigned interface that easier than ever to use, and new processing backend that makes GeoQuery faster and ready to support our users for the next decade.
+Since 2014, GeoQuery has turned satellite and other spatial data into simple tables for researchers, with nearly 50,000 requests made on earlier versions. GeoQuery 2.0 is a ground-up rebuild of the platform, with a completely redesigned interface that is easier than ever to use, and a new processing backend that makes GeoQuery faster and ready to support our users for the next decade.
 
 <!-- more -->
 
