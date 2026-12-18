@@ -16,7 +16,7 @@ GeoQuery has always run on-premises within William & Mary's High Performance Com
 
 Earlier versions of GeoQuery were built around traditional academic and research systems for HPC clusters, involving queues designed for batch processing of large research computations shared across the university, with allocated time slots. Timed scripts would periodically check for new requests and submitted batch jobs to the cluster's shared queue, and the request data lived in a database on a separate server.
 
-That design worked for a decade and nearly 50,000 requests, but it has been showing its age. A job waited its turn in a queue shared with other research projects. The occassional failed job often might require some manual intervention to get things back on track. And setting up or changing the system meant careful work by hand. This only got worse as 7 of the original 10 nodes in the cluster have now gone offline due to various hardware issues over the years.
+That design worked for a decade and nearly 50,000 requests, but it has been showing its age. A job waited its turn in a queue shared with other research projects. The occasional failed job often might require some manual intervention to get things back on track. And setting up or changing the system meant careful work by hand. This only got worse as 7 of the original 10 nodes in the cluster have now gone offline due to various hardware issues over the years.
 
 ## What runs GeoQuery now
 
@@ -29,7 +29,7 @@ The design of GeoQuery 2.0 is primarily based around [Kubernetes](https://kubern
 - **Interruptions don't lose work.** When a worker is stopped partway through, whether by an update or a hardware fault, its work goes back in the queue and another worker picks it up.
 - **Every change is reviewed and recorded.** No part of GeoQuery is deployed by hand. A release is a recorded change to its configuration, which the cluster applies automatically, so each version can be traced and rolled back.
 - **Problems raise alerts.** Monitoring tracks requests, workers and the database, and alerts the team when something looks wrong.
-- **Updates are easier and quicker.** The team can resond to bugs, feature requests, dataset updates, and other changes more quickly, because the system is easier to update and maintain.
+- **Updates are easier and quicker.** The team can respond to bugs, feature requests, dataset updates, and other changes more quickly, because the system is easier to update and maintain.
 
 ## Faster, too
 
