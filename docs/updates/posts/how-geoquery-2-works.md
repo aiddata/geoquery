@@ -10,6 +10,7 @@ description: "What runs GeoQuery 2.0: Kubernetes on William & Mary's own researc
 
 GeoQuery has always run on-premises within William & Mary's High Performance Computing cluster. With 2.0, it moved from a collection of scripts and scheduled jobs running on a traditional research HPC stack, onto a new purpose built Kubernetes cluster, still on the university's own hardware. In this post we will take a brief look at what has changed, and why it matters if you rely on GeoQuery.
 
+<!-- more -->
 
 ## Where we started
 

@@ -10,6 +10,8 @@ description: "GeoQuery 2.0 is live: a ground-up rebuild of AidData's free tool f
 
 Since 2014, GeoQuery has turned satellite and other spatial data into simple tables for researchers, with nearly 50,000 requests made on earlier versions. GeoQuery 2.0 is a ground-up rebuild of the platform, with a completely redesigned interface that easier than ever to use, and new processing backend that makes GeoQuery faster and ready to support our users for the next decade.
 
+<!-- more -->
+
 The idea hasn't changed: pick your boundaries and your datasets, and get back a file with one row per area, ready for Excel, Stata, R or Python. What's new is everything underneath, and a lot more to choose from. GeoQuery 2.0 is now open and ready to use, while we keep improving it. Here's what you can do today, and what we're working on next.
 
 ## What you can do today
