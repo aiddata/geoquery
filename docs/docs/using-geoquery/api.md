@@ -40,7 +40,7 @@ Errors come back as `{"error": {"code": 404, "message": "..."}}`.
 
 ## STAC API
 
-The same datasets as a [STAC](https://stacspec.org) catalog, for tools that read STAC, such as [pystac-client](https://pystac-client.readthedocs.io) and STAC Browser. Each dataset is a collection, and each of its time periods is an item.
+The same datasets as a [STAC](https://stacspec.org) catalog, for tools that read STAC, such as [pystac-client](https://pystac-client.readthedocs.io) and STAC Browser. Each dataset is a collection, and each of its time periods is an item. Boundary sets are grouped by source: each source, such as geoBoundaries v6, is one collection, and each of its boundary sets is an item.
 
 ```python
 from pystac_client import Client

@@ -3,7 +3,7 @@ from rest_framework import serializers
 
 from geoquery.citations import doi_from_citation, doi_url
 
-from .sources import is_feature_collection, item_stac_id
+from .sources import is_boundary_source, is_feature_collection, item_stac_id
 from .utils import STAC_VERSION, bbox_from_geometry, build_url, geojson_from_geometry, to_rfc3339
 
 WORLD_BBOX = [-180.0, -90.0, 180.0, 90.0]
@@ -36,6 +36,8 @@ class CollectionSerializer(serializers.Serializer):
     """
 
     def to_representation(self, obj):
+        if is_boundary_source(obj):
+            return _boundary_source_collection(obj, self.context["request"])
         request = self.context["request"]
         bbox = bbox_from_geometry(obj.spatial_extent)
         data = {
@@ -77,15 +79,65 @@ class CollectionSerializer(serializers.Serializer):
         citation_url = doi_url(doi_from_citation(obj.citation))
         if citation_url:
             data["links"].append({"rel": "cite-as", "href": citation_url})
-        if is_feature_collection(obj):
-            summaries = {}
-            if obj.group_class:
-                summaries["group_class"] = [obj.group_class]
-            if obj.group_level is not None:
-                summaries["group_level"] = [obj.group_level]
-            if summaries:
-                data["summaries"] = summaries
         return data
+
+
+def _shared(members, attr):
+    """The members' common value of an attribute, or None when they differ."""
+    values = {getattr(m, attr) for m in members}
+    return values.pop() if len(values) == 1 else None
+
+
+def _boundary_source_collection(source, request):
+    """A boundary source as a STAC Collection: its extent and metadata are
+    its boundary sets' combined, and each set is one of its items."""
+    members = source.members
+    boxes = [b for b in (bbox_from_geometry(m.spatial_extent) for m in members) if b]
+    bbox = (
+        [min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)]
+        if boxes else WORLD_BBOX
+    )
+    starts = [m.temporal_start for m in members if m.temporal_start]
+    ends = [m.temporal_end for m in members if m.temporal_end]
+    keywords = set(members[0].tags or [])
+    for m in members[1:]:
+        keywords &= set(m.tags or [])
+    levels = sorted({m.group_level for m in members if m.group_level is not None})
+    count = len(members)
+    url = f"/api/stac/v1/collections/{source.name}/"
+    data = {
+        "type": "Collection",
+        "stac_version": STAC_VERSION,
+        "id": source.name,
+        "title": source.title,
+        "description": (
+            f"{count} boundary set{'s' if count != 1 else ''} from {source.source_name or source.title}. "
+            "Each boundary set is an item."
+        ),
+        "license": _shared(members, "license") or _UNKNOWN_LICENSE,
+        "keywords": sorted(keywords),
+        "providers": _providers(members[0]) if _shared(members, "source_name") else [],
+        "extent": {
+            "spatial": {"bbox": [bbox]},
+            "temporal": {"interval": [[to_rfc3339(min(starts)) if starts else None,
+                                       to_rfc3339(max(ends)) if ends else None]]},
+        },
+        "links": [
+            {"rel": "self", "href": build_url(request, url), "type": "application/json"},
+            {"rel": "items", "href": build_url(request, f"{url}items/"), "type": "application/geo+json"},
+            {"rel": "parent", "href": build_url(request, "/api/stac/v1/"), "type": "application/json"},
+            {"rel": "root", "href": build_url(request, "/api/stac/v1/"), "type": "application/json"},
+        ],
+    }
+    if levels:
+        data["summaries"] = {"geoquery:level": levels}
+    license_url = _shared(members, "license_url")
+    if license_url:
+        data["links"].append({"rel": "license", "href": license_url, "type": "text/html"})
+    citation_url = doi_url(doi_from_citation(_shared(members, "citation")))
+    if citation_url:
+        data["links"].append({"rel": "cite-as", "href": citation_url})
+    return data
 
 
 def item_geometry_and_datetime(item):
@@ -110,12 +162,29 @@ def item_geometry_and_datetime(item):
     return geom, dt
 
 
+def _boundary_set_properties(fc):
+    """What tells one boundary set from another within its source."""
+    other = fc.other if isinstance(fc.other, dict) else {}
+    props = {
+        "title": fc.title or fc.name,
+        "description": fc.description,
+        "geoquery:country": other.get("boundaryISO"),
+        "geoquery:level": fc.group_level,
+        "geoquery:level_name": other.get("levelName"),
+        "geoquery:feature_count": fc.feature_count,
+    }
+    return {k: v for k, v in props.items() if v not in (None, "")}
+
+
 class ItemSerializer(serializers.Serializer):
     def to_representation(self, item):
         request = self.context["request"]
-        collection_id = item.name if is_feature_collection(item) else item.dataset.name
+        collection_id = item.stac_source.name if is_feature_collection(item) else item.dataset.name
         item_id = item_stac_id(item)
         geom, dt = item_geometry_and_datetime(item)
+        properties = {"datetime": to_rfc3339(dt)}
+        if is_feature_collection(item):
+            properties.update(_boundary_set_properties(item))
 
         return {
             "type": "Feature",
@@ -124,7 +193,7 @@ class ItemSerializer(serializers.Serializer):
             "collection": collection_id,
             "geometry": geojson_from_geometry(geom),
             "bbox": bbox_from_geometry(geom),
-            "properties": {"datetime": to_rfc3339(dt)},
+            "properties": properties,
             "assets": {},
             "links": [
                 {
