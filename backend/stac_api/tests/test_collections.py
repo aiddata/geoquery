@@ -29,15 +29,15 @@ def make_feature_collection(**overrides):
 class StacCollectionListViewTests(ReplicaReadsTestMixin, TestCase):
     def test_returns_collections_and_links_envelope(self):
         make_dataset(name="ds-one", path="ds-one")
-        make_feature_collection(name="fc-one", path="fc-one")
+        make_feature_collection(name="fc-one", path="fc-one", title="Atlas - One", source_name="Atlas")
 
         response = self.client.get(reverse("stac_api:collection-list"))
 
         self.assertEqual(response.status_code, 200)
         data = response.json()
         ids = {c["id"] for c in data["collections"]}
-        self.assertEqual(ids, {"ds-one", "fc-one"})
-        self.assertTrue(data["links"])
+        self.assertEqual(ids, {"ds-one", "atlas"})
+        self.assertIn("links", data)
 
     def test_excludes_inactive_and_private(self):
         make_dataset(name="visible", path="visible")
@@ -112,25 +112,39 @@ class StacCollectionDetailViewTests(ReplicaReadsTestMixin, TestCase):
 
         self.assertEqual(response.json()["extent"]["spatial"]["bbox"], [[-180, -90, 180, 90]])
 
-    def test_feature_collection_includes_summaries_when_group_fields_set(self):
-        make_feature_collection(name="fc-one", path="fc-one", group_class="ADM", group_level=2)
-
-        response = self.client.get(
-            reverse("stac_api:collection-detail", kwargs={"name": "fc-one"})
+    def test_boundary_source_collection(self):
+        make_feature_collection(
+            name="gB_57dcd43_ABW_ADM0", path="a", title="geoBoundaries v6 - Aruba ADM0",
+            source_name="geoBoundaries", source_url="https://www.geoboundaries.org",
+            group_level=0, tags=["boundary", "geoboundaries_v6", "aruba"], license="CC BY 4.0",
+            spatial_extent=Polygon.from_bbox((-70, 12, -69, 13)),
+        )
+        make_feature_collection(
+            name="gB_57dcd43_ABW_ADM1", path="b", title="geoBoundaries v6 - Aruba ADM1",
+            source_name="geoBoundaries", source_url="https://www.geoboundaries.org",
+            group_level=1, tags=["boundary", "geoboundaries_v6"], license="CC BY 4.0",
+            spatial_extent=Polygon.from_bbox((-71, 11, -69.5, 12.5)),
         )
 
-        self.assertEqual(
-            response.json()["summaries"], {"group_class": ["ADM"], "group_level": [2]}
-        )
+        data = self.client.get(
+            reverse("stac_api:collection-detail", kwargs={"name": "geoboundaries-v6"})
+        ).json()
 
-    def test_feature_collection_omits_summaries_when_group_fields_unset(self):
-        make_feature_collection(name="fc-one", path="fc-one")
+        self.assertEqual(data["title"], "geoBoundaries v6")
+        self.assertTrue(data["description"].startswith("2 boundary sets from geoBoundaries."))
+        self.assertEqual(data["extent"]["spatial"]["bbox"], [[-71.0, 11.0, -69.0, 13.0]])
+        self.assertEqual(data["keywords"], ["boundary", "geoboundaries_v6"])
+        self.assertEqual(data["license"], "CC BY 4.0")
+        self.assertEqual(data["providers"], [{"name": "geoBoundaries", "url": "https://www.geoboundaries.org"}])
+        self.assertEqual(data["summaries"], {"geoquery:level": [0, 1]})
 
-        response = self.client.get(
-            reverse("stac_api:collection-detail", kwargs={"name": "fc-one"})
-        )
+    def test_old_boundary_set_collection_url_redirects_to_its_item(self):
+        make_feature_collection(name="fc-one", path="fc-one", title="Atlas - One", source_name="Atlas")
 
-        self.assertNotIn("summaries", response.json())
+        response = self.client.get(reverse("stac_api:collection-detail", kwargs={"name": "fc-one"}))
+
+        self.assertEqual(response.status_code, 301)
+        self.assertTrue(response["Location"].endswith("/api/stac/v1/collections/atlas/items/fc-one/"))
 
     def test_dataset_with_full_metadata_returns_correct_shape(self):
         make_dataset(

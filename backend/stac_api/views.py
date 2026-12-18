@@ -1,3 +1,4 @@
+from django.http import HttpResponsePermanentRedirect
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -5,7 +6,13 @@ from rest_framework.views import APIView
 from . import search as stac_search
 from .base import StacApiBaseMixin
 from .serializers import CollectionSerializer, ItemSerializer
-from .sources import all_collection_sources, get_collection_source, get_item, get_items_for_collection
+from .sources import (
+    all_collection_sources,
+    boundary_set_location,
+    get_collection_source,
+    get_item,
+    get_items_for_collection,
+)
 from .utils import STAC_VERSION, build_url
 
 # Only conformance classes actually implemented. No filter/CQL2, fields,
@@ -19,6 +26,21 @@ STAC_CONFORMANCE_CLASSES = [
     "http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/oas30",
     "http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/geojson",
 ]
+
+
+def _moved_boundary_set(request, name):
+    """A boundary set's old collection URL, redirected to its item.
+
+    Boundary sets were collections of their own, each with one item; they are
+    now items of their source's collection (e.g. geoboundaries-v6).
+    """
+    location = boundary_set_location(name)
+    if location is None:
+        raise NotFound(f"No such collection: {name}")
+    collection, item_id = location
+    return HttpResponsePermanentRedirect(
+        build_url(request, f"/api/stac/v1/collections/{collection}/items/{item_id}/")
+    )
 
 
 class StacLandingPageView(StacApiBaseMixin, APIView):
@@ -120,7 +142,7 @@ class StacCollectionDetailView(StacApiBaseMixin, APIView):
     def get(self, request, name):
         source = get_collection_source(name)
         if source is None:
-            raise NotFound(f"No such collection: {name}")
+            return _moved_boundary_set(request, name)
         serializer = CollectionSerializer(source, context={"request": request})
         return Response(serializer.data)
 
@@ -134,7 +156,7 @@ class StacItemListView(StacApiBaseMixin, APIView):
     def get(self, request, name):
         source = get_collection_source(name)
         if source is None:
-            raise NotFound(f"No such collection: {name}")
+            return _moved_boundary_set(request, name)
 
         try:
             limit = int(request.query_params.get("limit", DEFAULT_ITEM_PAGE_SIZE))
@@ -181,7 +203,7 @@ class StacItemDetailView(StacApiBaseMixin, APIView):
     def get(self, request, name, item_id):
         source = get_collection_source(name)
         if source is None:
-            raise NotFound(f"No such collection: {name}")
+            return _moved_boundary_set(request, name)
         item = get_item(source, item_id)
         if item is None:
             raise NotFound(f"No such item: {item_id}")
