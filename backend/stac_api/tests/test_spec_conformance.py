@@ -5,6 +5,7 @@ from datasets.models import Dataset, DatasetResource
 from features.models import FeatureCollection
 from geoquery.testing import ReplicaReadsTestMixin
 from stac_api.serializers import CollectionSerializer, ItemSerializer
+from stac_api.sources import boundary_sources
 
 
 def make_dataset(**overrides):
@@ -35,8 +36,9 @@ class StacSpecConformanceTests(ReplicaReadsTestMixin, TestCase):
         Collection.model_validate(data)
 
     def test_boundary_collection_validates(self):
-        fc = make_feature_collection()
-        data = CollectionSerializer(fc, context={"request": self.request}).data
+        make_feature_collection()
+        [source] = boundary_sources()
+        data = CollectionSerializer(source, context={"request": self.request}).data
         Collection.model_validate(data)
 
     def test_dataset_resource_item_validates(self):
@@ -48,9 +50,18 @@ class StacSpecConformanceTests(ReplicaReadsTestMixin, TestCase):
         Item.model_validate(data)
 
     def test_boundary_item_validates(self):
-        fc = make_feature_collection()
-        data = ItemSerializer(fc, context={"request": self.request}).data
+        make_feature_collection(group_level=1, feature_count=10, other={"boundaryISO": "ABW"})
+        [source] = boundary_sources()
+        data = ItemSerializer(source.members[0], context={"request": self.request}).data
         Item.model_validate(data)
+
+    def test_boundary_source_item_list_validates_as_itemcollection(self):
+        make_feature_collection()
+        [source] = boundary_sources()
+
+        response = self.client.get(f"/api/stac/v1/collections/{source.name}/items/")
+
+        ItemCollection.model_validate(response.json())
 
     def test_item_list_response_validates_as_itemcollection(self):
         dataset = make_dataset()
