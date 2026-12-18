@@ -816,8 +816,9 @@ class GetDataTableTests(ReplicaReadsTestMixin, TestCase):
     def test_viz_url_carries_the_selection(self):
         payload = self.get(make_beta_tester())
 
-        self.assertIn(f"fc={self.world.fc.id}", payload["viz_url"])
-        self.assertIn("col=esa_lc_2015.mean", payload["viz_url"])
+        recipe = _recipe_of(payload["viz_url"])
+        self.assertEqual(recipe["boundaries"]["fcIds"], [self.world.fc.id])
+        self.assertEqual(recipe["view"]["choices"][0]["period"], "esa_lc_2015")
 
     def test_every_payload_carries_attribution(self):
         payload = self.get()
@@ -941,43 +942,109 @@ class GetDataGeoJsonTests(ReplicaReadsTestMixin, TestCase):
         )
 
 
-class VizUrlTests(TestCase):
+def _recipe_of(url):
+    """The recipe stored behind a share link."""
+    from analytics.models import SharedRecipe
+
+    return SharedRecipe.objects.get(id=url.rsplit("/", 1)[1]).recipe
+
+
+class VizUrlTests(ReplicaReadsTestMixin, TestCase):
+    """viz_url is a share link (/app/<id>), the web app's own (GEO-126)."""
+
     def setUp(self):
         self.world = World().fill()
+        self.beta = make_beta_tester()
 
-    def test_explore_url_lists_fc_and_po_ids(self):
-        selection = resolve_selection(
-            make_beta_tester(),
+    def explore(self, beta=True):
+        return resolve_selection(
+            self.beta if beta else None,
             boundaries=[self.world.fc.name],
             dataset="esa_landcover",
             extract_type="mean",
         )
 
-        url = viz_url(selection, col="esa_lc_2015.mean", palette="Blues")
+    def test_explore_link_opens_the_selection_on_the_map(self):
+        url = viz_url(self.explore(), col="esa_lc_2015.mean", palette="Blues", scheme="equal")
 
-        self.assertIn(f"/viz/explore?fc={self.world.fc.id}", url)
-        self.assertIn(f"po={self.world.pos['mean'].id}", url)
-        self.assertIn("palette=Blues", url)
-
-    def test_request_url_is_the_request_route(self):
-        request = self.world.make_request()
-        selection = resolve_selection(make_beta_tester(), request_id=str(request.id))
-
-        url = viz_url(selection, col="x")
-
-        self.assertIn(f"/viz/{request.id}?col=x", url)
-
-    def test_empty_parameters_are_dropped(self):
-        selection = resolve_selection(
-            make_beta_tester(), request_id=str(self.world.make_request().id)
+        self.assertRegex(url, r"^http://[^/]+/app/[0-9A-Za-z]{10}$")
+        recipe = _recipe_of(url)
+        self.assertEqual(recipe["boundaries"], {"fcIds": [self.world.fc.id], "featureIds": []})
+        (item,) = recipe["datasets"]
+        self.assertEqual(item["datasetName"], "esa_landcover")
+        self.assertEqual(item["extractTypes"], ["mean"])
+        layer = {"dataset": "esa_landcover", "version": None, "n": 0}
+        view = recipe["view"]
+        self.assertEqual(view["tab"], "map")
+        self.assertEqual(view["mapped"], layer)
+        self.assertEqual(
+            view["choices"], [{"layer": layer, "measure": "mean", "period": "esa_lc_2015"}]
         )
+        self.assertEqual((view["palette"], view["method"]), ("Blues", "equal"))
 
-        self.assertNotIn("formula", viz_url(selection, col="x", formula=None))
+    def test_the_same_selection_reuses_its_link(self):
+        from analytics.models import SharedRecipe
 
-    def test_no_url_without_the_visualize_feature(self):
-        selection = resolve_selection(None, request_id=str(self.world.make_request().id))
+        first = viz_url(self.explore(), col="esa_lc_2015.mean")
+        second = viz_url(self.explore(), col="esa_lc_2015.mean")
+
+        self.assertEqual(first, second)
+        self.assertEqual(SharedRecipe.objects.count(), 1)
+
+    def test_periods_are_the_ones_the_payload_has(self):
+        """Opening Map & Visualize queues processing for every pending
+        column, so the link names only the periods the chat showed."""
+        url = viz_url(self.explore(), {"columns": ["esa_lc_2015.mean"]})
+
+        self.assertEqual(_recipe_of(url)["datasets"][0]["resources"], ["esa_lc_2015"])
+
+    def test_measures_are_the_ones_the_payload_has(self):
+        """With no extract type every option is allowed, but only the ones
+        with columns were shown; the link shouldn't queue the rest."""
+        selection = resolve_selection(
+            self.beta, boundaries=[self.world.fc.name], dataset="esa_landcover"
+        )
+        self.assertEqual(len(selection.po_ids), 2)  # mean and count
+
+        url = viz_url(selection, {"columns": ["esa_lc_2015.mean"]})
+
+        self.assertEqual(_recipe_of(url)["datasets"][0]["extractTypes"], ["mean"])
+
+    def test_a_formula_column_keeps_the_styling_but_maps_no_layer(self):
+        url = viz_url(self.explore(), col="~[esa_lc_2015.mean] * 2", palette="Blues")
+
+        view = _recipe_of(url)["view"]
+        self.assertIsNone(view["mapped"])
+        self.assertEqual(view["palette"], "Blues")
+
+    def test_without_the_visualize_feature_the_link_has_no_map_view(self):
+        """It opens the selection's Explore step instead, which needs no beta."""
+        url = viz_url(self.explore(beta=False), col="esa_lc_2015.mean")
+
+        self.assertNotIn("view", _recipe_of(url))
+
+    def test_request_link_is_the_requests_recipe(self):
+        request = self.world.make_request()
+        selection = resolve_selection(self.beta, request_id=str(request.id))
+
+        recipe = _recipe_of(viz_url(selection, col="esa_lc_2015.mean"))
+
+        # The datasets are request_recipe's to check (analytics tests); here,
+        # that the link is built from the request and opens on the column.
+        self.assertEqual(recipe["boundaries"]["fcIds"], [self.world.fc.id])
+        self.assertEqual(recipe["view"]["choices"][0]["period"], "esa_lc_2015")
+
+    def test_a_custom_upload_request_has_no_link(self):
+        request = self.world.make_request()
+        request.data["is_custom_boundary"] = True
+        request.save()
+        selection = resolve_selection(self.beta, request_id=str(request.id))
 
         self.assertIsNone(viz_url(selection, col="x"))
+
+    @override_settings(FRONTEND_BASE_URL="")
+    def test_no_link_without_a_frontend(self):
+        self.assertIsNone(viz_url(self.explore(), col="esa_lc_2015.mean"))
 
     def test_result_text_only_offers_the_link_when_there_is_one(self):
         self.assertEqual(_or_open({"viz_url": None}), "")

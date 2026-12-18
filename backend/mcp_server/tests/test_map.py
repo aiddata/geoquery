@@ -114,13 +114,17 @@ class MapPayloadTests(ReplicaReadsTestMixin, TestCase):
         self.assertIn("Protomaps", basemap["attribution"])
 
     def test_viz_url_matches_the_rendered_styling(self):
+        from analytics.models import SharedRecipe
+
         payload = self.build(
             make_beta_tester(), palette="Blues", classification="equal"
         )
 
-        self.assertIn("palette=Blues", payload["viz_url"])
-        self.assertIn("scheme=equal", payload["viz_url"])
-        self.assertIn("col=esa_lc_2015.mean", payload["viz_url"])
+        self.assertIn("/app/", payload["viz_url"])
+        view = SharedRecipe.objects.get(id=payload["viz_url"].rsplit("/", 1)[1]).recipe["view"]
+        self.assertEqual((view["palette"], view["method"]), ("Blues", "equal"))
+        self.assertEqual(view["choices"][0]["period"], "esa_lc_2015")
+        self.assertEqual(view["choices"][0]["measure"], "mean")
 
     def test_attribution_is_present(self):
         payload = self.build()
@@ -128,8 +132,12 @@ class MapPayloadTests(ReplicaReadsTestMixin, TestCase):
         self.assertIn("ESA Land Cover", payload["attribution"]["text"])
         self.assertIn("geoBoundaries", payload["attribution"]["text"])
 
-    def test_no_viz_url_without_the_visualize_feature(self):
-        self.assertIsNone(self.build()["viz_url"])
+    def test_without_the_visualize_feature_the_link_opens_explore(self):
+        from analytics.models import SharedRecipe
+
+        url = self.build()["viz_url"]
+
+        self.assertNotIn("view", SharedRecipe.objects.get(id=url.rsplit("/", 1)[1]).recipe)
 
     @override_settings(MCP_MAP_MAX_FEATURES=1)
     def test_over_the_feature_cap_drops_geometry_and_says_so(self):
@@ -173,9 +181,60 @@ class MapPayloadTests(ReplicaReadsTestMixin, TestCase):
         self.assertEqual(payload["feature_count"], 2)
 
     def test_title_names_the_dataset_and_place(self):
+        """The boundary set's title, never its internal name."""
+        self.assertEqual(self.build()["title"], "ESA Land Cover — Testland ADM1")
+
+    def test_an_unnamed_export_is_titled_by_what_it_holds(self):
+        request = self.world.make_request()
+        request.custom_name = ""
+        request.save()
+
+        payload = build_map_payload(None, request_id=str(request.id))
+
+        self.assertEqual(payload["title"], "ESA Land Cover — Testland ADM1")
+
+    def test_columns_carry_measure_unit_and_track(self):
+        self.world.dataset.variable_description = "land cover class"
+        self.world.dataset.save()
+
+        by_name = {c["name"]: c for c in self.build()["columns"]}
+
+        column = by_name["esa_lc_2015.mean"]
+        self.assertEqual(column["label"], "mean")
+        self.assertEqual(column["unit"], "land cover class")
+        self.assertEqual(column["track"], "esa_landcover.mean")
+        self.assertEqual(by_name["esa_lc_2020.mean"]["track"], "esa_landcover.mean")
+
+
+class PlaceNamesTests(TestCase):
+    def fc(self, title, name="x"):
+        from features.models import FeatureCollection
+
+        return FeatureCollection(name=name, title=title)
+
+    def test_a_shared_source_prefix_is_dropped(self):
+        from mcp_server.apps.map import place_names
+
         self.assertEqual(
-            self.build()["title"], "ESA Land Cover — gB_v6_TST_ADM1"
+            place_names([
+                self.fc("geoBoundaries v6 - Ghana ADM2 (Districts)"),
+                self.fc("geoBoundaries v6 - Togo ADM2"),
+            ]),
+            "Ghana ADM2 (Districts), Togo ADM2",
         )
+
+    def test_mixed_sources_keep_their_full_titles(self):
+        from mcp_server.apps.map import place_names
+
+        self.assertEqual(
+            place_names([self.fc("geoBoundaries v6 - Ghana ADM2"), self.fc("GADM - Ghana 2")]),
+            "geoBoundaries v6 - Ghana ADM2, GADM - Ghana 2",
+        )
+
+    def test_an_untitled_set_falls_back_to_its_name(self):
+        from mcp_server.apps.map import place_names
+
+        self.assertEqual(place_names([self.fc("", name="gB_v6_GHA_ADM2")]), "gB_v6_GHA_ADM2")
 
 
 class MapAppResourceTests(TestCase):

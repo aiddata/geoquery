@@ -22,6 +22,7 @@ server makes every rule below testable with a plain function call.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Any
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 
@@ -58,9 +59,11 @@ class Selection:
     extract_type: str | None = None
     datasets: list[Dataset] = field(default_factory=list)
     feature_collections: list[FeatureCollection] = field(default_factory=list)
-    # Whether the caller may open it in /viz, which is a beta feature. Decides
-    # whether results carry a viz_url at all.
+    # Whether the caller may use Map & Visualize, a beta feature. Decides
+    # whether a share link opens on the map or on the Explore step.
     can_visualize: bool = False
+    # Who resolved it, for building a past request's share link as they see it.
+    user: Any = field(default=None, compare=False, repr=False)
 
     @property
     def source(self) -> str:
@@ -214,6 +217,7 @@ def resolve_selection(
             datasets=[by_name[n] for n in dict.fromkeys(names) if n in by_name],
             feature_collections=fcs,
             can_visualize=has_feature(user, VISUALIZE),
+            user=user,
         )
 
     if not dataset:
@@ -235,6 +239,7 @@ def resolve_selection(
         datasets=[pos[0].dataset],
         feature_collections=fcs,
         can_visualize=has_feature(user, VISUALIZE),
+        user=user,
     )
 
 

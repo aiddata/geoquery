@@ -19,7 +19,7 @@ from features.selection import selection_feature_ids
 from analytics.throttles import RequestSubmitThrottle, RequestTokenThrottle, ShareCreateThrottle
 from .models import LegacyRequest, Request, RequestToken, RequestUpload, SharedRecipe
 from .examples import visible_examples
-from .recipe import InvalidRecipe, check_recipe, normalize_recipe, request_recipe, share_id
+from .recipe import InvalidRecipe, check_recipe, normalize_recipe, request_recipe, save_share
 from .services import (
     STATUS_LABELS as _STATUS_LABELS,
     NoExtractTasksError,
@@ -345,17 +345,14 @@ class SharedRecipeCreateView(APIView):
             recipe = normalize_recipe(request.data.get("recipe"))
         except InvalidRecipe as exc:
             return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        # 10 characters; on the (vanishingly unlikely) clash with a different
-        # recipe, the longer id
-        for length in (10, 16):
-            sid = share_id(recipe, length)
-            shared, created = SharedRecipe.objects.get_or_create(id=sid, defaults={"recipe": recipe})
-            if shared.recipe == recipe:
-                return Response(
-                    {"id": sid, "path": f"/app/{sid}"},
-                    status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
-                )
-        return Response({"error": "Could not save the link."}, status=status.HTTP_409_CONFLICT)
+        try:
+            sid, created = save_share(recipe)
+        except InvalidRecipe as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_409_CONFLICT)
+        return Response(
+            {"id": sid, "path": f"/app/{sid}"},
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
 
 
 class SharedRecipeDetailView(APIView):
