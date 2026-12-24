@@ -137,6 +137,28 @@ def get_items_for_collection(source):
     )
 
 
+def items_for_sources(sources):
+    """Every item of these sources, in source order then by name.
+
+    One query for all the datasets' resources, where asking source by source
+    costs one each.
+    """
+    by_dataset = {}
+    resources = (
+        DatasetResource.objects.using(_DB)
+        .filter(dataset__in=[s.pk for s in sources if not is_boundary_source(s)])
+        .order_by("name")
+    )
+    datasets = {s.pk: s for s in sources if not is_boundary_source(s)}
+    for resource in resources:
+        resource.dataset = datasets[resource.dataset_id]
+        by_dataset.setdefault(resource.dataset_id, []).append(resource)
+    items = []
+    for source in sources:
+        items.extend(source.members if is_boundary_source(source) else by_dataset.get(source.pk, []))
+    return items
+
+
 def item_stac_id(item):
     return item.name
 

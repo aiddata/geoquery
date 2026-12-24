@@ -48,7 +48,13 @@ from pystac_client import Client
 catalog = Client.open("https://geoquery.aiddata.wm.edu/api/stac/v1/")
 for collection in catalog.get_collections():
     print(collection.id, collection.title)
+
+# Every district-level boundary set
+for item in catalog.search(query={"geoquery:level": {"eq": 2}}).items():
+    print(item.id, item.properties["title"])
 ```
+
+Search by area, time, collection or ID, sort the results, and search collections by keyword. CQL2 filters aren't supported. The catalog is for finding data: it has no files to download. To get values, submit a request on the [site](https://geoquery.aiddata.wm.edu).
 
 ## Stats
 
