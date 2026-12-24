@@ -13,6 +13,7 @@ GeoQuery is a web application for geospatial data extraction. Users select geogr
 ## Project Structure
 
 - `frontend/` — SvelteKit app (Svelte 5, TypeScript, Tailwind CSS, shadcn-svelte)
+- `clients/python/` — `geoquery-client`, the Python package for the public API; its own project, outside the uv workspace
 - `backend/` — Django project with Django REST Framework and a FastMCP server (Python, PostGIS)
 
 ## Development Environment

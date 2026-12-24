@@ -1,0 +1,42 @@
+[project]
+name = "geoquery-client"
+version = "0.1.0.dev0"
+description = "Find, read, request and map GeoQuery's geospatial data from Python"
+readme = "README.md"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+authors = [{ name = "AidData" }]
+requires-python = ">=3.10"
+dependencies = ["pandas>=2.0", "requests>=2.31"]
+keywords = ["geospatial", "gis", "stac", "aiddata", "remote sensing"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: GIS",
+]
+
+[project.optional-dependencies]
+geo = ["geopandas>=0.14"]
+viz = ["geopandas>=0.14", "matplotlib>=3.7"]
+stac = ["pystac-client>=0.8"]
+all = ["geoquery-client[geo,viz,stac]"]
+
+[project.urls]
+Homepage = "https://prod.geoquery.org"
+Source = "https://github.com/aiddata/geoquery"
+
+[dependency-groups]
+dev = ["pytest>=8", "responses>=0.25", "ruff>=0.8", "geoquery-client[all]"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/geoquery_client"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
