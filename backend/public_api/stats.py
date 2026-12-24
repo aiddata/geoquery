@@ -42,16 +42,12 @@ class StatsUnavailable(APIException):
 
 
 class PublicStatsBaseMixin(PublicApiBaseMixin):
-    """Public API config plus open CORS and a short browser/CDN cache."""
+    """Public API config plus a short browser/CDN cache."""
 
     max_age = SNAPSHOT_MAX_AGE
 
     def finalize_response(self, request, response, *args, **kwargs):
         response = super().finalize_response(request, response, *args, **kwargs)
-        response["Access-Control-Allow-Origin"] = "*"
-        response["Access-Control-Allow-Methods"] = "GET, OPTIONS"
-        # Authorization: the public API's (future) Api-Key header
-        response["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
         if response.status_code == 200 and request.method == "GET":
             response["Cache-Control"] = f"public, max-age={self.max_age}"
         return response

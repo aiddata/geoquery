@@ -1,61 +1,92 @@
-from dataclasses import dataclass
-
+from accounts.api_keys import find_api_key
+from accounts.models import ApiKey
+from allauth.idp.oidc.contrib.rest_framework.authentication import TokenAuthentication
+from drf_spectacular.extensions import OpenApiAuthenticationExtension
 from rest_framework.authentication import BaseAuthentication
+from rest_framework.exceptions import AuthenticationFailed
+
+# What a signed-in client may ask for. Shown on the approval page (see
+# accounts.oidc). A token without READ is refused here, so one issued to
+# another client of the same provider -- the MCP server's, which asks only for
+# `openid` -- can't be replayed against this API.
+READ_SCOPE = "geoquery.read"
+SUBMIT_SCOPE = "geoquery.submit"
 
 
-@dataclass
-class PublicApiConsumer:
-    """Minimal shape a resolved public API credential must satisfy.
+class GeoQueryTokenAuthentication(TokenAuthentication):
+    """`Authorization: Bearer <access token>` from GeoQuery's own sign-in.
 
-    The accounts feature (built separately) will supply the real lookup
-    behind resolve_api_key(); this dataclass documents the interface it
-    needs to produce, not a persisted model.
+    A bad token is an error rather than "anonymous": tokens last an hour, and a client whose token has expired
+    must learn that it should refresh, not silently lose its catalog access.
     """
-
-    id: int
-    rate_limit_tier: str
-    is_active: bool
-
-
-def resolve_api_key(key: str) -> PublicApiConsumer | None:
-    """Resolve an API key string to a consumer.
-
-    Stubbed until the accounts feature provides real key storage and
-    issuance. Always returns None, so every request currently falls
-    through to anonymous access. Swapping in a real lookup here is the
-    only change needed to activate authenticated access.
-    """
-    return None
-
-
-class PublicApiKeyAuthentication(BaseAuthentication):
-    """Authenticates public_api requests via `Authorization: Api-Key <key>`.
-
-    Never raises: an invalid or missing key simply yields no credentials,
-    since every public_api view currently sets permission_classes to
-    AllowAny (see PublicApiBaseMixin). Once real keys exist, an unresolved
-    key still just means "anonymous" here — enforcing that a key is
-    *required* is a permission-class concern, not this class's job.
-    """
-
-    keyword = "Api-Key"
 
     def authenticate(self, request):
-        auth_header = request.headers.get("Authorization", "")
-        prefix = f"{self.keyword} "
-        if not auth_header.startswith(prefix):
+        # The header only. The OAuth library underneath would also take a
+        # token from the query string, where it ends up in access logs.
+        if not request.headers.get("Authorization", "").lower().startswith("bearer "):
             return None
+        result = super().authenticate(request)
+        if result is None:
+            raise AuthenticationFailed("Invalid or expired access token.")
+        user, token = result
+        if user is None or not user.is_active:
+            raise AuthenticationFailed("This account is not active.")
+        if READ_SCOPE not in token.get_scopes():
+            raise AuthenticationFailed(f"This token lacks the {READ_SCOPE} scope.")
+        return user, token
 
-        key = auth_header[len(prefix):].strip()
-        if not key:
+    def authenticate_header(self, request):
+        return "Bearer"
+
+
+class ApiKeyAuthentication(BaseAuthentication):
+    """`Authorization: Api-Key <key>`, with a key from the account page.
+
+    The caller is the key's owner, so what they may see and how much they may
+    read are the account's. As with a token, a bad key is an error rather than
+    "anonymous", so a revoked one doesn't look like a sudden lack of data.
+    """
+
+    keyword = "api-key"
+
+    def authenticate(self, request):
+        scheme, _, key = request.headers.get("Authorization", "").partition(" ")
+        if scheme.lower() != self.keyword:
             return None
+        record = find_api_key(key.strip())
+        if record is None:
+            raise AuthenticationFailed("Invalid, expired or revoked API key.")
+        if not record.user.is_active:
+            raise AuthenticationFailed("This account is not active.")
+        return record.user, record
 
-        consumer = resolve_api_key(key)
-        if consumer is None or not consumer.is_active:
-            return None
 
-        # DRF unpacks this as (request.user, request.auth), so the
-        # consumer lands on request.user and the raw key string lands on
-        # request.auth — PublicApiThrottle reads request.user for this
-        # reason; don't "fix" the order without updating it too.
-        return (consumer, key)
+def scopes_of(auth) -> list[str]:
+    """What a caller's credential, a token or an API key, lets them do."""
+    if isinstance(auth, ApiKey):
+        return [READ_SCOPE, SUBMIT_SCOPE] if auth.can_submit else [READ_SCOPE]
+    return list(auth.get_scopes()) if auth else []
+
+
+class GeoQueryTokenScheme(OpenApiAuthenticationExtension):
+    target_class = GeoQueryTokenAuthentication
+    name = "geoqueryToken"
+
+    def get_security_definition(self, auto_schema):
+        return {
+            "type": "openIdConnect",
+            "openIdConnectUrl": "/api/idp/.well-known/openid-configuration",
+        }
+
+
+class ApiKeyScheme(OpenApiAuthenticationExtension):
+    target_class = ApiKeyAuthentication
+    name = "geoqueryApiKey"
+
+    def get_security_definition(self, auto_schema):
+        return {
+            "type": "apiKey",
+            "in": "header",
+            "name": "Authorization",
+            "description": "`Api-Key <key>`, with a key from your account page.",
+        }

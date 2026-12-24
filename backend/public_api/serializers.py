@@ -1,4 +1,8 @@
-from datasets.models import Dataset
+from catalog.access import filter_processing_options
+from datasets.measures import measure_label, split_measure
+from datasets.models import Dataset, DatasetResource
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema_field
 from features.models import FeatMap, FeatureCollection
 from rest_framework import serializers
 
@@ -254,3 +258,230 @@ class PublicStatsStatusSerializer(serializers.Serializer):
     backlog_after_seconds = serializers.IntegerField()
     snapshot_age_seconds = serializers.IntegerField(allow_null=True, help_text="Age of the 30-minute figures.")
     checked_at = serializers.DateTimeField()
+
+
+# ── Datasets in detail ───────────────────────────────────────────────────────
+
+
+class PublicExtractTypeSerializer(serializers.Serializer):
+    name = serializers.CharField(help_text="What data/ and requests/ take as an extract type.")
+    label = serializers.CharField(help_text='What it measures, such as "Average light intensity".')
+    description = serializers.CharField(allow_blank=True)
+
+
+class PublicDatasetDetailSerializer(PublicDatasetSerializer):
+    """A dataset plus what you need to know to extract from it."""
+
+    extract_types = serializers.SerializerMethodField()
+    resource_count = serializers.SerializerMethodField()
+    filters = serializers.SerializerMethodField(
+        help_text="Options a request may set for datasets of events or features, or null."
+    )
+
+    @extend_schema_field(PublicExtractTypeSerializer(many=True))
+    def get_extract_types(self, obj):
+        options = filter_processing_options(self.context["request"].user, obj.processing_options.all())
+        return [
+            {
+                "name": po.short_name,
+                "label": measure_label(po.short_name, po.description),
+                "description": split_measure(po.description)[1],
+            }
+            for po in sorted(options, key=lambda po: po.short_name)
+        ]
+
+    def get_resource_count(self, obj) -> int:
+        return obj.resources.count()
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_filters(self, obj):
+        other = obj.other if isinstance(obj.other, dict) else {}
+        return other.get("filters")
+
+    class Meta(PublicDatasetSerializer.Meta):
+        fields = PublicDatasetSerializer.Meta.fields + [
+            "variable_description",
+            "details",
+            "extract_types",
+            "resource_count",
+            "filters",
+        ]
+
+
+class PublicResourceSerializer(serializers.ModelSerializer):
+    year = serializers.SerializerMethodField()
+
+    def get_year(self, obj) -> int | None:
+        return obj.temporal.year if obj.temporal else None
+
+    class Meta:
+        model = DatasetResource
+        fields = ["name", "label", "temporal", "year"]
+
+
+# ── Values ───────────────────────────────────────────────────────────────────
+
+
+class CommaListField(serializers.ListField):
+    """A list in a query string: `a,b`, a repeated key, or both."""
+
+    def get_value(self, dictionary):
+        if not hasattr(dictionary, "getlist"):
+            return super().get_value(dictionary)
+        values = [v.strip() for raw in dictionary.getlist(self.field_name) for v in raw.split(",")]
+        return [v for v in values if v] or serializers.empty
+
+
+def _names(help_text):
+    return CommaListField(
+        child=serializers.CharField(), required=False, default=list, max_length=500, help_text=help_text
+    )
+
+
+class DataQuerySerializer(serializers.Serializer):
+    boundaries = _names("Boundary set names, comma-separated.")
+    dataset = serializers.CharField(required=False, help_text="Dataset name.")
+    extract_type = serializers.CharField(required=False, help_text="Default: all of them.")
+    years = CommaListField(child=serializers.IntegerField(), required=False, default=list)
+    resources = _names("Particular files of the dataset, by name; see datasets/{name}/resources/.")
+    request_id = serializers.UUIDField(
+        required=False, help_text="Read a finished request instead of boundaries and a dataset."
+    )
+    formula = serializers.CharField(required=False, help_text="Adds a column computed from others.")
+    shape = serializers.ChoiceField(
+        ["wide", "long"], default="wide",
+        help_text="wide: a column per year and measure. long: a row per value, with its year.",
+    )
+    output = serializers.ChoiceField(["json", "csv", "geojson"], default="json")
+
+
+class PageQuerySerializer(serializers.Serializer):
+    limit = serializers.IntegerField(min_value=1, required=False)
+    offset = serializers.IntegerField(min_value=0, default=0)
+
+
+class AvailableQuerySerializer(serializers.Serializer):
+    boundaries = CommaListField(child=serializers.CharField(), max_length=500)
+
+
+class CitationsQuerySerializer(serializers.Serializer):
+    datasets = _names("Dataset names.")
+    boundaries = _names("Boundary set names.")
+    request_id = serializers.UUIDField(required=False)
+    style = serializers.ChoiceField(["apa", "plain"], default="apa")
+
+
+class AvailableExtractTypeSerializer(serializers.Serializer):
+    name = serializers.CharField()
+    label = serializers.CharField()
+
+
+class AvailableDatasetSerializer(serializers.Serializer):
+    name = serializers.CharField()
+    title = serializers.CharField()
+    extract_types = AvailableExtractTypeSerializer(many=True)
+    resource_count = serializers.IntegerField()
+    coverage_fraction = serializers.FloatField(
+        help_text="Share of the features with a finished extract for at least one resource."
+    )
+
+
+class AvailableSerializer(serializers.Serializer):
+    boundaries = serializers.ListField(child=serializers.CharField())
+    feature_count = serializers.IntegerField()
+    datasets = AvailableDatasetSerializer(many=True)
+
+
+class CitationsSerializer(serializers.Serializer):
+    references = serializers.CharField(help_text="The reference list, ready to paste.")
+    attribution = serializers.DictField()
+    missing_citation = serializers.ListField(child=serializers.CharField())
+    missing_license = serializers.ListField(child=serializers.CharField())
+
+
+# ── Account and requests ─────────────────────────────────────────────────────
+
+
+class MeSerializer(serializers.Serializer):
+    username = serializers.CharField()
+    name = serializers.CharField(allow_blank=True)
+    email = serializers.EmailField(allow_blank=True)
+    scopes = serializers.ListField(child=serializers.CharField())
+
+
+class RequestDatasetSerializer(serializers.Serializer):
+    name = serializers.CharField()
+    extract_types = serializers.ListField(
+        child=serializers.CharField(), required=False, default=list, help_text="Default: all."
+    )
+    years = serializers.ListField(
+        child=serializers.IntegerField(), required=False, default=list, help_text="Default: all."
+    )
+    resources = serializers.ListField(
+        child=serializers.CharField(), required=False, default=list, help_text="Default: all."
+    )
+    options = serializers.DictField(
+        required=False, default=dict, help_text="Filters, for datasets that have them."
+    )
+    column_name = serializers.CharField(
+        required=False, default="", help_text="Output column prefix when options are given."
+    )
+
+
+class RequestSelectionSerializer(serializers.Serializer):
+    boundaries = serializers.ListField(child=serializers.CharField(), allow_empty=False, max_length=1000)
+    datasets = RequestDatasetSerializer(many=True, allow_empty=False)
+    feature_ids = serializers.ListField(
+        child=serializers.IntegerField(), required=False, default=list,
+        help_text="Only these features of the boundaries.",
+    )
+
+
+class RequestSubmitSerializer(RequestSelectionSerializer):
+    name = serializers.CharField(max_length=100)
+
+
+class PreviewDatasetSerializer(serializers.Serializer):
+    name = serializers.CharField()
+    title = serializers.CharField()
+    extract_types = serializers.ListField(child=serializers.CharField())
+    resource_count = serializers.IntegerField()
+    task_count = serializers.IntegerField()
+
+
+class RequestPreviewSerializer(serializers.Serializer):
+    boundaries = serializers.ListField(child=serializers.CharField())
+    feature_count = serializers.IntegerField()
+    task_count = serializers.IntegerField(help_text="Extractions the request needs.")
+    tasks_done = serializers.IntegerField(help_text="Of those, how many are already finished.")
+    datasets = PreviewDatasetSerializer(many=True)
+    warnings = serializers.ListField(
+        child=serializers.CharField(), help_text="Anything that can't be extracted. Submitting refuses it."
+    )
+    max_tasks = serializers.IntegerField()
+    can_submit = serializers.BooleanField()
+
+
+class RequestSummarySerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    name = serializers.CharField(allow_null=True)
+    status = serializers.CharField(
+        help_text="materializing, queued, processing, preparing, completed or error."
+    )
+    finished = serializers.BooleanField(help_text="Completed or failed: no longer worth polling.")
+    submitted = serializers.DateTimeField(allow_null=True)
+    completed = serializers.DateTimeField(allow_null=True)
+    download_url = serializers.URLField(allow_null=True, help_text="The results zip, once completed.")
+    documentation_url = serializers.URLField(allow_null=True)
+    features_url = serializers.URLField(allow_null=True, help_text="The boundaries as a GeoPackage.")
+    page_url = serializers.URLField()
+
+
+class RequestStatusSerializer(RequestSummarySerializer):
+    tasks_done = serializers.IntegerField()
+    task_count = serializers.IntegerField()
+
+
+class RequestListSerializer(serializers.Serializer):
+    total = serializers.IntegerField()
+    requests = RequestSummarySerializer(many=True)

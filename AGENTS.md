@@ -74,7 +74,7 @@ The backend, MCP, and worker containers run as `${HOST_UID:-1000}:${HOST_GID:-10
 Use **Django REST Framework (DRF)** for all backend API endpoints.
 
 - Internal SPA endpoints live under `/api/features/`, `/api/datasets/`, `/api/analytics/`, and `/api/visualize/`
-- The read-only public API lives under `/api/public/v1/`; its OpenAPI schema and Swagger UI are at `schema/` and `docs/` beneath that prefix
+- The public API lives under `/api/public/v1/`: open for small reads; an API key (`accounts/api_keys.py`) or OAuth token raises the limits and allows submitting requests; its OpenAPI schema and Swagger UI are at `schema/` and `docs/` beneath that prefix
 - The read-only STAC API lives under `/api/stac/v1/`
 - Authentication, runtime configuration, and precomputed statistics live under `/api/_allauth/` or `/api/auth/`, `/api/config/`, and `/api/stats/`
 - Add new endpoints by creating views in the app that owns the behavior and wiring them in that app's `urls.py`

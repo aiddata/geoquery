@@ -9,6 +9,14 @@ EXPECTED_PATHS = {
     "/boundaries/autocomplete/",
     "/boundaries/presets/",
     "/boundaries/{name}/",
+    "/datasets/{name}/resources/",
+    "/available/",
+    "/data/",
+    "/citations/",
+    "/me/",
+    "/requests/",
+    "/requests/preview/",
+    "/requests/{request_id}/",
     "/stats/",
     "/stats/timeseries/",
     "/stats/status/",
@@ -21,6 +29,7 @@ EXPECTED_PATHS = {
 FLAT_LIST_PATHS = {
     "/datasets/",
     "/datasets/categories/",
+    "/datasets/{name}/resources/",
     "/boundaries/autocomplete/",
 }
 

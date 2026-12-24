@@ -1,0 +1,17 @@
+{% extends "idp/oidc/base.html" %}
+{% load i18n %}
+{% block head_title %}{% trans "Sign in a device" %}{% endblock head_title %}
+{% block content %}
+    <h1>{% trans "Enter your code" %}</h1>
+    <p>{% trans "Type the code shown where you're signing in to GeoQuery." %}</p>
+    <form method="get" action="{{ authorization_url }}">
+        <div class="field">
+            <label for="{{ form.code.id_for_label }}">{% trans "Code" %}</label>
+            {{ form.code }}
+            {% if form.code.errors %}<div class="alert" role="alert">{{ form.code.errors }}</div>{% endif %}
+        </div>
+        <div class="actions">
+            <button class="btn btn-primary" type="submit">{% trans "Continue" %}</button>
+        </div>
+    </form>
+{% endblock %}

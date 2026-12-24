@@ -1,4 +1,4 @@
-from datetime import datetime, timezone as dt_timezone
+from datetime import datetime, timedelta, timezone as dt_timezone
 from unittest import mock
 
 from allauth.account.models import EmailAddress
@@ -8,14 +8,14 @@ from allauth.socialaccount.models import SocialAccount, SocialLogin
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser, Group, Permission
 from django.contrib.sessions.middleware import SessionMiddleware
-from django.test import RequestFactory, TestCase
+from django.test import Client, RequestFactory, TestCase, override_settings
 from django.urls import reverse
 
 from accounts.adapter import SocialAccountAdapter
 from accounts.claims import claim_requests_for_email, claim_requests_for_user
 from accounts.deletion import is_placeholder_email, placeholder_contact
 from accounts.features import BETA_FEATURES, CUSTOM_BOUNDARIES, has_feature
-from accounts.models import DeletedAccount
+from accounts.models import ApiKey, DeletedAccount
 from analytics.models import LegacyRequest, Request
 
 User = get_user_model()
@@ -712,3 +712,63 @@ class PlaceholderEmailTests(TestCase):
         with self.assertRaises(ValidationError):
             AccountAdapter().clean_email("DELETEDUSER1@example.org")
         self.assertEqual(AccountAdapter().clean_email("eve@example.org"), "eve@example.org")
+
+
+class ApiKeyViewTests(TestCase):
+    URL = "/api/auth/api-keys/"
+
+    def setUp(self):
+        self.user = User.objects.create_user("ana", "ana@example.com", "x")
+        self.client.force_login(self.user)
+
+    def make(self, status=201, **body):
+        response = self.client.post(
+            self.URL, {"name": "Laptop", **body}, content_type="application/json"
+        )
+        self.assertEqual(response.status_code, status, response.content)
+        return response.json()
+
+    def test_the_key_is_shown_once_and_stored_only_as_a_hash(self):
+        made = self.make()
+        self.assertTrue(made["key"].startswith(made["start"]))
+        [listed] = self.client.get(self.URL).json()
+        self.assertNotIn("key", listed)
+        self.assertNotIn("key_hash", listed)
+        self.assertEqual((listed["name"], listed["can_submit"], listed["expires_at"]), ("Laptop", False, None))
+        self.assertNotIn(made["key"], str(ApiKey.objects.values().get()))
+
+    def test_expiry_and_submitting_are_chosen_when_it_is_made(self):
+        made = self.make(can_submit=True, expires_in_days=30)
+        record = ApiKey.objects.get(id=made["id"])
+        self.assertTrue(record.can_submit)
+        self.assertAlmostEqual(
+            record.expires_at, record.created_at + timedelta(days=30), delta=timedelta(minutes=1)
+        )
+        self.make(400, expires_in_days=0)
+        self.make(400, name="")
+
+    @override_settings(API_KEYS_MAX_PER_USER=1)
+    def test_keys_are_capped_per_account(self):
+        self.make()
+        self.assertIn("up to 1", self.make(400)["error"])
+
+    def test_revoking_is_limited_to_your_own(self):
+        made = self.make()
+        other = Client()
+        other.force_login(User.objects.create_user("bo", "bo@example.com", "x"))
+        self.assertEqual(other.get(self.URL).json(), [])
+        self.assertEqual(other.delete(f"{self.URL}{made['id']}/").status_code, 404)
+        self.assertEqual(self.client.delete(f"{self.URL}{made['id']}/").status_code, 204)
+        self.assertFalse(ApiKey.objects.exists())
+
+    def test_making_one_needs_the_session_and_its_csrf_token(self):
+        self.assertEqual(Client().post(self.URL, {"name": "x"}).status_code, 403)
+        strict = Client(enforce_csrf_checks=True)
+        strict.force_login(self.user)
+        self.assertEqual(strict.post(self.URL, {"name": "x"}).status_code, 403)
+        self.assertFalse(ApiKey.objects.exists())
+
+    def test_deleting_the_account_deletes_its_keys(self):
+        self.make()
+        self.user.delete()
+        self.assertFalse(ApiKey.objects.exists())

@@ -1,0 +1,30 @@
+{% extends "idp/oidc/base.html" %}
+{% load i18n %}
+{% comment %}
+Project override of allauth's device approval screen. It says what approving
+allows, and warns about codes sent by someone else: approving one of those
+signs *them* in to your account. The Python package is the only client using
+this flow; its scopes are in accounts.management.commands.ensure_api_oidc_client.
+{% endcomment %}
+{% block head_title %}{% trans "Authorize" %} {{ client.name }}{% endblock head_title %}
+{% block content %}
+    <h1>{% trans "Authorize" %} {{ client.name }}</h1>
+    <p>{% trans "Check that this is the code you were shown:" %}</p>
+    <p class="device-code">{{ user_code }}</p>
+    <p>{% trans "It will be able to see the data and requests your GeoQuery account can see, and submit requests for you." %}</p>
+    <p><strong>{% trans "Didn't just start signing in yourself? Choose Deny." %}</strong>
+        {% trans "Never approve a code that someone sent you." %}</p>
+    <form method="post" action="{{ authorization_url }}">
+        {% csrf_token %}
+        {{ form }}
+        <div class="actions inline">
+            <button class="btn btn-primary" type="submit" name="action" value="confirm">{% trans "Authorize" %}</button>
+            <button class="btn btn-outline" type="submit" name="action" value="deny">{% trans "Deny" %}</button>
+        </div>
+    </form>
+{% endblock %}
+{% block footnote %}
+    <p class="footnote">
+        {% blocktranslate %}Signed in to GeoQuery as {{ user }}.{% endblocktranslate %}
+    </p>
+{% endblock footnote %}
