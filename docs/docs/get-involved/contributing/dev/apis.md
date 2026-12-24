@@ -74,7 +74,7 @@ Unlike the rest of the public API, they send `Access-Control-Allow-Origin: *`, s
 
 ## STAC API
 
-`backend/stac_api/`, at `/api/stac/v1/`: each dataset is a STAC collection and each of its resources an item. Boundary sets are grouped into one collection per source (`BoundarySource` in `sources.py`), each set an item; old per-set collection and item URLs redirect (301) to the new item. It conforms to STAC API Core, Collections and OGC API Features, with item search. It has its own mixin (`StacApiBaseMixin`): no authentication, a `stac_api_anon` throttle, and a wildcard CORS header, with its paths likewise excluded from corsheaders.
+`backend/stac_api/`, at `/api/stac/v1/`: each dataset is a STAC collection and each of its resources an item. Boundary sets are grouped into one collection per source (`BoundarySource` in `sources.py`), each set an item; old per-set collection and item URLs redirect (301) to the new item. It conforms to STAC API Core, Collections, OGC API Features, item search (with the query, sort and fields extensions) and collection search. CQL2 `filter` is refused rather than ignored. It has its own mixin (`StacApiBaseMixin`): no authentication, a `stac_api_anon` throttle, and a wildcard CORS header, with its paths likewise excluded from corsheaders.
 
 ## MCP server
 

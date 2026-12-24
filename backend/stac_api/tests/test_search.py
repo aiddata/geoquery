@@ -184,3 +184,113 @@ class StacSearchViewTests(ReplicaReadsTestMixin, TestCase):
     def test_malformed_limit_returns_400(self):
         response = self.client.get(reverse("stac_api:search"), {"limit": "lots"})
         self.assertEqual(response.status_code, 400)
+
+
+class StacSearchParameterTests(ReplicaReadsTestMixin, TestCase):
+    """What pystac-client, QGIS and STAC Browser send, and rely on coming back."""
+
+    def setUp(self):
+        self.url = reverse("stac_api:search")
+        self.one = make_dataset(name="ds-one", path="ds-one", temporal_type="year")
+        self.two = make_dataset(name="ds-two", path="ds-two")
+        for year in (2019, 2020, 2021):
+            DatasetResource.objects.create(
+                dataset=self.one, name=f"one-{year}", path=f"/x/{year}.tif", label=str(year),
+                temporal=f"{year}-01-01T00:00:00Z", spatial_extent=Polygon.from_bbox((0, 0, 10, 10)),
+            )
+        DatasetResource.objects.create(
+            dataset=self.two, name="two-a", path="/x/a.tif", temporal="2020-06-01T00:00:00Z",
+            spatial_extent=Polygon.from_bbox((170, 0, 180, 10)),
+        )
+
+    def get(self, params):
+        response = self.client.get(self.url, params)
+        self.assertEqual(response.status_code, 200, response.content)
+        return response.json()
+
+    def post(self, body):
+        response = self.client.post(self.url, data=body, content_type="application/json")
+        self.assertEqual(response.status_code, 200, response.content)
+        return response.json()
+
+    def ids(self, data):
+        return [f["id"] for f in data["features"]]
+
+    def link(self, data, rel):
+        return next((item for item in data["links"] if item["rel"] == rel), None)
+
+    def test_get_paging_reaches_every_item_and_keeps_the_filters(self):
+        data = self.get({"collections": "ds-one", "limit": 2})
+        self.assertEqual((self.ids(data), data["numberMatched"]), (["one-2019", "one-2020"], 3))
+        data = self.client.get(self.link(data, "next")["href"]).json()
+        self.assertEqual(self.ids(data), ["one-2021"])
+        self.assertIsNone(self.link(data, "next"))
+
+    def test_post_paging_merges_the_offset_into_the_body(self):
+        body = {"collections": ["ds-one"], "limit": 2}
+        following = self.link(self.post(body), "next")
+        self.assertEqual((following["method"], following["merge"]), ("POST", True))
+        self.assertEqual(self.ids(self.post({**body, **following["body"]})), ["one-2021"])
+
+    def test_ids(self):
+        self.assertEqual(self.ids(self.get({"ids": "one-2020,two-a"})), ["one-2020", "two-a"])
+        self.assertEqual(self.ids(self.post({"ids": ["two-a"]})), ["two-a"])
+
+    def test_repeated_collections_key(self):
+        data = self.client.get(f"{self.url}?collections=ds-one&collections=ds-two").json()
+        self.assertEqual(data["numberMatched"], 4)
+
+    def test_intersects(self):
+        point = {"type": "Point", "coordinates": [175, 5]}
+        self.assertEqual(self.ids(self.post({"intersects": point})), ["two-a"])
+        response = self.client.post(
+            self.url, data={"intersects": point, "bbox": [0, 0, 1, 1]}, content_type="application/json"
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_bbox_with_elevation_and_across_the_antimeridian(self):
+        self.assertEqual(self.ids(self.get({"bbox": "170,0,-5,175,5,5"})), ["two-a"])
+        self.assertEqual(self.ids(self.get({"bbox": "175,0,-175,10"})), ["two-a"])
+
+    def test_a_year_is_found_by_any_day_in_it(self):
+        self.assertEqual(self.ids(self.get({"datetime": "2019-07-01T00:00:00Z"})), ["one-2019"])
+        properties = self.get({"ids": "one-2019"})["features"][0]["properties"]
+        self.assertEqual(properties["start_datetime"], "2019-01-01T00:00:00Z")
+        self.assertEqual(properties["end_datetime"], "2019-12-31T23:59:59Z")
+
+    def test_limit_above_the_maximum_is_lowered(self):
+        self.assertEqual(self.get({"limit": 100000})["numberReturned"], 4)
+
+    def test_sortby(self):
+        data = self.get({"sortby": "-datetime", "collections": "ds-one"})
+        self.assertEqual(self.ids(data), ["one-2021", "one-2020", "one-2019"])
+        data = self.post({"sortby": [{"field": "properties.datetime", "direction": "asc"}]})
+        self.assertEqual(self.ids(data)[0], "one-2019")
+
+    def test_query_extension(self):
+        self.assertEqual(self.ids(self.post({"query": {"title": {"in": ["2019", "2021"]}}})),
+                         ["one-2019", "one-2021"])
+        self.assertEqual(self.ids(self.get({"query": '{"title": {"eq": "2020"}}'})), ["one-2020"])
+
+    def test_fields_extension(self):
+        [feature] = self.post(
+            {"ids": ["one-2020"], "fields": {"include": ["properties.title"], "exclude": []}}
+        )["features"]
+        self.assertEqual(feature["properties"], {"title": "2020"})
+        self.assertEqual((feature["id"], feature["collection"]), ("one-2020", "ds-one"))
+        self.assertNotIn("geometry", feature)
+        [feature] = self.get({"ids": "one-2020", "fields": "-geometry"})["features"]
+        self.assertNotIn("geometry", feature)
+        self.assertIn("links", feature)
+
+    def test_bad_parameters_are_refused_in_the_ogc_error_shape(self):
+        for body in (
+            {"filter": "x = 1"}, {"query": {"title": {"like": "x"}}}, {"query": [1]},
+            {"intersects": {"type": "Nope"}}, {"bbox": [0, 10, 1, 0]}, {"bbox": [1, 2]}, {"limit": 0},
+            {"offset": -1}, {"ids": [1]}, {"datetime": "2021-01-01T00:00:00Z/2020-01-01T00:00:00Z"},
+            {"datetime": 2020}, {"sortby": [{"direction": "asc"}]}, {"fields": {"include": [1]}},
+        ):
+            with self.subTest(body=body):
+                response = self.client.post(self.url, data=body, content_type="application/json")
+                self.assertEqual(response.status_code, 400, response.content)
+                self.assertEqual(set(response.json()), {"code", "description"})

@@ -24,6 +24,19 @@ class StacApiSchemaTests(TestCase):
     def test_schema_covers_exactly_the_stac_routes(self):
         self.assertEqual(set(self.schema["paths"].keys()), EXPECTED_PATHS)
 
+    def test_search_describes_every_option_it_takes(self):
+        options = {p["name"] for p in self.schema["paths"]["/search/"]["get"]["parameters"]}
+        self.assertEqual(
+            options,
+            {"collections", "ids", "bbox", "datetime", "intersects", "query", "sortby", "fields", "limit", "offset"},
+        )
+
+    def test_every_route_describes_its_response(self):
+        for path, methods in self.schema["paths"].items():
+            for method, operation in methods.items():
+                with self.subTest(f"{method} {path}"):
+                    self.assertIn("content", operation["responses"]["200"])
+
     def test_no_public_api_or_internal_paths_leak_in(self):
         for path in self.schema["paths"]:
             self.assertNotIn("datasets", path)
