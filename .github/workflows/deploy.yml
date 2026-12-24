@@ -22,23 +22,37 @@ on:
     paths:
       - ".github/workflows/deploy.yml"
 
+# This workflow only reads from this repository. Its pushes go to helm-charts
+# and nova-fluxcd and use DEPLOY_TOKEN.
+permissions:
+  contents: read
+  actions: read
+
 jobs:
   deploy:
+    # Only deploy builds of commits pushed to this repository's main.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     steps:
       - name: Resolve context and check deploy marker
         id: ctx
+        # Values reach the scripts in this file through env, never by expanding
+        # an expression inside `run`, where the shell would execute it.
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            VERSION="${{ inputs.chart_version }}"
-            BRANCH="${{ github.ref_name }}"
-            SHA=$(gh api "repos/${{ github.repository }}/git/refs/heads/${BRANCH}" \
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            VERSION="$INPUT_VERSION"
+            BRANCH="$REF_NAME"
+            SHA=$(gh api "repos/${REPO}/git/refs/heads/${BRANCH}" \
               --jq '.object.sha')
 
-          elif [ "${{ github.event_name }}" = "push" ]; then
-            SHA="${{ github.sha }}"
-            BRANCH="${{ github.ref_name }}"
-            COMMIT_MSG=$(gh api "repos/${{ github.repository }}/commits/${SHA}" \
+          elif [ "$EVENT_NAME" = "push" ]; then
+            SHA="$PUSH_SHA"
+            BRANCH="$REF_NAME"
+            COMMIT_MSG=$(gh api "repos/${REPO}/commits/${SHA}" \
               --jq '.commit.message')
             VERSION=$(echo "$COMMIT_MSG" | grep -oP '\[DEPLOY-\K[0-9]+\.[0-9]+\.[0-9]+(?=\])' || true)
             if [ -z "$VERSION" ]; then
@@ -50,14 +64,14 @@ jobs:
 
           else
             # workflow_run
-            if [ "${{ github.event.workflow_run.conclusion }}" != "success" ]; then
+            if [ "$RUN_CONCLUSION" != "success" ]; then
               echo "Triggering build did not succeed — skipping."
               echo "skip=true" >> $GITHUB_OUTPUT
               exit 0
             fi
-            SHA="${{ github.event.workflow_run.head_sha }}"
-            BRANCH="${{ github.event.workflow_run.head_branch }}"
-            COMMIT_MSG=$(gh api "repos/${{ github.repository }}/commits/${SHA}" \
+            SHA="$RUN_HEAD_SHA"
+            BRANCH="$RUN_HEAD_BRANCH"
+            COMMIT_MSG=$(gh api "repos/${REPO}/commits/${SHA}" \
               --jq '.commit.message')
             VERSION=$(echo "$COMMIT_MSG" | grep -oP '\[DEPLOY-\K[0-9]+\.[0-9]+\.[0-9]+(?=\])' || true)
             if [ -z "$VERSION" ]; then
@@ -68,12 +82,25 @@ jobs:
             echo "Deploy marker found: [DEPLOY-${VERSION}]"
           fi
 
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "ERROR: chart version must look like 1.2.3"
+            exit 1
+          fi
+
           echo "version=${VERSION}" >> $GITHUB_OUTPUT
           echo "sha=${SHA}" >> $GITHUB_OUTPUT
           echo "sha_short=${SHA:0:7}" >> $GITHUB_OUTPUT
           echo "branch=${BRANCH}" >> $GITHUB_OUTPUT
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          PUSH_SHA: ${{ github.sha }}
+          INPUT_VERSION: ${{ inputs.chart_version }}
+          RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
 
       - name: Resolve image SHAs for each build
         if: steps.ctx.outputs.skip != 'true'
@@ -124,14 +151,11 @@ jobs:
           # working right now. Rediscovering it can only agree with the chart or
           # be wrong, so preserving it is strictly safer than any query, and it
           # removes this failure mode rather than narrowing it.
-          SHA="${{ steps.ctx.outputs.sha }}"
-          TRIGGER_WF_NAME="${{ github.event.workflow_run.name }}"
-
           for PAIR in "Build backend container:backend" "Build frontend container:frontend"; do
             WF_NAME="${PAIR%%:*}"
             KEY="${PAIR##*:}"
 
-            WF_ID=$(gh api "repos/${{ github.repository }}/actions/workflows" \
+            WF_ID=$(gh api "repos/${REPO}/actions/workflows" \
               --jq ".workflows[] | select(.name == \"${WF_NAME}\") | .id")
             if [ -z "$WF_ID" ]; then
               echo "ERROR: workflow '${WF_NAME}' not found"
@@ -140,7 +164,7 @@ jobs:
 
             # Newest run for this exact commit, if this build ran for it at all.
             THIS_COMMIT=$(gh api \
-              "repos/${{ github.repository }}/actions/workflows/${WF_ID}/runs?head_sha=${SHA}&per_page=1" \
+              "repos/${REPO}/actions/workflows/${WF_ID}/runs?head_sha=${SHA}&per_page=1" \
               --jq '.workflow_runs[0] | "\(.status):\(.conclusion)"' 2>/dev/null || echo "")
 
             if [ "$WF_NAME" = "$TRIGGER_WF_NAME" ]; then
@@ -177,6 +201,9 @@ jobs:
           done
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ steps.ctx.outputs.sha }}
+          TRIGGER_WF_NAME: ${{ github.event.workflow_run.name }}
 
       - name: Refuse to reuse an already-published chart version
         if: steps.ctx.outputs.skip != 'true' && steps.builds.outputs.skip != 'true'
@@ -187,9 +214,6 @@ jobs:
           # Flux keeps serving the old one. That is how 0.46.0's stale backend
           # tag survived a corrective run that "succeeded". Catch it here --
           # a version that is already published can no longer be changed.
-          VERSION="${{ steps.ctx.outputs.version }}"
-          EXPECTED_BE="${{ steps.builds.outputs.backend_sha_short }}"
-          EXPECTED_FE="${{ steps.builds.outputs.frontend_sha_short }}"
           URL="https://github.com/aiddata/helm-charts/releases/download/geoquery-${VERSION}/geoquery-${VERSION}.tgz"
 
           if ! curl -sfL "$URL" -o /tmp/published.tgz; then
@@ -222,10 +246,14 @@ jobs:
           echo "chart-releaser will not overwrite it, so publishing would silently do nothing."
           echo "Use a new [DEPLOY-X.Y.Z] version."
           exit 1
+        env:
+          VERSION: ${{ steps.ctx.outputs.version }}
+          EXPECTED_BE: ${{ steps.builds.outputs.backend_sha_short }}
+          EXPECTED_FE: ${{ steps.builds.outputs.frontend_sha_short }}
 
       - name: Checkout helm-charts
         if: steps.ctx.outputs.skip != 'true' && steps.builds.outputs.skip != 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: aiddata/helm-charts
           token: ${{ secrets.DEPLOY_TOKEN }}
@@ -234,10 +262,6 @@ jobs:
       - name: Update Chart.yaml and values.yaml
         if: steps.ctx.outputs.skip != 'true' && steps.builds.outputs.skip != 'true'
         run: |
-          VERSION="${{ steps.ctx.outputs.version }}"
-          FRONTEND_SHA="${{ steps.builds.outputs.frontend_sha_short }}"
-          BACKEND_SHA="${{ steps.builds.outputs.backend_sha_short }}"
-
           sed -i "s/^version:.*/version: ${VERSION}/" helm-charts/charts/geoquery/Chart.yaml
 
           # An empty SHA means that image did not rebuild for this commit, so
@@ -260,6 +284,10 @@ jobs:
 
           echo "Chart.yaml:" && grep '^version:' helm-charts/charts/geoquery/Chart.yaml
           echo "values.yaml:" && grep 'image: ghcr.io/aiddata/geoquery-' helm-charts/charts/geoquery/values.yaml
+        env:
+          VERSION: ${{ steps.ctx.outputs.version }}
+          FRONTEND_SHA: ${{ steps.builds.outputs.frontend_sha_short }}
+          BACKEND_SHA: ${{ steps.builds.outputs.backend_sha_short }}
 
       - name: Commit and push helm-charts
         if: steps.ctx.outputs.skip != 'true' && steps.builds.outputs.skip != 'true'
@@ -272,7 +300,7 @@ jobs:
           # -- a duplicate deploy for the same commit. That is success, not the
           # non-zero exit git would otherwise give us.
           if git diff --cached --quiet; then
-            echo "helm-charts already at ${{ steps.ctx.outputs.version }} with these images — nothing to push."
+            echo "helm-charts already at ${VERSION} with these images — nothing to push."
             exit 0
           fi
           # Read the tags back out of the file rather than echoing the step
@@ -280,12 +308,14 @@ jobs:
           # should describe what the chart now says, not what this run set.
           BE=$(grep -oP 'geoquery-backend:\K\S+' charts/geoquery/values.yaml)
           FE=$(grep -oP 'geoquery-frontend:\K\S+' charts/geoquery/values.yaml)
-          git commit -m "chore: bump geoquery chart to ${{ steps.ctx.outputs.version }} (backend ${BE}, frontend ${FE})"
+          git commit -m "chore: bump geoquery chart to ${VERSION} (backend ${BE}, frontend ${FE})"
           git push
+        env:
+          VERSION: ${{ steps.ctx.outputs.version }}
 
       - name: Checkout nova-fluxcd
         if: steps.ctx.outputs.skip != 'true' && steps.builds.outputs.skip != 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: aiddata/nova-fluxcd
           token: ${{ secrets.DEPLOY_TOKEN }}
@@ -295,7 +325,6 @@ jobs:
         if: steps.ctx.outputs.skip != 'true' && steps.builds.outputs.skip != 'true'
         id: overlay
         run: |
-          BRANCH="${{ steps.ctx.outputs.branch }}"
           OVERLAY="$( [ "$BRANCH" = "main" ] && echo "prod" || echo "$BRANCH" )"
           KUST_PATH="geoquery/app/overlays/${OVERLAY}/kustomization.yaml"
           if [ ! -f "nova-fluxcd/${KUST_PATH}" ]; then
@@ -304,6 +333,8 @@ jobs:
           fi
           echo "overlay=${OVERLAY}" >> $GITHUB_OUTPUT
           echo "path=${KUST_PATH}" >> $GITHUB_OUTPUT
+        env:
+          BRANCH: ${{ steps.ctx.outputs.branch }}
 
       - name: Update kustomization.yaml
         if: steps.ctx.outputs.skip != 'true' && steps.builds.outputs.skip != 'true'
@@ -341,10 +372,14 @@ jobs:
           cd nova-fluxcd
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add "${{ steps.overlay.outputs.path }}"
+          git add "$KUST_PATH"
           if git diff --cached --quiet; then
-            echo "${{ steps.overlay.outputs.overlay }} overlay already pins ${{ steps.ctx.outputs.version }} — nothing to push."
+            echo "${OVERLAY} overlay already pins ${VERSION} — nothing to push."
             exit 0
           fi
-          git commit -m "chore: deploy geoquery ${{ steps.ctx.outputs.version }} to ${{ steps.overlay.outputs.overlay }}"
+          git commit -m "chore: deploy geoquery ${VERSION} to ${OVERLAY}"
           git push
+        env:
+          VERSION: ${{ steps.ctx.outputs.version }}
+          OVERLAY: ${{ steps.overlay.outputs.overlay }}
+          KUST_PATH: ${{ steps.overlay.outputs.path }}
