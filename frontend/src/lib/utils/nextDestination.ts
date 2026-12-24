@@ -15,18 +15,28 @@ export const DEFAULT_NEXT = '/account';
 /**
  * Read `next` from a URL, rejecting anything that is not a same-origin path.
  *
- * Only a leading single slash is accepted. `//evil.example` and
- * `https://evil.example` are both absolute references a browser would follow
- * off-site, so they fall back to the default rather than becoming an open
- * redirect out of GeoQuery's sign-in.
+ * The value must start with a slash and still be on this site once parsed the
+ * way a browser parses it. Checking the text alone is not enough: browsers read
+ * a backslash as a slash and drop tabs and newlines, so `/\evil.example` goes
+ * to the same place as `//evil.example`. Anything else falls back to the
+ * default rather than becoming an open redirect out of GeoQuery's sign-in.
  */
 export function readNext(
 	url: { readonly searchParams: Pick<URLSearchParams, 'get'> },
 	fallback: string = DEFAULT_NEXT
 ): string {
 	const value = url.searchParams.get('next');
-	if (!value || !value.startsWith('/') || value.startsWith('//')) return fallback;
+	if (!value || !value.startsWith('/') || !isSameOrigin(value)) return fallback;
 	return value;
+}
+
+function isSameOrigin(path: string): boolean {
+	const base = 'https://same-origin.invalid';
+	try {
+		return new URL(path, base).origin === base;
+	} catch {
+		return false;
+	}
 }
 
 /**
