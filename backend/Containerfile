@@ -1,6 +1,7 @@
 FROM ghcr.io/astral-sh/uv:python3.12-bookworm
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# The base image can lag behind Debian's security updates, so apply them here.
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
     gdal-bin libgdal-dev libgeos-dev libproj-dev postgresql \
     && rm -rf /var/lib/apt/lists/*
 
