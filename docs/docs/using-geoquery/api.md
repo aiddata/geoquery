@@ -59,7 +59,8 @@ import pandas as pd
 
 df = pd.read_csv(
     "https://geoquery.aiddata.wm.edu/api/public/v1/data/"
-    "?boundaries=gB_57dcd43_KEN_ADM1&dataset=esa_landcover&output=csv"
+    "?boundaries=gB_57dcd43_KEN_ADM1&dataset=viirs_ntl_annual_v21_avg_masked&extract_type=mean&output=csv",
+    storage_options={"User-Agent": "pandas"},  # Python's default name is refused
 )
 ```
 
