@@ -2,11 +2,13 @@
 
 [GeoQuery](https://prod.geoquery.org) from Python: find datasets and boundaries, read values that are already extracted, request the ones that aren't, and map the results.
 
-> **Draft, not released.** Searching datasets and boundaries works with GeoQuery today. Everything else needs API endpoints that aren't live yet, and raises `Unsupported` until they are.
+> **In beta, and not on PyPI yet.** Install it from GitHub; what it can do may still change.
 
 ```bash
-pip install "geoquery-client[all]"   # or [geo], [viz], [stac], or none for tables only
+pip install "geoquery-client[all] @ git+https://github.com/aiddata/geoquery#subdirectory=clients/python"
 ```
+
+It needs Python 3.11 or newer. Instead of `[all]`, choose `[geo]`, `[viz]` or `[stac]`, or none for tables only.
 
 ## Read and map values
 
@@ -18,19 +20,19 @@ from geoquery_client import GeoQuery, viz
 gq = GeoQuery()
 
 gq.search_boundaries("Kenya ADM1")        # which boundaries?
-gq.search_datasets("land cover")          # which datasets?
-gq.available("gB_57dcd43_KEN_ADM1")            # what can be read right now?
+gq.search_datasets("nighttime lights")    # which datasets?
+gq.available("gB_57dcd43_KEN_ADM1")       # what can be read right now?
 
-df = gq.data("gB_57dcd43_KEN_ADM1", "esa_landcover", "mean", years=[2015, 2020])
+df = gq.data("gB_57dcd43_KEN_ADM1", "viirs_ntl_annual_v21_avg_masked", "mean", years=[2015, 2020])
 df.attrs["columns"]                       # units, and gaps in each column
 
-gdf = gq.data("gB_57dcd43_KEN_ADM1", "esa_landcover", "mean", years=2020, geometry=True)
+gdf = gq.data("gB_57dcd43_KEN_ADM1", "viirs_ntl_annual_v21_avg_masked", "mean", years=2020, geometry=True)
 viz.map(gdf)
 
-long = gq.data("gB_57dcd43_KEN_ADM1", "esa_landcover", "mean", shape="long")
+long = gq.data("gB_57dcd43_KEN_ADM1", "viirs_ntl_annual_v21_avg_masked", "mean", shape="long")
 viz.trend(long, ["Nairobi", "Mombasa"])
 
-print(gq.citations("esa_landcover", "gB_57dcd43_KEN_ADM1"))
+print(gq.citations("viirs_ntl_annual_v21_avg_masked", "gB_57dcd43_KEN_ADM1"))
 ```
 
 An empty cell can mean two things, and `df.attrs["columns"]` tells them apart: `unprocessed_features` haven't been extracted, so a request would fill them; `no_value_features` have been, and the source has nothing there.
@@ -40,10 +42,10 @@ An empty cell can mean two things, and `df.attrs["columns"]` tells them apart: `
 ```python
 gq.login()   # approve a code in your browser; remembered afterwards
 
-datasets = {"name": "esa_landcover", "extract_types": ["mean"], "years": [2015, 2020]}
+datasets = {"name": "viirs_ntl_annual_v21_avg_masked", "extract_types": ["mean"], "years": [2015, 2020]}
 gq.preview("gB_57dcd43_KEN_ADM2", datasets)    # how big is it? creates nothing
 
-request = gq.submit("Kenya land cover", "gB_57dcd43_KEN_ADM2", datasets)
+request = gq.submit("Kenya nighttime lights", "gB_57dcd43_KEN_ADM2", datasets)
 request.wait()                            # or later: gq.request("<id>")
 request.download("results/")
 df = request.data()
