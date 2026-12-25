@@ -499,7 +499,11 @@ the contracts that matter for anything touching the database.
   changes; when the set changes, sync retires the old pair and creates a new one.
 - **A cursor means accounted for, not finished.** Every eligible feature below a
   pair's `cursor_fm_id` has a task row, is in an outstanding lease, or is covered
-  by a pending rewind. Deleting a lease must leave one of those true.
+  by a pending rewind. Deleting a lease must leave one of those true. On lap 1
+  (`lap`) that holds for first-pass collections (ADM0–3 and unlevelled) only;
+  a pair on lap 2 also holds it for every first-pass feature, wherever its
+  cursor is. So a rewind that may cover first-pass features (a dataset's,
+  or a first-pass collection's) puts the pair back on lap 1 (GEO-199).
 - **A lease is a page of work with an owner.** `extract_task_leases` holds the
   pages being computed: hundreds of rows, not billions. A worker can only
   complete a lease whose `token` still matches; anything that changes ownership
