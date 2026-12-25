@@ -115,8 +115,8 @@ class ApiKeysView(APIView):
             return Response({"error": f"{name}: {messages[0]}"}, status=status.HTTP_400_BAD_REQUEST)
         try:
             record, key = create_api_key(request.user, **fields.validated_data)
-        except TooManyKeys as exc:
-            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except TooManyKeys:
+            return Response({"error": "Too many API keys."}, status=status.HTTP_400_BAD_REQUEST)
         response = Response(
             {**ApiKeySerializer(record).data, "key": key}, status=status.HTTP_201_CREATED
         )
