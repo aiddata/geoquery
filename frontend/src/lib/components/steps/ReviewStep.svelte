@@ -12,7 +12,7 @@
 	import { customBoundary } from '#lib/stores/customBoundary.js';
 	import { requestSize } from '#lib/stores/requestLimit.js';
 	import RequestLimitNotice from '#lib/components/layout/RequestLimitNotice.svelte';
-	import { fetchDatasetDetail, fetchFeatureIds, submitRequest, type DatasetDetail, type CustomBoundaryPayload } from '#lib/api.js';
+	import { fetchDatasetDetail, fetchSelectionProgress, submitRequest, type DatasetDetail, type CustomBoundaryPayload } from '#lib/api.js';
 	import { auth } from '#lib/stores/auth.js';
 	import { gtagEvent } from '#lib/analytics.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -33,6 +33,9 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import ShareLinkButton from '#lib/components/ShareLinkButton.svelte';
 	import { currentRecipe } from '#lib/recipe.js';
+	import { selectionCoverageQuery, selectionFeatureCount } from '#lib/utils/selectionSize.js';
+	import { pendingView } from '#lib/visualizeView.js';
+	import { groupKey, groupSummaryLine, reviewRows } from '#lib/utils/datasetGroups.js';
 
 	// Step 3, Explore your data (GEO-205), in two of its views: explore, the
 	// hub, with what can be done with the request above an overview of it; and
@@ -55,26 +58,11 @@
 	);
 
 	// Per-set area counts, so a multi-set selection reads as a stack of sets
-	// (16 + 260 = 276 rows), not an intersection. The store only keeps the
-	// combined id list, so each set is counted on its own; the counts are a
-	// nicety, and the card falls back to the combined total without them.
-	let fcCounts = $state<Record<number, number>>({});
-	$effect(() => {
-		const fcs = selectedFcs;
-		if (fcs.length < 2) return;
-		let cancelled = false;
-		Promise.all(fcs.map(async (fc) => [fc.id, (await fetchFeatureIds([fc.id])).length] as const))
-			.then((entries) => {
-				if (!cancelled) fcCounts = Object.fromEntries(entries);
-			})
-			.catch(() => {});
-		return () => {
-			cancelled = true;
-		};
-	});
+	// (16 + 260 = 276 rows), not an intersection: each set's stored count
+	// (GEO-222). Without every count, the card leaves the total out.
 	const rowTotal = $derived(
-		selectedFcs.length > 1 && selectedFcs.every((fc) => fc.id in fcCounts)
-			? selectedFcs.reduce((n, fc) => n + fcCounts[fc.id], 0)
+		selectedFcs.length > 1 && selectedFcs.every((fc) => typeof fc.feature_count === 'number')
+			? selectedFcs.reduce((n, fc) => n + (fc.feature_count ?? 0), 0)
 			: null
 	);
 	const featureCount = (n: number) => `${n.toLocaleString()} feature${n === 1 ? '' : 's'}`;
@@ -135,7 +123,11 @@
 		}));
 	});
 
-	let resolvedFeatureIds = $derived($selection?.resolvedFeatureIds ?? []);
+	// Features selected, from the sets' stored counts; null when they aren't known
+	const selectedFeatures = $derived(selectionFeatureCount($selection));
+	// The selection as the server takes it (GEO-225): its sets, plus the
+	// features picked on the map for part of one set
+	const selectionQuery = $derived(selectionCoverageQuery($selection));
 	// Feature versions need distinct, non-empty names (they prefix output columns)
 	let invalidNames = $derived(invalidVersionNames($cart));
 
@@ -144,15 +136,16 @@
 	const totalColumns = $derived($cart.reduce((n, item) => n + entryColumns(item), 0));
 	const boundarySummary = $derived.by(() => {
 		if (isCustomMode) return $customBoundary.featureCount ? `${plural($customBoundary.featureCount, 'feature')} in a custom boundary` : null;
-		if (!resolvedFeatureIds.length) return null;
+		if (!selectedFeatures) return null;
 		const sets = $selectionFcIds.length;
-		return `${plural(resolvedFeatureIds.length, 'feature')} across ${sets === 1 ? '1 boundary set' : `${sets} boundary sets`}`;
+		return `${plural(selectedFeatures, 'feature')} across ${sets === 1 ? '1 boundary set' : `${sets} boundary sets`}`;
 	});
 
 	// Dataset definitions, for the entries' display names and filter details
 	let details = $state<Record<string, DatasetDetail>>({});
 	$effect(() => {
-		for (const name of new Set($cart.map((i) => i.datasetName))) {
+		// Group cards show the group, not their members' definitions
+		for (const name of new Set($cart.filter((i) => !i.group).map((i) => i.datasetName))) {
 			if (details[name]) continue;
 			fetchDatasetDetail(name)
 				.then((d) => (details = { ...details, [name]: d }))
@@ -160,16 +153,6 @@
 		}
 	});
 
-	// Boundaries are saved as they're picked on the map, so the full feature
-	// list may still be resolving when Review opens: resolve it here if so.
-	$effect(() => {
-		if (!$selection || resolvedFeatureIds.length > 0) return;
-		const fcIds = $selectionFcIds;
-		if (!fcIds.length) return;
-		fetchFeatureIds(fcIds)
-			.then((ids) => selection.setResolvedFeatureIds(ids))
-			.catch(console.error);
-	});
 	let isCustomMode = $derived($customBoundary.saved && $customBoundary.active);
 	// What's selected now, to tell whether it's the request already submitted
 	// (GEO-204). The selection stays after a submit; changing its boundaries or
@@ -194,6 +177,48 @@
 	);
 	const showVisualize = $derived($visualizeStepOffered && $canVisualize);
 
+	// How much of the selection is computed already (GEO-216): often most of
+	// it, so the map and charts can show it right away. Asked by text key, so
+	// the stores re-emitting the same selection doesn't ask again.
+	const progressKey = $derived(
+		view === 'explore' && showVisualize && selectionQuery && $cart.length
+			? JSON.stringify({ ...selectionQuery, datasets: requestDatasets($cart) })
+			: null
+	);
+	// Datasets with filters aren't counted: Map & Visualize can't show them,
+	// and they're computed only for the request that asks for them
+	let progressResult = $state<{ key: string; total: number; done: number; filtered: string[] } | null>(null);
+	$effect(() => {
+		const key = progressKey;
+		if (!key) return;
+		let cancelled = false;
+		fetchSelectionProgress(JSON.parse(key))
+			.then(({ progress, unavailable }) => {
+				if (!cancelled) progressResult = { key, total: progress.total, done: progress.done, filtered: unavailable };
+			})
+			// Not known: the line is left out, rather than checking forever
+			.catch(() => {
+				if (!cancelled) progressResult = { key, total: 0, done: 0, filtered: [] };
+			});
+		return () => {
+			cancelled = true;
+		};
+	});
+	// The share ready now, 0–100, rounded down so 100 means all of it; null
+	// while checking, or when nothing in the cart can be mapped before submitting
+	const readyPercent = $derived(
+		progressResult && progressResult.key === progressKey && progressResult.total > 0
+			? Math.floor((progressResult.done / progressResult.total) * 100)
+			: null
+	);
+	const checkingReady = $derived(!!progressKey && progressResult?.key !== progressKey);
+	const filteredDatasets = $derived(progressResult && progressResult.key === progressKey ? progressResult.filtered : []);
+	// What the share counts: everything, or only the datasets without filters
+	const readyOf = $derived(filteredDatasets.length ? 'your datasets without filters' : 'your data');
+	// Mostly ready: Map it and Chart it come before Get the data
+	const MAP_FIRST_PERCENT = 80;
+	const mapFirst = $derived(readyPercent !== null && readyPercent >= MAP_FIRST_PERCENT);
+
 	// Explore's Share card: the same link as the panel's Copy share link
 	const recipeKey = $derived.by(() => {
 		void $selection;
@@ -209,7 +234,7 @@
 		/^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$/.test(email) &&
 		$cartCount > 0 &&
 		invalidNames.size === 0 &&
-		(resolvedFeatureIds.length > 0 || isCustomMode) &&
+		(!!selectionQuery || isCustomMode) &&
 		(!isCustomMode || boundaryConsent) &&
 		!overLimit &&
 		!submitting &&
@@ -223,6 +248,8 @@
 		customBoundary.reset();
 		requestForm.resetAfterSubmit();
 		submittedRequest.set(null);
+		// Don't carry the last Map & Visualize view into the new request
+		pendingView.set(null);
 		goToStep('map');
 	}
 
@@ -271,6 +298,30 @@
 		if (item && item.kwargs == null) datasetChoices.clear(item.datasetName);
 	}
 
+	/** A group's dimension values in the order its entries list them (GEO-52). */
+	function orderOf(items: CartItem[]): Record<string, string[]> {
+		const order: Record<string, string[]> = {};
+		for (const i of items) {
+			for (const [dim, v] of Object.entries(i.group?.dimensions ?? {})) {
+				order[dim] ??= [];
+				if (!order[dim].includes(v)) order[dim].push(v);
+			}
+		}
+		return order;
+	}
+
+	function editGroup(name: string) {
+		if ($canCustomize) goToStep('search', { dataset: groupKey(name) });
+		else goToStep('map');
+	}
+
+	function removeGroup(name: string) {
+		cart.setGroupItems(name, []);
+		datasetChoices.clear(groupKey(name));
+	}
+
+	const selectionCount = $derived(reviewRows($cart).length);
+
 	async function handleSubmit() {
 		if (!canSubmit) return;
 		submitting = true;
@@ -294,8 +345,8 @@
 				selectionDetail: isCustomMode
 					? `Custom upload · ${$customBoundary.featureCount} features`
 					: $selectionSummary?.detail,
-				featureIds: resolvedFeatureIds,
-				fcIds: isCustomMode ? undefined : $selectionFcIds,
+				// Whole sets go as their ids alone; the server lists their features
+				...(isCustomMode ? {} : (selectionQuery ?? {})),
 				customBoundary: customBoundaryPayload,
 				datasets: requestDatasets($cart)
 			});
@@ -309,7 +360,7 @@
 			gtagEvent('request_submitted', {
 				boundary_type: isCustomMode ? 'custom' : 'standard',
 				dataset_count: $cart.length,
-				feature_count: isCustomMode ? $customBoundary.featureCount : resolvedFeatureIds.length,
+				feature_count: isCustomMode ? $customBoundary.featureCount : (selectedFeatures ?? undefined),
 			});
 			recipeNotice.set(null);
 		} catch (err) {
@@ -323,9 +374,49 @@
 <!-- Explore's options (GEO-205): what can be done with the request. In the
      main area above the overview, or in the panel on narrow screens. -->
 {#snippet options()}
+	{#if $visualizeStepOffered && $canVisualize && (readyPercent !== null || checkingReady || filteredDatasets.length > 0)}
+		<!-- How much can be mapped now (GEO-216) -->
+		<div class="mb-3 space-y-1.5 text-sm" role="status">
+			{#if checkingReady}
+				<p class="text-muted-foreground">Checking how much of your data is ready…</p>
+			{:else if readyPercent !== null}
+				<div class="flex items-center gap-3">
+					<div class="h-1.5 w-24 shrink-0 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+						<div class="h-full rounded-full bg-primary" style="width: {readyPercent}%"></div>
+					</div>
+					<p>
+						{#if readyPercent === 100}
+							<strong>All of {readyOf} is ready.</strong> Map or chart it right away.
+						{:else if readyPercent > 0}
+							<strong>{readyPercent}% of {readyOf} is ready now.</strong> Map or chart it right away; the rest fills in as it's computed.
+						{:else if progressResult && progressResult.done > 0}
+							<strong>Some of {readyOf} is ready now.</strong> The rest fills in on the map as it's computed.
+						{:else}
+							None of {readyOf} is computed yet. Opening the map starts it, and areas fill in as they're ready.
+						{/if}
+					</p>
+				</div>
+			{/if}
+			{#if !checkingReady && filteredDatasets.length > 0}
+				<p class="text-xs text-muted-foreground">
+					Not counted: {filteredDatasets.length === 1 ? '1 dataset' : `${filteredDatasets.length} datasets`} with your own
+					filters ({filteredDatasets.join(', ')}). {filteredDatasets.length === 1 ? 'It is' : "They're"} computed
+					when you submit, so {filteredDatasets.length === 1 ? 'it' : 'they'} may take longer and can't be mapped before then.
+				</p>
+			{/if}
+		</div>
+	{/if}
+	<div class="grid gap-3 sm:grid-cols-2">
+		{#if !mapFirst}{@render getData()}{/if}
+		{@render visualizeCards()}
+		{#if mapFirst}{@render getData()}{/if}
+		{@render share()}
+	</div>
+{/snippet}
+
+{#snippet getData()}
 	{@const cardClass = 'flex w-full flex-col items-start gap-1.5 rounded-lg border bg-card p-4 text-left shadow-card transition-colors'}
 	{@const action = 'hover:border-primary hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'}
-	<div class="grid gap-3 sm:grid-cols-2">
 		<button type="button" class="{cardClass} {action}" onclick={() => goToStep('review')}>
 			<span class="flex items-center gap-2 font-heading text-base font-semibold">
 				<FileDown class="size-4 text-primary" aria-hidden="true" />
@@ -339,9 +430,15 @@
 			{:else}
 				<span class="text-sm text-muted-foreground">
 					Review and submit a request. We'll email you a link to download the results.
+					{#if readyPercent === 100 && filteredDatasets.length === 0}It's all computed already, so it should be ready soon.{/if}
 				</span>
 			{/if}
 		</button>
+{/snippet}
+
+{#snippet visualizeCards()}
+	{@const cardClass = 'flex w-full flex-col items-start gap-1.5 rounded-lg border bg-card p-4 text-left shadow-card transition-colors'}
+	{@const action = 'hover:border-primary hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'}
 
 		{#if $visualizeStepOffered}
 			{@const mapBlocked = $canVisualize ? null : "A custom upload can't be mapped until it's submitted."}
@@ -379,7 +476,10 @@
 				</span>
 			</button>
 		{/if}
+{/snippet}
 
+{#snippet share()}
+	{@const cardClass = 'flex w-full flex-col items-start gap-1.5 rounded-lg border bg-card p-4 text-left shadow-card transition-colors'}
 		<div class={cardClass}>
 			<span class="flex items-center gap-2 font-heading text-base font-semibold">
 				<Share2 class="size-4 text-primary" aria-hidden="true" />
@@ -394,7 +494,6 @@
 				unavailable={isCustomMode ? "Requests with a custom upload can't be shared." : null}
 			/>
 		</div>
-	</div>
 {/snippet}
 
 <Seo title={view === 'explore' ? 'Explore your data' : 'Review Request'} noindex />
@@ -413,7 +512,7 @@
 								<span class="min-w-0">
 									<span class="block text-sm font-bold">Review your request</span>
 									<span class="block truncate text-xs text-muted-foreground">
-										{[isCustomMode ? $customBoundary.fileName : $selectionSummary?.label, `${$cartCount} ${$cartCount === 1 ? 'dataset' : 'datasets'}`]
+										{[isCustomMode ? $customBoundary.fileName : $selectionSummary?.label, plural(selectionCount, 'dataset selection')]
 											.filter(Boolean)
 											.join(' · ')}
 									</span>
@@ -469,11 +568,11 @@
 
 							<p class="text-xs text-muted-foreground">
 								All datasets will be extracted for the same
-								{resolvedFeatureIds.length === 0
+								{!selectedFeatures
 									? 'feature selection'
-									: resolvedFeatureIds.length === 1
+									: selectedFeatures === 1
 										? '1 feature'
-										: `${resolvedFeatureIds.length} features`}.
+										: `${selectedFeatures.toLocaleString()} features`}.
 								Actual dataset coverage may vary across selected features.
 							</p>
 
@@ -618,7 +717,7 @@
 										<ul id="review-boundary-list" class="mt-1 space-y-0.5 font-bold">
 											{#each visibleFcs as fc (fc.id)}
 												<li class="break-words">
-													{fc.title ?? fc.name}{#if fc.id in fcCounts}<span class="ml-1 font-normal text-muted-foreground">· {featureCount(fcCounts[fc.id])}</span>{/if}
+													{fc.title ?? fc.name}{#if typeof fc.feature_count === 'number'}<span class="ml-1 font-normal text-muted-foreground">· {featureCount(fc.feature_count)}</span>{/if}
 												</li>
 											{/each}
 										</ul>
@@ -644,9 +743,9 @@
 											{rowTotal.toLocaleString()} row{rowTotal === 1 ? '' : 's'} in your results: one for each
 											feature in each set. Overlapping sets are kept separate, not combined.
 										</p>
-									{:else if resolvedFeatureIds.length > 0}
+									{:else if selectedFeatures}
 										<p class="mt-0.5 text-xs text-muted-foreground">
-											{resolvedFeatureIds.length} feature{resolvedFeatureIds.length === 1 ? '' : 's'} total
+											{selectedFeatures.toLocaleString()} feature{selectedFeatures === 1 ? '' : 's'} total
 										</p>
 									{/if}
 								</div>
@@ -660,7 +759,7 @@
 						<h3 class="text-base font-semibold">Datasets</h3>
 						{#if $cartCount > 0}
 							<p class="text-xs text-muted-foreground">
-								{plural(totalColumns, 'column')} across {plural($cartCount, 'dataset selection')}
+								{plural(totalColumns, 'column')} across {plural(selectionCount, 'dataset selection')}
 							</p>
 						{/if}
 					</div>
@@ -679,79 +778,109 @@
 					</div>
 				{/if}
 
-				{#each $cart as item, i}
-					<Card.Root>
-						<Card.Header class="pb-3">
-							<div class="min-w-0 flex items-center gap-3">
-								<Collapsible.Root class="min-w-0 flex-1">
-									<div class="min-w-0 flex items-center gap-3">
-										<Collapsible.Trigger>
-											{#snippet child({ props })}
-												<Button {...props} variant="ghost" size="icon-sm" class="text-muted-foreground" aria-label="Show details">
-													<ChevronRight class="transition-transform [[data-state=open]_&]:rotate-90" />
-												</Button>
-											{/snippet}
-										</Collapsible.Trigger>
-										<label for="review-item-name-{i}" class="sr-only">Selection name</label>
-										<Input
-											id="review-item-name-{i}"
-											type="text"
-											value={item.customName}
-											oninput={(e) => {
-												const el = e.target as HTMLInputElement;
-												// Feature versions name output columns: keep the name clean as typed
-												if (item.kwargs) el.value = cleanVersionName(el.value);
-												cart.updateItemName(i, el.value);
-											}}
-											aria-invalid={invalidNames.has(i) || undefined}
-											aria-describedby={invalidNames.has(i) ? `review-item-name-error-${i}` : undefined}
-											class="flex-1 font-bold"
-										/>
-										<span class="shrink-0 text-xs tabular-nums text-muted-foreground">
-											{plural(entryColumns(item), 'column')}
-										</span>
-										<Button
-											variant="ghost"
-											size="sm"
-											class="shrink-0 text-muted-foreground"
-											onclick={() => editItem(item)}
-										>
-											<Pencil />
-											Edit options
-										</Button>
-										<Button
-											variant="ghost"
-											size="icon-sm"
-											onclick={() => removeItem(i)}
-											class="text-muted-foreground hover:text-destructive"
-											aria-label="Remove {item.customName || item.datasetTitle}"
-										>
-											<Trash2 />
-										</Button>
+				{#each reviewRows($cart) as row (row.kind === 'item' ? `i${row.index}` : `g${row.group.name}`)}
+					{#if row.kind === 'group'}
+						{@const cols = row.items.reduce((n, it) => n + entryColumns(it), 0)}
+						<Card.Root>
+							<Card.Header class="pb-3">
+								<div class="flex min-w-0 items-center gap-3">
+									<div class="min-w-0 flex-1 pl-11">
+										<p class="font-bold">{row.group.title}</p>
+										<p class="text-xs text-muted-foreground">{groupSummaryLine(row.items, orderOf(row.items))}</p>
 									</div>
-									{#if invalidNames.has(i)}
-										<p id="review-item-name-error-{i}" class="mt-1 pl-11 text-xs text-destructive">
-											{item.customName ? 'Another version already uses this name.' : 'Give this version a name.'}
-											It names this version's columns in your results.
-										</p>
-									{/if}
-
-									<Collapsible.Content class="mt-3 space-y-2 pl-7">
-										{#if item.kwargs && item.customName !== item.datasetTitle}
-											<p class="text-xs text-muted-foreground">{item.datasetTitle}</p>
+									<span class="shrink-0 text-xs tabular-nums text-muted-foreground">{plural(cols, 'column')}</span>
+									<Button variant="ghost" size="sm" class="shrink-0 text-muted-foreground" onclick={() => editGroup(row.group.name)}>
+										<Pencil />
+										Edit options
+									</Button>
+									<Button
+										variant="ghost"
+										size="icon-sm"
+										onclick={() => removeGroup(row.group.name)}
+										class="text-muted-foreground hover:text-destructive"
+										aria-label="Remove {row.group.title}"
+									>
+										<Trash2 />
+									</Button>
+								</div>
+							</Card.Header>
+						</Card.Root>
+					{:else}
+						{@const item = row.item}
+						{@const i = row.index}
+						<Card.Root>
+							<Card.Header class="pb-3">
+								<div class="min-w-0 flex items-center gap-3">
+									<Collapsible.Root class="min-w-0 flex-1">
+										<div class="min-w-0 flex items-center gap-3">
+											<Collapsible.Trigger>
+												{#snippet child({ props })}
+													<Button {...props} variant="ghost" size="icon-sm" class="text-muted-foreground" aria-label="Show details">
+														<ChevronRight class="transition-transform [[data-state=open]_&]:rotate-90" />
+													</Button>
+												{/snippet}
+											</Collapsible.Trigger>
+											<label for="review-item-name-{i}" class="sr-only">Selection name</label>
+											<Input
+												id="review-item-name-{i}"
+												type="text"
+												value={item.customName}
+												oninput={(e) => {
+													const el = e.target as HTMLInputElement;
+													// Feature versions name output columns: keep the name clean as typed
+													if (item.kwargs) el.value = cleanVersionName(el.value);
+													cart.updateItemName(i, el.value);
+												}}
+												aria-invalid={invalidNames.has(i) || undefined}
+												aria-describedby={invalidNames.has(i) ? `review-item-name-error-${i}` : undefined}
+												class="flex-1 font-bold"
+											/>
+											<span class="shrink-0 text-xs tabular-nums text-muted-foreground">
+												{plural(entryColumns(item), 'column')}
+											</span>
+											<Button
+												variant="ghost"
+												size="sm"
+												class="shrink-0 text-muted-foreground"
+												onclick={() => editItem(item)}
+											>
+												<Pencil />
+												Edit options
+											</Button>
+											<Button
+												variant="ghost"
+												size="icon-sm"
+												onclick={() => removeItem(i)}
+												class="text-muted-foreground hover:text-destructive"
+												aria-label="Remove {item.customName || item.datasetTitle}"
+											>
+												<Trash2 />
+											</Button>
+										</div>
+										{#if invalidNames.has(i)}
+											<p id="review-item-name-error-{i}" class="mt-1 pl-11 text-xs text-destructive">
+												{item.customName ? 'Another version already uses this name.' : 'Give this version a name.'}
+												It names this version's columns in your results.
+											</p>
 										{/if}
-										<DatasetEntryDetails
-											extractTypes={item.extractTypes}
-											resources={item.resources}
-											resourceLabels={item.resourceLabels}
-											kwargs={item.kwargs}
-											detail={details[item.datasetName]}
-										/>
-									</Collapsible.Content>
-								</Collapsible.Root>
-							</div>
-						</Card.Header>
-					</Card.Root>
+
+										<Collapsible.Content class="mt-3 space-y-2 pl-7">
+											{#if item.kwargs && item.customName !== item.datasetTitle}
+												<p class="text-xs text-muted-foreground">{item.datasetTitle}</p>
+											{/if}
+											<DatasetEntryDetails
+												extractTypes={item.extractTypes}
+												resources={item.resources}
+												resourceLabels={item.resourceLabels}
+												kwargs={item.kwargs}
+												detail={details[item.datasetName]}
+											/>
+										</Collapsible.Content>
+									</Collapsible.Root>
+								</div>
+							</Card.Header>
+						</Card.Root>
+					{/if}
 				{/each}
 			</section>
 			</div>

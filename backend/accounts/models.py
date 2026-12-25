@@ -1,5 +1,6 @@
 from django.contrib.auth.models import AbstractUser
 from django.db import models
+from django.utils import timezone
 
 
 class User(AbstractUser):
@@ -36,6 +37,35 @@ class User(AbstractUser):
 
     def __str__(self):
         return self.email or self.username
+
+
+class ApiKey(models.Model):
+    """A key a script uses the public API with, as the account that made it.
+
+    Made and looked up in ``accounts.api_keys``. The key itself isn't stored.
+    Revoking one deletes its row.
+    """
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="api_keys")
+    name = models.CharField(max_length=100)
+    start = models.CharField(max_length=16, help_text="The key's first characters, to recognize it by.")
+    key_hash = models.CharField(max_length=64, unique=True)
+    can_submit = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_used_at = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "api_keys"
+        verbose_name = "API key"
+        ordering = ["-created_at", "-id"]
+
+    @property
+    def expired(self) -> bool:
+        return self.expires_at is not None and self.expires_at <= timezone.now()
+
+    def __str__(self):
+        return f"{self.name} ({self.start}…)"
 
 
 class DeletedAccount(models.Model):

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Seo from '#lib/components/layout/Seo.svelte';
+	import Loading from '#lib/components/layout/Loading.svelte';
 	import { onMount, onDestroy, tick } from 'svelte';
 	import { get } from 'svelte/store';
 	import { page } from '$app/state';
@@ -406,8 +407,8 @@
 
 <div class="viz-page flex h-[calc(100dvh-var(--header-height,5rem)-var(--banner-height,0px))]">
 	{#if loading}
-		<div class="flex w-full items-center justify-center text-sm text-muted-foreground">
-			Loading visualization…
+		<div class="flex w-full items-center justify-center">
+			<Loading label="Loading visualization…" />
 		</div>
 	{:else if loadError}
 		<div class="flex w-full items-center justify-center gap-2 text-sm text-destructive">
@@ -653,7 +654,9 @@
 				{/if}
 				{#if chartsVisited}
 					<div class="absolute inset-0 z-10 bg-background" hidden={activeTab !== 'charts'}>
-						{#await loadChartPanel() then { default: ChartPanel }}
+						{#await loadChartPanel()}
+							<Loading label="Loading charts…" class="h-full justify-center" />
+						{:then { default: ChartPanel }}
 							<ChartPanel {data} />
 						{/await}
 					</div>

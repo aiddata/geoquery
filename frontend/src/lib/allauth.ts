@@ -2,7 +2,7 @@
  * Client for the django-allauth headless API (browser/session-cookie mode).
  * Endpoint reference: https://docs.allauth.org/en/latest/headless/openapi-specification/
  */
-import { apiFetch, ensureCsrfCookie } from '#lib/api.js';
+import { apiFetch, ensureCsrfCookie } from './api.js';
 
 const BASE = '/api/_allauth/browser/v1';
 

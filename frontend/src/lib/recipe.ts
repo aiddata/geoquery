@@ -1,6 +1,7 @@
 import { get } from 'svelte/store';
 import { selection, type FCRef } from './stores/selection.js';
 import { cart, type CartItem } from './stores/cart.js';
+import { parseView, type VisualizeView } from './visualizeView.js';
 
 /**
  * A request recipe (GEO-126): everything needed to rebuild a request's
@@ -21,6 +22,8 @@ export interface RequestRecipe {
 	};
 	/** The datasets and their options, as the cart holds them. */
 	datasets: CartItem[];
+	/** Map & Visualize's settings, for a link saved there (GEO-215). */
+	view?: VisualizeView;
 }
 
 export const RECIPE_VERSION = 1;
@@ -60,10 +63,12 @@ export function parseRecipe(value: unknown): RequestRecipe | null {
 	const b = r.boundaries as Record<string, unknown> | undefined;
 	if (!b || !isIdList(b.fcIds) || !isIdList(b.featureIds)) return null;
 	if (!Array.isArray(r.datasets)) return null;
+	const view = r.view === undefined ? null : parseView(r.view);
 	return {
 		v: RECIPE_VERSION,
 		boundaries: { fcIds: [...b.fcIds], featureIds: b.fcIds.length === 1 ? [...b.featureIds] : [] },
-		datasets: r.datasets.filter(isCartItem)
+		datasets: r.datasets.filter(isCartItem),
+		...(view ? { view } : {})
 	};
 }
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections import defaultdict
 
 from django.db.models import Count
@@ -35,6 +36,7 @@ def _fc_ref(fc) -> dict:
         "title": fc.title,
         "short_name": fc.short_name,
         "bbox": list(fc.spatial_extent.extent) if fc.spatial_extent else None,
+        "feature_count": fc.feature_count,
     }
 
 
@@ -197,12 +199,15 @@ def _check_datasets(user, specs: list[dict], kept_features: list[int]):
     return datasets, dropped_datasets, dropped_options
 
 
-def _result(fc_ids, fcs, feature_ids, datasets, dropped_features, dropped_datasets, dropped_options):
+def _result(fc_ids, fcs, feature_ids, datasets, dropped_features, dropped_datasets, dropped_options, view=None):
     return {
         "recipe": {
             "v": RECIPE_VERSION,
             "boundaries": {"fcIds": fc_ids, "featureIds": feature_ids},
             "datasets": datasets,
+            # Map & Visualize's settings, for a link saved there (GEO-215).
+            # Passed through as stored: the page applies what still fits.
+            **({"view": view} if view else {}),
         },
         "boundary_sets": [_fc_ref(fc) for fc in fcs],
         "dropped": {
@@ -260,6 +265,7 @@ def check_recipe(user, recipe: dict) -> dict:
     return _result(
         fc_ids, fcs, feature_ids, datasets,
         dropped_features, dropped_datasets, dropped_options,
+        view=recipe.get("view"),
     )
 
 
@@ -308,9 +314,181 @@ def normalize_recipe(value) -> dict:
         "boundaries": {"fcIds": fc_ids, "featureIds": feature_ids if len(fc_ids) == 1 else []},
         "datasets": items,
     }
+    if value.get("view") is not None:
+        recipe["view"] = _normalize_view(value["view"])
     if len(canonical_json(recipe)) > MAX_RECIPE_BYTES:
         raise InvalidRecipe("this request is too large to share")
     return recipe
+
+
+# ── A saved Map & Visualize view (GEO-215) ──────────────────────────────────
+#
+# Optional, and only in links saved from Map & Visualize. Layers are named by
+# what they are, not where they sit (a dataset can be dropped by the time the
+# link is opened): {"dataset": name, "version": feature version or null,
+# "n": which of the layers with that dataset and version, from 0}. Charts are
+# the chart cards as the page holds them; their columns are checked when the
+# page applies them, so they're only checked here for shape. Change settings
+# and custom indices (GEO-200) are optional; views without them normalize as
+# before.
+
+VIEW_TABS = ("map", "charts")
+VIEW_METHODS = ("quantile", "equal", "jenks")
+MAX_VIEW_CHARTS = 50
+VIEW_SHOWS = ("year", "diff", "pct")
+MAX_VIEW_INDICES = 10
+MAX_FORMULA_LENGTH = 300
+# Term letters, numbers and arithmetic: an index formula is data, never code
+# (× ÷ − · – are the aliases the page's formula parser reads)
+FORMULA_CHARS = re.compile(r"[A-Za-z0-9.+\-*/×÷−·–()\s]*")
+TERM_LETTER = re.compile(r"[A-Z]")
+# The page's id for an index, kept so saved charts of it still apply
+INDEX_ID = re.compile(r"[A-Za-z0-9_-]{1,40}")
+
+
+def _text(value, what, max_length=200) -> str:
+    if not isinstance(value, str) or len(value) > max_length:
+        raise InvalidRecipe(f"{what} must be text")
+    return value
+
+
+def _number(value, what) -> float:
+    if type(value) not in (int, float):
+        raise InvalidRecipe(f"{what} must be a number")
+    return value
+
+
+def _layer_ref(value, what) -> dict:
+    if not isinstance(value, dict):
+        raise InvalidRecipe(f"{what} must name a layer")
+    version = value.get("version")
+    n = value.get("n", 0)
+    if type(n) is not int or n < 0:
+        raise InvalidRecipe(f"{what}.n must be a count")
+    return {
+        "dataset": _text(value.get("dataset"), f"{what}.dataset"),
+        "version": None if version is None else _text(version, f"{what}.version"),
+        "n": n,
+    }
+
+
+def _show_fields(src: dict, dst: dict, what: str, keys: tuple[str, ...]) -> None:
+    """A change view's settings (GEO-200), copied only when given."""
+    if "show" in src:
+        if src["show"] not in VIEW_SHOWS:
+            raise InvalidRecipe(f"{what}.show must be year, diff or pct")
+        dst["show"] = src["show"]
+    for key in keys:
+        if key in src:
+            dst[key] = _text(src[key], f"{what}.{key}")
+
+
+def _view_index(value) -> dict:
+    if not isinstance(value, dict):
+        raise InvalidRecipe("view.indices must hold indices")
+    formula = _text(value.get("formula"), "view.indices.formula", MAX_FORMULA_LENGTH)
+    if not FORMULA_CHARS.fullmatch(formula):
+        raise InvalidRecipe("view.indices.formula may only use term letters, numbers and + - * / ( )")
+    terms = value.get("terms")
+    if (
+        not isinstance(terms, dict)
+        or not terms
+        or not all(isinstance(k, str) and TERM_LETTER.fullmatch(k) for k in terms)
+    ):
+        raise InvalidRecipe("view.indices.terms must be keyed by the letters A to Z")
+    index = {}
+    if "id" in value:
+        if not isinstance(value["id"], str) or not INDEX_ID.fullmatch(value["id"]):
+            raise InvalidRecipe("view.indices.id must be up to 40 letters, digits, _ or -")
+        index["id"] = value["id"]
+    index |= {
+        "name": _text(value.get("name"), "view.indices.name", 80),
+        "formula": formula,
+        "terms": {letter: _view_term(term) for letter, term in terms.items()},
+    }
+    _show_fields(value, index, "view.indices", ("period", "from"))
+    return index
+
+
+def _view_term(value) -> dict:
+    if not isinstance(value, dict):
+        raise InvalidRecipe("view.indices.terms must hold terms")
+    period = value.get("period")
+    return {
+        "layer": _layer_ref(value.get("layer"), "view.indices.terms.layer"),
+        "measure": _text(value.get("measure"), "view.indices.terms.measure"),
+        "period": None if period is None else _text(period, "view.indices.terms.period"),
+    }
+
+
+def _view_target(value, what: str, n_indices: int) -> dict:
+    """A dataset, or one of the view's indices by position."""
+    if isinstance(value, dict) and "index" in value:
+        i = value["index"]
+        if type(i) is not int or not 0 <= i < n_indices:
+            raise InvalidRecipe(f"{what}.index must name one of the view's indices")
+        return {"index": i}
+    return _layer_ref(value, what)
+
+
+def _normalize_view(value) -> dict:
+    if not isinstance(value, dict):
+        raise InvalidRecipe("view must be an object")
+    view = {}
+    tab = value.get("tab", "map")
+    if tab not in VIEW_TABS:
+        raise InvalidRecipe("view.tab must be map or charts")
+    view["tab"] = tab
+    indices = value.get("indices")
+    if indices is not None:
+        if not isinstance(indices, list) or len(indices) > MAX_VIEW_INDICES:
+            raise InvalidRecipe(f"view.indices must be a list of at most {MAX_VIEW_INDICES} indices")
+        view["indices"] = [_view_index(i) for i in indices]
+    n_indices = len(view.get("indices", []))
+    mapped = value.get("mapped")
+    view["mapped"] = None if mapped is None else _view_target(mapped, "view.mapped", n_indices)
+    hover = value.get("hover", [])
+    if not isinstance(hover, list):
+        raise InvalidRecipe("view.hover must be a list")
+    view["hover"] = [_view_target(h, "view.hover", n_indices) for h in hover]
+    choices = value.get("choices", [])
+    if not isinstance(choices, list):
+        raise InvalidRecipe("view.choices must be a list")
+    view["choices"] = []
+    for c in choices:
+        choice = {
+            "layer": _layer_ref(c.get("layer") if isinstance(c, dict) else None, "view.choices.layer"),
+            "measure": _text(c.get("measure"), "view.choices.measure"),
+            "period": _text(c.get("period"), "view.choices.period"),
+        }
+        _show_fields(c, choice, "view.choices", ("from",))
+        view["choices"].append(choice)
+    view["palette"] = None if value.get("palette") is None else _text(value["palette"], "view.palette", 60)
+    method = value.get("method")
+    if method is not None and method not in VIEW_METHODS:
+        raise InvalidRecipe("view.method is not a classification method")
+    view["method"] = method
+    charts = value.get("charts")
+    if charts is not None:
+        if (
+            not isinstance(charts, list)
+            or len(charts) > MAX_VIEW_CHARTS
+            or not all(isinstance(c, dict) and isinstance(c.get("type"), str) for c in charts)
+        ):
+            raise InvalidRecipe("view.charts must be a list of charts")
+    view["charts"] = charts
+    camera = value.get("camera")
+    if camera is not None:
+        if not isinstance(camera, dict) or not isinstance(camera.get("center"), list) or len(camera["center"]) != 2:
+            raise InvalidRecipe("view.camera must give a center and zoom")
+        camera = {
+            "center": [_number(v, "view.camera.center") for v in camera["center"]],
+            "zoom": _number(camera.get("zoom"), "view.camera.zoom"),
+            "bearing": _number(camera.get("bearing", 0), "view.camera.bearing"),
+            "pitch": _number(camera.get("pitch", 0), "view.camera.pitch"),
+        }
+    view["camera"] = camera
+    return view
 
 
 def canonical_json(recipe: dict) -> bytes:
@@ -325,3 +503,23 @@ def share_id(recipe: dict, length: int = 10) -> str:
         n, r = divmod(n, len(_ALPHABET))
         chars.append(_ALPHABET[r])
     return "".join(chars)
+
+
+def save_share(recipe: dict) -> tuple[str, bool]:
+    """Store a recipe as a share link: (id, created).
+
+    The id comes from the recipe, so saving the same recipe again returns the
+    existing link rather than a new row. 10 characters; on the (vanishingly
+    unlikely) clash with a different recipe, the longer id. Raises
+    InvalidRecipe for anything that isn't a recipe. Does no catalog check:
+    a link is checked against the catalog as its viewer sees it when opened.
+    """
+    from analytics.models import SharedRecipe
+
+    recipe = normalize_recipe(recipe)
+    for length in (10, 16):
+        sid = share_id(recipe, length)
+        shared, created = SharedRecipe.objects.get_or_create(id=sid, defaults={"recipe": recipe})
+        if shared.recipe == recipe:
+            return sid, created
+    raise InvalidRecipe("Could not save the link.")

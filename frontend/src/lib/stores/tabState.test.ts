@@ -91,21 +91,20 @@ describe('tab state', () => {
 		resetStores();
 		restoreTabState();
 
-		expect(get(selection)).toEqual({ mode: 'single', fc: ghana2, featureIds: [5, 7], resolvedFeatureIds: [5, 7] });
+		expect(get(selection)).toEqual({ mode: 'single', fc: ghana2, featureIds: [5, 7] });
 		expect(get(cart)).toEqual([ntl]);
 		expect(datasetChoices.get('dmsp_ntl')).toEqual({ rasterOptions: { extractTypes: [], resources: ['1999'] } });
 		expect(get(requestForm)).toMatchObject({ name: 'Ghana lights', email: 'a@example.org' });
 	});
 
-	test('a multi-set selection comes back with its resolved features to be fetched again', () => {
+	test('a multi-set selection comes back as its sets', () => {
 		const ghana1: FCRef = { id: 11, name: 'gb_gha_adm1', title: 'Ghana ADM1', short_name: null };
 		selection.replace([ghana1, ghana2]);
-		selection.setResolvedFeatureIds([1, 2, 3]);
 		flush();
 		stop();
 		resetStores();
 		restoreTabState();
-		expect(get(selection)).toEqual({ mode: 'multi', fcs: [ghana1, ghana2], resolvedFeatureIds: [] });
+		expect(get(selection)).toEqual({ mode: 'multi', fcs: [ghana1, ghana2] });
 	});
 
 	test('nothing is kept once the request is cleared, as after a submit', () => {

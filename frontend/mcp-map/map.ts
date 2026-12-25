@@ -15,12 +15,41 @@ export function equalBreaks(values: number[], n: number): number[] {
 	return Array.from({ length: n + 1 }, (_, i) => min + i * step);
 }
 
-export function temporalTrack(column: string, temporal: string): string {
-	const escaped = temporal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-	return column.replace(new RegExp(`[_.]?${escaped}(?=\\.|$)`), '');
+export type TrackColumn = {
+	name: string;
+	label: string;
+	track?: string | null;
+	temporal?: string | null;
+	dataset_title?: string | null;
+	partial?: boolean;
+};
+
+/** One measure over time: what the measure picker lists and the year slider moves along. */
+export type Track = { key: string; label: string; partial: boolean; columns: TrackColumn[] };
+
+const byPeriod = (a: TrackColumn, b: TrackColumn) =>
+	(a.temporal ?? '').localeCompare(b.temporal ?? '', undefined, { numeric: true });
+
+/**
+ * Columns grouped by measure, in the order the measures first appear, each
+ * measure's periods in time order. Labels name the dataset too only when the
+ * selection has more than one.
+ */
+export function buildTracks(columns: TrackColumn[]): Track[] {
+	const tracks = new Map<string, TrackColumn[]>();
+	for (const column of columns) {
+		const key = column.track || column.name;
+		tracks.set(key, [...(tracks.get(key) ?? []), column]);
+	}
+	const datasets = new Set(columns.map((column) => column.dataset_title ?? ''));
+	return [...tracks].map(([key, members]) => {
+		const first = members[0];
+		const label = datasets.size > 1 && first.dataset_title ? `${first.dataset_title} · ${first.label}` : first.label;
+		return { key, label, partial: members.some((column) => column.partial), columns: [...members].sort(byPeriod) };
+	});
 }
 
-export function hasSingleTemporalTrack(columns: Array<{ name: string; temporal?: string | null }>): boolean {
-	const temporal = columns.filter((column) => column.temporal);
-	return temporal.length > 1 && new Set(temporal.map((column) => temporalTrack(column.name, column.temporal!))).size === 1;
+/** In ``track``, the column for ``period`` if it has one, else its latest. */
+export function columnForPeriod(track: Track, period: string | null | undefined): TrackColumn {
+	return track.columns.find((column) => period && column.temporal === period) ?? track.columns[track.columns.length - 1];
 }

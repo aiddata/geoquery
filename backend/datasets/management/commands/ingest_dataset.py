@@ -8,7 +8,12 @@ from pathlib import Path
 from django.core.management.base import CommandError
 
 from analytics.management.commands.base import BaseIngestCommand
-from datasets.ingest import ingest_dataset, update_dataset_metadata
+from datasets.ingest import (
+    ingest_dataset,
+    ingest_dataset_group,
+    is_dataset_group,
+    update_dataset_metadata,
+)
 
 GEO_DATASETS_REPO = "aiddata/geo-datasets"
 GEO_DATASETS_BRANCH = "master"
@@ -115,6 +120,17 @@ class Command(BaseIngestCommand):
         self._ingest_dataset_name(src, options)
 
     def _ingest_path(self, json_path: Path, options: dict):
+        if is_dataset_group(json.loads(json_path.read_text())):
+            self.stdout.write(f"Ingesting dataset group from {json_path}")
+            ingest_dataset_group(
+                json_data=json_path,
+                update=options["update"],
+                update_or_insert=options["update_or_insert"],
+                metadata_only=options["metadata_only"],
+            )
+            self.stdout.write(self.style.SUCCESS("Dataset group ingest complete."))
+            return
+
         if options["metadata_only"]:
             self.stdout.write(f"Updating metadata from {json_path}")
             update_dataset_metadata(json_data=json_path)

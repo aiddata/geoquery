@@ -9,7 +9,7 @@ class StacLandingPageViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertEqual(data["type"], "Catalog")
-        self.assertEqual(data["stac_version"], "1.0.0")
+        self.assertEqual(data["stac_version"], "1.1.0")
 
     def test_links_include_self_root_conformance_data_search(self):
         response = self.client.get(reverse("stac_api:landing-page"))

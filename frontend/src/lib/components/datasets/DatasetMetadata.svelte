@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Check, ChevronDown, Copy, ExternalLink } from '@lucide/svelte';
-	import type { DatasetDetail } from '#lib/api.js';
+	import type { DatasetDetail, DatasetGroupDetail, VaryingField } from '#lib/api.js';
+	import { groupedList, groupVaries, valuesByDimension, varyingBy } from '#lib/utils/datasetGroups.js';
 	import {
 		formatAddedUpdated,
 		formatResolution,
@@ -11,7 +12,8 @@
 	} from './datasetMetadata.js';
 
 	interface Props {
-		dataset: DatasetDetail;
+		/** A dataset, or a dataset group's shared metadata (GEO-52) */
+		dataset: DatasetDetail | DatasetGroupDetail;
 		/** From the dataset list: the detail endpoint does not carry the extent. */
 		bbox?: [number, number, number, number] | null;
 		/** Kept by the page so a panel stays open while switching datasets. */
@@ -42,6 +44,32 @@
 		}
 	}
 
+	// A dataset group whose members have their own units, resolution, notes or citation
+	const group = $derived('members' in dataset ? dataset : null);
+
+	/** A varying field per dimension value, or a fallback when no one dimension determines it */
+	function perValue(field: VaryingField, separator: string, format?: (v: string | number) => string | null) {
+		if (!group) return null;
+		const dim = varyingBy(group, field);
+		if (!dim) return 'Varies by dataset';
+		return groupedList(valuesByDimension(group, field, dim, format), separator) || null;
+	}
+
+	let unitsText = $derived.by(() => {
+		if (!group || !groupVaries(group, 'variable_description')) return dataset.variable_description;
+		const dim = varyingBy(group, 'variable_description');
+		return dim ? `vary by ${dim}` : "vary by dataset; see your download's documentation";
+	});
+	let resolutionText = $derived(
+		group && groupVaries(group, 'resolution')
+			? perValue('resolution', '; ', (v) => formatResolution(Number(v)))
+			: formatResolution(dataset.resolution)
+	);
+	let notesText = $derived(
+		group && groupVaries(group, 'details') ? perValue('details', '\n') : dataset.details?.trim() || null
+	);
+	let citationsVary = $derived(!!group && groupVaries(group, 'citation'));
+
 	// The name when there is one; otherwise the link's host, so a source with
 	// only a URL still reads as a source.
 	let sourceLabel = $derived.by(() => {
@@ -54,16 +82,16 @@
 				return dataset.source_url;
 			}
 		}
-		return 'not recorded';
+		return group && groupVaries(group, 'source_url') ? 'varies by dataset' : 'not recorded';
 	});
 
 	// Rows with no value are left out rather than shown as blanks.
 	let rows = $derived(
 		[
-			['Resolution', formatResolution(dataset.resolution)],
+			['Resolution', resolutionText],
 			['Time coverage', formatTimeCoverage(dataset)],
 			['Spatial coverage', formatSpatialCoverage(dataset.is_global, bbox)],
-			['Processing notes', dataset.details?.trim() || null],
+			['Processing notes', notesText],
 			['Version', dataset.version],
 			['Type', dataset.processing_class === 'filter_and_agg' ? 'Feature' : 'Raster'],
 			['Added / updated', formatAddedUpdated(dataset.date_added, dataset.date_updated)]
@@ -89,9 +117,9 @@
 				{sourceLabel}
 			{/if}
 		</span>
-		{#if dataset.variable_description}
+		{#if unitsText}
 			<span aria-hidden="true">·</span>
-			<span>Units: {dataset.variable_description}</span>
+			<span>Units: {unitsText}</span>
 		{/if}
 	</p>
 
@@ -143,6 +171,12 @@
 					{/if}
 				</Button>
 			</div>
+			{#if citationsVary}
+				<p class="mt-2 text-xs text-muted-foreground">
+					Each dataset in this group has its own citation. Cite the specific datasets you use;
+					each one's exact citation is in your download's documentation.
+				</p>
+			{/if}
 			<p class="mt-2 text-xs text-muted-foreground">
 				Cite GeoQuery as well; both citations are in the documentation that comes with your
 				request.
@@ -157,7 +191,7 @@
 		>
 			{#each rows as [label, value] (label)}
 				<dt class="text-muted-foreground">{label}</dt>
-				<dd>
+				<dd class={label === 'Processing notes' && group ? 'whitespace-pre-line' : undefined}>
 					{#each linkParts(value) as part, i (i)}
 						{#if part.href}
 							<a

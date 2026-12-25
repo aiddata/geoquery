@@ -23,6 +23,7 @@ bun run build    # production build
 bun run check    # svelte-check: types and Svelte diagnostics
 bun test         # unit tests (*.test.ts)
 bun run build:mcp-map   # the MCP server's map app, into backend/mcp_server/apps/static/
+bun run dev:mcp-map     # on the host: a stand-in chat client at localhost:5174/dev/host.html (needs MCP_AUTH_DISABLED=true on `mcp`)
 ```
 
 ## Project Structure

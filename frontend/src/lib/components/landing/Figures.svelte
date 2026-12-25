@@ -1,13 +1,14 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { fetchStats, type Stats } from '#lib/api.js';
+	import { BookOpen, Database } from '@lucide/svelte';
 	import ArrowLink from './ArrowLink.svelte';
-	import Marquee from './Marquee.svelte';
-	import { PROVIDERS, USERS } from './organizations.js';
 
 	// "Building on a decade of research with GeoQuery" (GEO-208): the six
-	// headline figures from the Usage and Status page (/stats), then two
-	// carousels: the data providers, and the organizations using it. The figures
+	// headline figures from the Usage and Status page (/stats), then two cards
+	// linking to the datasets and to research using GeoQuery. The organizations
+	// named on the research card are from the email domains on requests
+	// (GeoQuery 1.0 and 2.0, read 2026-12-09), as the old carousel was. The figures
 	// come from the same stats snapshot as /stats, so they keep themselves up
 	// to date. A figure the snapshot doesn't have shows a dash.
 	let stats = $state<Stats | null>(null);
@@ -58,13 +59,15 @@
 			to support GeoQuery's development.
 		</p>
 		{#if !failed}
-			<dl class="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-busy={!stats}>
+			<!-- Plain figures on the band, each under a gold rule: not cards, so
+			     they read as numbers rather than as more things to click -->
+			<dl class="mx-auto mt-10 grid max-w-3xl grid-cols-2 gap-x-8 gap-y-6 text-center sm:grid-cols-3" aria-busy={!stats}>
 				{#each figures as { label, value, note } (label)}
-					<div class="card-surface flex flex-col p-5">
+					<div class="flex flex-col border-t-2 border-gold pt-3">
 						<dt class="text-sm font-bold text-muted-foreground">{label}</dt>
 						<dd class="order-first font-heading text-h2 font-bold tabular-nums">
 							{#if stats}{fmt(value)}{:else}<span
-									class="inline-block h-[1em] w-24 animate-pulse rounded bg-muted align-middle"
+									class="inline-block h-[1em] w-20 animate-pulse rounded bg-muted align-middle"
 								></span><span class="sr-only">Loading</span>{/if}
 						</dd>
 						{#if note && stats}
@@ -74,21 +77,29 @@
 				{/each}
 			</dl>
 		{/if}
-		<p class="mt-6">
+		<p class="mt-6 text-center">
 			<ArrowLink href="/stats">See site status and usage statistics</ArrowLink>
 		</p>
 
-		<h3 id="sources-heading" class="mt-4 text-right text-h2">Data from the source you trust.</h3>
-		<div class="mt-3">
-			<Marquee items={PROVIDERS} label="Data providers" />
-		</div>
-		<p class="mt-4 text-right">
-			<ArrowLink href="/about/data/datasets/" docs>Browse the datasets</ArrowLink>
-		</p>
-
-		<h3 id="users-heading" class="mt-4 text-h2">Used by organizations making a difference.</h3>
-		<div class="mt-3">
-			<Marquee items={USERS} label="Organizations using GeoQuery" reverse />
+		<div class="mt-12 grid gap-6 md:grid-cols-2">
+			<article class="card-surface flex flex-col p-6">
+				<Database class="size-6 text-primary" aria-hidden="true" />
+				<h3 class="mt-4 text-h4">Data from sources you trust</h3>
+				<p class="mt-2 flex-1 text-muted-foreground">
+					Datasets from NASA, WorldPop, ACLED, the Malaria Atlas Project and more, each with its own page on where the
+					data comes from and how to cite it.
+				</p>
+				<ArrowLink href="/about/data/datasets/" docs class="mt-4 self-start">Browse the datasets</ArrowLink>
+			</article>
+			<article class="card-surface flex flex-col p-6">
+				<BookOpen class="size-6 text-primary" aria-hidden="true" />
+				<h3 class="mt-4 text-h4">Used in research that makes a difference</h3>
+				<p class="mt-2 flex-1 text-muted-foreground">
+					Used by people at the World Bank, the IMF, UNDP, the OECD and the Inter-American Development Bank, and
+					cited in research on aid, conflict, climate, poverty and more.
+				</p>
+				<ArrowLink href="/about/research/" docs class="mt-4 self-start">See research and use cases</ArrowLink>
+			</article>
 		</div>
 	</div>
 </section>

@@ -2,7 +2,8 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { replaceState } from '$app/navigation';
-	import { rememberedStep, rememberStep, stepOf } from '#lib/steps.js';
+	import { goToStep, rememberedStep, rememberStep, stepOf } from '#lib/steps.js';
+	import { requestSize } from '#lib/stores/requestLimit.js';
 	import SelectStep from '#lib/components/steps/SelectStep.svelte';
 	import CustomizeStep from '#lib/components/steps/CustomizeStep.svelte';
 	import ReviewStep from '#lib/components/steps/ReviewStep.svelte';
@@ -14,7 +15,15 @@
 	// opens the step this tab was last on, and is stamped with it once mounted
 	// so Back returns to that step rather than to whatever was last remembered.
 	const arrivedOn = rememberedStep();
-	const step = $derived(page.state.step ? stepOf(page.state) : arrivedOn);
+	const requested = $derived(page.state.step ? stepOf(page.state) : arrivedOn);
+	// Over the request size limit, only the boundary page opens (GEO-222): the
+	// selection has to change before anything else can use it. However the
+	// user got here (Back, a remembered step, a share link), they're sent back.
+	const overLimit = $derived(requested !== 'map' && $requestSize.over);
+	const step = $derived(overLimit ? 'map' : requested);
+	$effect(() => {
+		if (overLimit && !page.params.slug) goToStep('map', { replace: true });
+	});
 
 	onMount(() => {
 		if (!page.params.slug && !page.state.step) replaceState('', { ...page.state, step: arrivedOn });

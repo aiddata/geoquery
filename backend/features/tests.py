@@ -83,6 +83,7 @@ class FeatureCollectionAutocompleteViewTests(ReplicaReadsTestMixin, TestCase):
             "citation",
             "tags",
             "date_added",
+            "feature_count",
         }
         self.assertEqual(set(results[0].keys()), expected_keys)
         self.assertEqual(results[0]["name"], "test-fc")
@@ -1044,6 +1045,18 @@ class IngestFeatureNameTests(TestCase):
         call_command("ingest_boundary", path, "--no-refresh-views", stdout=mock.MagicMock())
         self.assertEqual(self.names("late_names"), ["Accra", "Lagos"])
 
+    def test_ingest_stores_feature_count(self):
+        from django.core.management import call_command
+
+        path = self.write("counted", {}, [{"shapeName": "A"}, {"shapeName": "B"}, {"shapeName": "C"}])
+        call_command("ingest_boundary", path, "--no-refresh-views", stdout=mock.MagicMock())
+        self.assertEqual(FeatureCollection.objects.get(name="counted").feature_count, 3)
+
+        # Reloading the geometry replaces the features, and the count with them
+        path = self.write("counted", {}, [{"shapeName": "A"}])
+        call_command("ingest_boundary", path, "--no-refresh-views", "--reload-geometry", stdout=mock.MagicMock())
+        self.assertEqual(FeatureCollection.objects.get(name="counted").feature_count, 1)
+
     def test_tiger_ingest_uses_namelsad(self):
         from django.core.management import call_command
 
@@ -1052,6 +1065,7 @@ class IngestFeatureNameTests(TestCase):
                            {"NAME": "Baltimore", "NAMELSAD": "Baltimore city"}])
         call_command("ingest_tiger", "--path", path, stdout=mock.MagicMock())
         self.assertEqual(self.names("TIGER_TEST_COUNTY"), ["Baltimore County", "Baltimore city"])
+        self.assertEqual(FeatureCollection.objects.get(name="TIGER_TEST_COUNTY").feature_count, 2)
 
     def test_feature_name_cleans_values(self):
         from features.feature_names import MAX_LENGTH, feature_name
@@ -1216,3 +1230,42 @@ class SearchCollectionTitleTests(ReplicaReadsTestMixin, TestCase):
         self.assertTrue(all(r["approximate"] for r in results))
         # Exact matches never come with an approximate flag
         self.assertNotIn("approximate", self.get("kenya")[0])
+
+
+class FeatureCountTests(TestCase):
+    """A collection's stored feature count (GEO-222)."""
+
+    def add_features(self, fc, n):
+        from features.models import FeatMap
+
+        for i in range(n):
+            shape = Polygon(((i, 0), (i + 1, 0), (i + 1, 1), (i, 0)), srid=4326)
+            FeatMap.objects.create(fc=fc, geom=Feature.objects.create(shape=shape), name=f"{fc.name} {i}")
+
+    def test_refresh_counts_and_leaves_other_fields_alone(self):
+        fc = make_feature_collection(name="refresh", path="refresh")
+        self.add_features(fc, 4)
+        updated = FeatureCollection.objects.get(pk=fc.pk).date_updated
+
+        self.assertEqual(fc.refresh_feature_count(), 4)
+
+        stored = FeatureCollection.objects.get(pk=fc.pk)
+        self.assertEqual(stored.feature_count, 4)
+        self.assertEqual(stored.date_updated, updated)
+
+    def test_migration_backfills_every_collection_and_can_run_again(self):
+        import importlib
+
+        migration = importlib.import_module("features.migrations.0018_featurecollection_feature_count")
+        full = make_feature_collection(name="full", path="full")
+        make_feature_collection(name="empty", path="empty")
+        stale = make_feature_collection(name="stale", path="stale", feature_count=99)
+        self.add_features(full, 3)
+        self.add_features(stale, 2)
+
+        with connection.cursor() as cursor:
+            cursor.execute(migration.BACKFILL_SQL)
+            cursor.execute(migration.BACKFILL_SQL)
+
+        counts = dict(FeatureCollection.objects.values_list("name", "feature_count"))
+        self.assertEqual(counts, {"full": 3, "empty": 0, "stale": 2})

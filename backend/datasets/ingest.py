@@ -416,3 +416,178 @@ def ingest_dataset(
     logger.success(f"Finished adding processing_options for dataset {name!r}")
 
     return dataset
+
+
+# ── Dataset groups (GEO-52) ─────────────────────────────────────────────
+#
+# A group ingest JSON describes a family of datasets that the request UI
+# shows as one entry with extra dimensions (e.g. WorldPop by sex and age
+# band). Each member is ingested as an ordinary dataset; other.group is the
+# database copy of the group, rewritten on every ingest of the group JSON.
+
+
+class DatasetGroupError(ValueError):
+    """A group ingest JSON that cannot be expanded."""
+
+
+def is_dataset_group(data: dict) -> bool:
+    return isinstance(data, dict) and data.get("type") == "dataset_group"
+
+
+# A group's members must agree on these; the group page shows one value of each
+GROUP_SHARED_FIELDS = ("source_name", "license", "license_url", "type")
+# Group-level stand-ins the group page shows when members' own values differ;
+# members keep their own, which downloads, request docs and the MCP use
+GROUP_OVERRIDE_KEYS = ("citation", "source_url")
+
+
+def _member_consistency_errors(members: list[dict], group: dict) -> list[str]:
+    """Problems with what a group's members must share. A missing value counts
+    as a value, so a licence on one member and none on another is reported."""
+    errors = []
+    for field in GROUP_SHARED_FIELDS:
+        values = sorted({repr(m.get(field)) for m in members})
+        if len(values) > 1:
+            errors.append(f"{field} differs between members: {', '.join(values)}")
+    for key in GROUP_OVERRIDE_KEYS:
+        if key in group and not isinstance(group[key], str):
+            errors.append(f"group.{key} must be a string")
+    # Blank counts as missing; repr keeps a malformed (e.g. list) citation hashable
+    citations = {
+        (c.strip() or None) if isinstance(c, str) else None if c is None else repr(c)
+        for c in (m.get("citation") for m in members)
+    }
+    if len(citations) > 1 and not group.get("citation"):
+        errors.append("members have different citations; set group.citation")
+    return errors
+
+
+def expand_dataset_group(data: dict) -> list[dict]:
+    """Validate a group ingest JSON and return one ingest dict per member.
+
+    Raises DatasetGroupError listing every problem found, before anything is
+    written.
+    """
+    group = data.get("group") or {}
+    name = group.get("name")
+    order = group.get("order") or {}
+    members = data.get("members") or []
+    defaults = data.get("defaults") or {}
+
+    if not name:
+        raise DatasetGroupError("Group JSON has no group.name")
+    if not order:
+        raise DatasetGroupError(f"Group {name!r} has no group.order")
+    if not isinstance(order, dict) or not all(
+        isinstance(v, list) and all(isinstance(x, str) for x in v)
+        for v in order.values()
+    ):
+        raise DatasetGroupError(
+            f"Group {name!r}: group.order must map each dimension to a list of string values"
+        )
+    if not members:
+        raise DatasetGroupError(f"Group {name!r} has no members")
+
+    ignored = [k for k in ("title", "short_name") if k in defaults]
+    if ignored:
+        logger.warning(
+            f"Group {name!r}: ignoring {', '.join(ignored)} in defaults "
+            "(they would give every member the same value)"
+        )
+        defaults = {k: v for k, v in defaults.items() if k not in ignored}
+
+    errors = []
+    seen_names = set()
+    seen_combos = {}
+    for i, member in enumerate(members):
+        label = member.get("name") or f"member {i}"
+        if not member.get("name"):
+            errors.append(f"{label}: no name")
+        elif member["name"] in seen_names:
+            errors.append(f"{label}: name used by another member")
+        else:
+            seen_names.add(member["name"])
+
+        dims = member.get("dimensions")
+        if not isinstance(dims, dict):
+            errors.append(f"{label}: dimensions must be an object")
+            continue
+        if set(dims) != set(order):
+            errors.append(
+                f"{label}: dimensions {sorted(dims)} do not match group.order {sorted(order)}"
+            )
+            continue
+        bad = [f"{d}={v!r}" for d, v in dims.items() if v not in order[d]]
+        if bad:
+            errors.append(f"{label}: values not in group.order: {', '.join(bad)}")
+            continue
+        combo = tuple(dims[d] for d in order)
+        if combo in seen_combos:
+            errors.append(f"{label}: same dimensions as {seen_combos[combo]}")
+        else:
+            seen_combos[combo] = label
+
+    group_meta = {k: group.get(k) for k in ("name", "title", "description", "order")}
+    group_meta.update({k: group[k] for k in GROUP_OVERRIDE_KEYS if k in group})
+    group_title = group.get("title") or name
+    expanded = []
+    if not errors:
+        for member in members:
+            label = member["name"]
+            values = [member["dimensions"][d] for d in order]
+            merged = {**defaults, **{k: v for k, v in member.items() if k != "dimensions"}}
+            if not merged.get("title"):
+                merged["title"] = f"{group_title}: {', '.join(values)}"
+            if not merged.get("short_name"):
+                merged["short_name"] = ", ".join(values)
+            for field, limit in (("title", 200), ("short_name", 100)):
+                if not isinstance(merged[field], str) or len(merged[field]) > limit:
+                    errors.append(f"{label}: {field} must be a string of at most {limit} characters")
+            merged["other"] = {
+                **(defaults.get("other") or {}),
+                **(member.get("other") or {}),
+                "group": {**group_meta, "dimensions": dict(member["dimensions"])},
+            }
+            expanded.append(merged)
+        errors.extend(_member_consistency_errors(expanded, group))
+
+    if errors:
+        raise DatasetGroupError(
+            f"Group {name!r} is invalid:\n  " + "\n  ".join(errors)
+        )
+    return expanded
+
+
+def ingest_dataset_group(
+    json_data: dict | Path,
+    update: bool = False,
+    update_or_insert: bool = False,
+    metadata_only: bool = False,
+) -> list[Dataset]:
+    """Ingest every member of a group ingest JSON as an ordinary dataset."""
+    data = _load_json(json_data)
+    members = expand_dataset_group(data)
+    name = data["group"]["name"]
+
+    with transaction.atomic():
+        if metadata_only:
+            datasets = [update_dataset_metadata(m) for m in members]
+        else:
+            datasets = [
+                ingest_dataset(m, update=update, update_or_insert=update_or_insert)
+                for m in members
+            ]
+
+    listed = {m["name"] for m in members}
+    missing = sorted(
+        Dataset.objects.filter(other__group__name=name)
+        .exclude(name__in=listed)
+        .values_list("name", flat=True)
+    )
+    if missing:
+        logger.warning(
+            f"Group {name!r}: datasets in the database but not in the group JSON "
+            f"(left as they are): {', '.join(missing)}"
+        )
+    logger.success(f"Finished group ingest for {name!r}: {len(datasets)} member(s)")
+    return datasets

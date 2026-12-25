@@ -1,20 +1,24 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
-	import { fetchDatasetsForFeatures } from '#lib/api.js';
+	import { untrack, type Snippet } from 'svelte';
+	import { fetchDatasetCoverage } from '#lib/api.js';
 	import { knownCoverage, rememberCoverage } from '#lib/stores/coverageCounts.js';
 	import CoverageStatus from '#lib/components/map/CoverageStatus.svelte';
 	import { goToStep } from '#lib/steps.js';
 	import { ArrowRight, Check, Pencil } from '@lucide/svelte';
 	import { selection, selectionFcIds, selectionSummary, canCustomize } from '#lib/stores/selection.js';
 	import { customBoundary } from '#lib/stores/customBoundary.js';
+	import { requestSize } from '#lib/stores/requestLimit.js';
+	import { coverageKey, selectionCoverageQuery, selectionFeatureCount } from '#lib/utils/selectionSize.js';
 	import { cart, cartCount } from '#lib/stores/cart.js';
 	import { entryColumns } from '#lib/utils/outputColumns.js';
+	import { reviewRows } from '#lib/utils/datasetGroups.js';
 	import { isExploreView, type Step } from '#lib/stores/ui.js';
 	import ShareLinkButton from '#lib/components/ShareLinkButton.svelte';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import RecipeNotice from '#lib/components/layout/RecipeNotice.svelte';
 	import { recipeNotice } from '#lib/loadRecipe.js';
 	import { currentRecipe } from '#lib/recipe.js';
+	import { liveView } from '#lib/visualizeView.js';
 
 	// The request's steps as one docked column, the same on every step
 	// page: the current step's section is expanded (its page passes the body),
@@ -53,15 +57,21 @@
 	let coverageError = $state(false);
 	const countsOwnCoverage = $derived(active === 'search' || !!notes.search);
 
+	// Compared as text, so only a real change to the selection asks again
+	const storedCoverageKey = $derived(
+		$customBoundary.active ? '' : coverageKey(selectionCoverageQuery($selection))
+	);
+
 	$effect(() => {
-		const ids = $selection && !$customBoundary.active ? $selection.resolvedFeatureIds : [];
+		const key = storedCoverageKey;
+		const query = untrack(() => selectionCoverageQuery($selection));
 		coverageError = false;
-		if (countsOwnCoverage || ids.length === 0) {
+		if (countsOwnCoverage || !key || !query) {
 			coverageCount = null;
 			coverageLoading = false;
 			return;
 		}
-		const known = knownCoverage(ids);
+		const known = knownCoverage(query);
 		if (known !== undefined) {
 			coverageCount = known;
 			coverageLoading = false;
@@ -69,9 +79,9 @@
 		}
 		let cancelled = false;
 		coverageLoading = true;
-		fetchDatasetsForFeatures(ids)
+		fetchDatasetCoverage(query)
 			.then((datasets) => {
-				rememberCoverage(ids, datasets.length);
+				rememberCoverage(query, datasets.length);
 				if (!cancelled) coverageCount = datasets.length;
 			})
 			.catch(() => {
@@ -103,8 +113,8 @@
 
 	const plural = (n: number, word: string): Part[] => [{ count: n }, ` ${word}${n === 1 ? '' : 's'}`];
 
-	// "X features across Y boundary sets selected"; the boundary name until the
-	// feature count has resolved.
+	// "X features across Y boundary sets selected", from the sets' stored
+	// counts; the boundary name when they aren't known.
 	const boundaryLabel = $derived.by((): Part[] | null => {
 		if ($customBoundary.saved && $customBoundary.active) {
 			const n = $customBoundary.featureCount;
@@ -113,7 +123,7 @@
 				: [$customBoundary.fileName || 'Custom boundary'];
 		}
 		if (!$selection) return null;
-		const features = $selection.resolvedFeatureIds.length;
+		const features = selectionFeatureCount($selection) ?? 0;
 		const sets = $selectionFcIds.length;
 		if (features > 0) return [...plural(features, 'feature'), ' across ', ...plural(sets, 'boundary set'), ' selected'];
 		return $selectionSummary?.label ? [$selectionSummary.label] : null;
@@ -127,8 +137,16 @@
 	const recipeKey = $derived.by(() => {
 		void $selection;
 		void $cart;
-		return JSON.stringify(currentRecipe());
+		return JSON.stringify(shareRecipe());
 	});
+	// On Map & Visualize, a link also saves what the page shows: the mapped
+	// dataset, its settings, the charts and where the map is (GEO-215)
+	const sharesView = $derived(active === 'visualize' && !!$liveView);
+	function shareRecipe() {
+		const recipe = currentRecipe();
+		const view = active === 'visualize' ? $liveView : null;
+		return recipe && view ? { ...recipe, view } : recipe;
+	}
 	const showShare = $derived(customInUse || (!!$selection && !$customBoundary.active));
 
 	const totalColumns = $derived($cart.reduce((n, item) => n + entryColumns(item), 0));
@@ -149,10 +167,11 @@
 	};
 
 	const boundarySummary = $derived<Part[]>(boundaryLabel ?? ['No boundary sets selected']);
-	// Every entry counts, so two versions of one dataset are two selections
+	// Every entry counts, so two versions of one dataset are two selections;
+	// a dataset group's entries are one, as Review lists them (GEO-52)
 	const datasetSummary = $derived<Part[]>(
 		$cart.length > 0
-			? [...plural(totalColumns, 'column'), ' across ', ...plural($cart.length, 'dataset selection')]
+			? [...plural(totalColumns, 'column'), ' across ', ...plural(reviewRows($cart).length, 'dataset selection')]
 			: ['No datasets added yet']
 	);
 	// The panel's open section: step 3, Explore your data, is open for each of
@@ -163,6 +182,9 @@
 	// steps, together under Explore your data, as what's been chosen; on step
 	// 3, each under its own step, beside the overview itself.
 	const summaryUnderReview = $derived(panelStep !== 'explore');
+
+	// Over the request size limit, nothing past the boundary page opens (GEO-222)
+	const OVER_LIMIT = 'Over the request size limit: remove boundary sets first';
 
 	const sections = $derived<Section[]>([
 		{
@@ -177,9 +199,9 @@
 			id: 'search',
 			number: 2,
 			title: 'Customize Datasets',
-			reachable: $canCustomize,
+			reachable: $canCustomize && !$requestSize.over,
 			summary: summaryUnderReview ? [] : datasetSummary,
-			blocked: 'Select boundaries first'
+			blocked: $requestSize.over ? OVER_LIMIT : 'Select boundaries first'
 		},
 		{
 			id: 'explore',
@@ -187,10 +209,14 @@
 			title: 'Explore your data',
 			// Needs boundaries as well as a dataset: datasets can stay in the
 			// request after its boundaries are cleared
-			reachable: $canCustomize && $cartCount > 0,
+			reachable: $canCustomize && $cartCount > 0 && !$requestSize.over,
 			summary: [],
 			lines: summaryUnderReview ? [boundarySummary, datasetSummary] : undefined,
-			blocked: $canCustomize ? 'Add a dataset first' : 'Select boundaries first'
+			blocked: !$canCustomize
+				? 'Select boundaries first'
+				: $requestSize.over
+					? OVER_LIMIT
+					: 'Add a dataset first'
 		}
 	]);
 
@@ -200,7 +226,7 @@
 	// it's where the request is used, not something to fill in.
 	type StepState = 'active' | 'done' | 'reachable' | 'blocked';
 	const hasBoundaries = $derived(
-		($customBoundary.saved && $customBoundary.active) || ($selection?.resolvedFeatureIds.length ?? 0) > 0
+		($customBoundary.saved && $customBoundary.active) || $requestSize.features > 0
 	);
 	const done = $derived<Partial<Record<Step, boolean>>>({ map: hasBoundaries, search: $cartCount > 0 });
 	const stateOf = (s: Section): StepState =>
@@ -339,8 +365,11 @@
 		<div class="flex items-center gap-2 border-t px-4 py-2">
 			{#if showShare}
 				<ShareLinkButton
-					getRecipe={currentRecipe}
+					getRecipe={shareRecipe}
 					current={recipeKey}
+					hint={sharesView
+						? 'Anyone with the link can open this map and its charts, with these settings, as they are now'
+						: undefined}
 					unavailable={customInUse ? "Requests with a custom upload can't be shared." : null}
 				/>
 			{/if}

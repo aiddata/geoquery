@@ -1,3 +1,5 @@
+import { selectionFeatures } from './utils/selectionColumns.js';
+
 // ── Fetch helpers ───────────────────────────────────────────────
 
 function getCookie(name: string): string | null {
@@ -59,6 +61,50 @@ export async function deleteAccount(confirm: string): Promise<number> {
 	return body.requests_anonymized ?? 0;
 }
 
+// ── API keys ────────────────────────────────────────────────────
+
+/** A key to the public API, without the key itself: that's only shown when it's made. */
+export interface ApiKey {
+	id: number;
+	name: string;
+	/** The key's first characters, to recognize it by. */
+	start: string;
+	can_submit: boolean;
+	created_at: string;
+	last_used_at: string | null;
+	expires_at: string | null;
+	expired: boolean;
+}
+
+export async function listApiKeys(): Promise<ApiKey[]> {
+	const response = await apiFetch('/api/auth/api-keys/');
+	if (!response.ok) throw new Error(`Couldn't load your API keys (${response.status}).`);
+	return response.json();
+}
+
+export async function createApiKey(options: {
+	name: string;
+	can_submit: boolean;
+	expires_in_days: number | null;
+}): Promise<ApiKey & { key: string }> {
+	const response = await apiFetch('/api/auth/api-keys/', {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify(options)
+	});
+	const body = await response.json().catch(() => ({}));
+	if (!response.ok) throw new Error(body.error || `Couldn't create the key (${response.status}).`);
+	return body;
+}
+
+export async function revokeApiKey(id: number): Promise<void> {
+	const response = await apiFetch(`/api/auth/api-keys/${id}/`, { method: 'DELETE' });
+	// 404: already revoked, in another tab or by an administrator
+	if (!response.ok && response.status !== 404) {
+		throw new Error(`Couldn't revoke the key (${response.status}). Please try again.`);
+	}
+}
+
 // ── Config ──────────────────────────────────────────────────────
 
 export interface AppConfig {
@@ -107,6 +153,8 @@ export interface BoundaryResult {
 	citation: string | null;
 	tags: string[];
 	date_added: string | null;
+	/** Features in the set, for the request size limit (GEO-222). */
+	feature_count: number | null;
 }
 
 export interface BoundaryPreset {
@@ -227,6 +275,16 @@ export function multiBoundaryTileUrl(fcIds: number[], options: BoundaryTileOptio
 
 // ── Dataset types ──────────────────────────────────────────────
 
+/** A dataset's group (GEO-52): members of a group are listed as one entry. */
+export interface DatasetGroupRef {
+	name: string;
+	title: string | null;
+	/** This member's position along each dimension, for sorting */
+	rank: number[];
+	/** This member's value for each dimension */
+	dimensions: Record<string, string>;
+}
+
 export interface DatasetSummary {
 	id: number;
 	name: string;
@@ -250,6 +308,8 @@ export interface DatasetSummary {
 	/** From the coverage endpoint when boundary sets were given: the selected
 	 *  boundary set ids this dataset covers (GEO-127). */
 	covered_boundary_sets?: number[];
+	/** Set when the dataset is a member of a dataset group (GEO-52) */
+	group?: DatasetGroupRef | null;
 }
 
 export interface DatasetResource {
@@ -320,17 +380,28 @@ export async function fetchFeatureIds(fcIds: number[]): Promise<number[]> {
 // ── Dataset API ────────────────────────────────────────────────
 
 /**
- * Datasets covering the selected features. With fcIds (the selected boundary
- * sets), each dataset also says which of those sets it covers.
+ * What to check dataset coverage for (GEO-224): whole boundary sets, asked
+ * about by their ids alone, or some features of one set (clicked on the map),
+ * which need the feature ids.
  */
-export async function fetchDatasetsForFeatures(featureIds: number[], fcIds?: number[]): Promise<DatasetSummary[]> {
+export interface CoverageQuery {
+	fcIds: number[];
+	featureIds?: number[];
+}
+
+/**
+ * Datasets covering a selection, each saying which of the selected boundary
+ * sets it covers.
+ */
+export async function fetchDatasetCoverage(query: CoverageQuery): Promise<DatasetSummary[]> {
 	// Must go through apiFetch: this endpoint authenticates the session so that
 	// catalog-granted datasets are included, and DRF then enforces CSRF on it
 	// for logged-in users. A bare fetch 403s once you sign in.
+	const body = query.featureIds ? { featureIds: query.featureIds, fcIds: query.fcIds } : { fcIds: query.fcIds };
 	const response = await apiFetch('/api/datasets/coverage/', {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify(fcIds ? { featureIds, fcIds } : { featureIds }),
+		body: JSON.stringify(body),
 	});
 	if (!response.ok) {
 		throw new Error(`Failed to fetch datasets: ${response.status}`);
@@ -350,6 +421,48 @@ export async function fetchDatasetDetail(datasetName: string): Promise<DatasetDe
 	const response = await fetch(`/api/datasets/${encodeURIComponent(datasetName)}/`);
 	if (!response.ok) {
 		throw new Error(`Failed to fetch dataset detail: ${response.status}`);
+	}
+	return response.json();
+}
+
+/** Group metadata a member may have its own value for */
+export type VaryingField = 'variable_description' | 'details' | 'resolution' | 'citation' | 'source_url';
+
+export interface DatasetGroupMember {
+	name: string;
+	title: string | null;
+	dimensions: Record<string, string>;
+	/** Period label (as in DatasetGroupDetail.resources[].name) → this member's resource name */
+	resource_names: Record<string, string>;
+	/** Present only for fields listed in DatasetGroupDetail.varies */
+	variable_description?: string | null;
+	details?: string | null;
+	resolution?: number | null;
+	citation?: string | null;
+	source_url?: string | null;
+}
+
+/**
+ * A dataset group (GEO-52): the shared metadata of one member, the measures
+ * and periods every visible member has, and the members. Shaped like
+ * DatasetDetail (without id) so the raster options and metadata panels can
+ * show it; resources[].name is the period label, not a resource name.
+ */
+export interface DatasetGroupDetail extends Omit<DatasetDetail, 'id' | 'filters' | 'outcomes'> {
+	order: Record<string, string[]>;
+	members: DatasetGroupMember[];
+	/**
+	 * Fields whose value differs between members. For these the shared value
+	 * is the group's stand-in (citation, source_url) or null, and members[]
+	 * carry their own.
+	 */
+	varies?: VaryingField[];
+}
+
+export async function fetchDatasetGroup(name: string): Promise<DatasetGroupDetail> {
+	const response = await fetch(`/api/datasets/groups/${encodeURIComponent(name)}/`);
+	if (!response.ok) {
+		throw new Error(`Failed to fetch dataset group: ${response.status}`);
 	}
 	return response.json();
 }
@@ -458,8 +571,9 @@ export async function submitRequest(payload: {
 	email: string;
 	selectionLabel?: string;
 	selectionDetail?: string;
-	featureIds: number[];
-	/** The boundary sets picked, so the request can be used as a template later */
+	/** Only for part of one boundary set (features picked on the map); whole sets go as fcIds alone (GEO-225) */
+	featureIds?: number[];
+	/** The boundary sets picked */
 	fcIds?: number[];
 	datasets: RequestDataset[];
 	customBoundary?: CustomBoundaryPayload;
@@ -567,6 +681,11 @@ export interface SelectionPayload extends VizPayload {
 	unavailable: string[];
 	/** The selection's results so far, counted in extract tasks */
 	progress: { total: number; done: number; failed: number; pending: number };
+	/**
+	 * Per column, counted in features: `columns` lists every column the cart
+	 * produces, computed or not
+	 */
+	col_progress: Record<string, { total: number; done: number; failed: number }>;
 	/** Pending work was queued by this call */
 	computing: boolean;
 	warnings: string[];
@@ -576,6 +695,10 @@ export interface SelectionPayload extends VizPayload {
 
 export interface SelectionLayer {
 	key: string;
+	/** What the layer is, apart from where it sits (a saved view names it so, GEO-215) */
+	dataset: string;
+	/** A feature dataset's version name; null otherwise */
+	version: string | null;
 	title: string;
 	/** Processing options; parse labels with parseMeasure */
 	measures: { key: string; description: string }[];
@@ -585,12 +708,22 @@ export interface SelectionLayer {
 	cells: Record<string, Record<string, string>>;
 }
 
-export async function fetchSelectionData(payload: {
-	fcIds: number[];
-	featureIds: number[];
-	datasets: RequestDataset[];
+/**
+ * A selection as Map & Visualize sends it (GEO-225): its boundary sets, plus
+ * the features picked on the map when only part of one set is selected.
+ */
+export type SelectionQuery = CoverageQuery & { datasets: RequestDataset[] };
+
+export type FeatureValues = Record<string, Record<string, string | number | null>>;
+
+export async function fetchSelectionData(payload: SelectionQuery & {
 	/** Queue whatever isn't computed yet */
 	compute?: boolean;
+	/**
+	 * Send values only for these columns. `columns` and `layers` still list
+	 * every column computed so far. Left out, every value is sent.
+	 */
+	columns?: string[];
 }): Promise<SelectionPayload> {
 	const response = await apiFetch('/api/visualize/selection/', {
 		method: 'POST',
@@ -598,6 +731,53 @@ export async function fetchSelectionData(payload: {
 		body: JSON.stringify(payload)
 	});
 	if (!response.ok) throw new Error(`Failed to fetch data for the selection: ${response.status}`);
+	const { feature_fcs, values, ...rest } = await response.json();
+	return { ...rest, features: selectionFeatures(feature_fcs ?? {}, values ?? {}) };
+}
+
+/** Each feature's name, by feature id, for the charts. */
+export async function fetchSelectionNames(payload: SelectionQuery): Promise<Record<string, string>> {
+	const response = await apiFetch('/api/visualize/selection/', {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ ...payload, namesOnly: true })
+	});
+	if (!response.ok) throw new Error(`Failed to fetch names for the selection: ${response.status}`);
+	return (await response.json()).names;
+}
+
+/**
+ * Only the values of `columns`, per feature id, for a selection whose columns
+ * the page already lists (fetchSelectionData): skips listing the columns,
+ * describing the features and counting progress again.
+ */
+export async function fetchSelectionValues(payload: SelectionQuery & {
+	columns: string[];
+}): Promise<FeatureValues> {
+	const response = await apiFetch('/api/visualize/selection/', {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ ...payload, valuesOnly: true })
+	});
+	if (!response.ok) throw new Error(`Failed to fetch values for the selection: ${response.status}`);
+	return (await response.json()).features;
+}
+
+/** How much of a selection is computed already: tasks done, failed and pending (GEO-216). */
+export interface SelectionProgress {
+	progress: { total: number; done: number; failed: number; pending: number };
+	/** Datasets that can't be shown before submitting (custom options) */
+	unavailable: string[];
+}
+
+/** How much of a selection and cart Map & Visualize could show now; queues nothing. */
+export async function fetchSelectionProgress(payload: SelectionQuery): Promise<SelectionProgress> {
+	const response = await apiFetch('/api/visualize/selection/', {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ ...payload, progressOnly: true })
+	});
+	if (!response.ok) throw new Error(`Failed to fetch progress for the selection: ${response.status}`);
 	return response.json();
 }
 

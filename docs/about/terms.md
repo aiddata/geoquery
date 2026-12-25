@@ -47,7 +47,9 @@ To the extent permitted by law, AidData and William & Mary are not liable for an
 
 ## Open source
 
-GeoQuery's source code is available on [GitHub](https://github.com/aiddata/geoquery) under the license in its repository. These terms cover the service we run, not your use of the source code.
+GeoQuery's source code is available on [GitHub](https://github.com/aiddata/geoquery) under the [BSD 3-Clause License](https://github.com/aiddata/geoquery/blob/main/LICENSE). These terms cover the service we run, not your use of the source code.
+
+This documentation, including these pages, is licensed under [Creative Commons Attribution 4.0 (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/), so you can reuse and adapt it with credit to AidData. This doesn't cover third-party material in it, such as dataset descriptions and citations, which stays under its owners' terms.
 
 ## Changes
 

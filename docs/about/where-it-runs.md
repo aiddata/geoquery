@@ -28,7 +28,7 @@ There's no proprietary platform underneath, no license to renew and no vendor wh
 
 ## Open source itself
 
-GeoQuery's own code is public on [GitHub](https://github.com/aiddata/geoquery), under an open license. Anyone can read how a result is computed, check it, reuse the code, or run their own copy. The approach is described in a peer-reviewed paper: [GeoQuery: Integrating HPC systems and public web-based geospatial data tools](https://doi.org/10.1016/j.cageo.2018.10.009) (*Computers & Geosciences*, 2019).
+GeoQuery's own code is public on [GitHub](https://github.com/aiddata/geoquery), under the [BSD 3-Clause License](https://github.com/aiddata/geoquery/blob/main/LICENSE). Anyone can read how a result is computed, check it, reuse the code, or run their own copy. The approach is described in a peer-reviewed paper: [GeoQuery: Integrating HPC systems and public web-based geospatial data tools](https://doi.org/10.1016/j.cageo.2018.10.009) (*Computers & Geosciences*, 2019).
 
 ## What comes from elsewhere
 

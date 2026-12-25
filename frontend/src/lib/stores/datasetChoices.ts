@@ -1,5 +1,6 @@
 import { get, writable } from 'svelte/store';
 import type { FilterSelection } from './cart.js';
+import type { GroupSelection } from '#lib/utils/datasetGroups.js';
 
 /**
  * The options chosen for each dataset on the Customize page, keyed by dataset
@@ -33,6 +34,11 @@ export interface DatasetChoices {
 	 * it's flagged in the dataset list and the panel's notice (GEO-168).
 	 */
 	started?: boolean;
+	/**
+	 * A dataset group's ticks while they aren't complete (GEO-52), stored
+	 * under groupKey(name). Complete, the group's cart entries hold them.
+	 */
+	groupSelection?: GroupSelection;
 }
 
 function createDatasetChoicesStore() {

@@ -125,6 +125,55 @@ class RequestViewStandardSubmissionTest(TestCase):
 
         self.assertEqual(resp.status_code, 201)
 
+    # --- whole sets sent as their ids (GEO-225) -------------------------------
+
+    def test_whole_sets_sent_by_id_store_their_feature_list(self):
+        other = self.two_sets()
+        other_fc = FeatMap.objects.get(geom=other).fc
+
+        resp = self.submit(featureIds=[], fcIds=[self.fc.id, other_fc.id])
+
+        self.assertEqual(resp.status_code, 201)
+        req = Request.objects.get(id=resp.json()["id"])
+        self.assertEqual(req.data["feature_ids"], sorted([self.feature.id, other.id]))
+        self.assertEqual(req.data["fc_ids"], [self.fc.id, other_fc.id])
+
+    def test_sets_the_user_cannot_see_add_no_features(self):
+        hidden_fc = FeatureCollection.objects.create(name="hidden", path="/data/h", active=True, public=False)
+        hidden = Feature.objects.create(shape="POINT(3 3)")
+        FeatMap.objects.create(fc=hidden_fc, geom=hidden)
+
+        resp = self.submit(featureIds=[], fcIds=[self.fc.id, hidden_fc.id])
+
+        self.assertEqual(resp.status_code, 201)
+        req = Request.objects.get(id=resp.json()["id"])
+        self.assertEqual(req.data["feature_ids"], [self.feature.id])
+
+    def test_feature_ids_sent_with_a_set_are_kept_as_sent(self):
+        second = Feature.objects.create(shape="POINT(2 2)")
+        FeatMap.objects.create(fc=self.fc, geom=second)
+
+        resp = self.submit(featureIds=[second.id], fcIds=[self.fc.id])
+
+        req = Request.objects.get(id=resp.json()["id"])
+        self.assertEqual(req.data["feature_ids"], [second.id])
+
+    @override_settings(REQUEST_MAX_FEATURES=1)
+    def test_over_the_limit_by_set_ids_is_refused(self):
+        other = self.two_sets()
+        other_fc = FeatMap.objects.get(geom=other).fc
+
+        resp = self.submit(featureIds=[], fcIds=[self.fc.id, other_fc.id])
+
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.json()["feature_count"], 2)
+
+    def test_neither_feature_nor_set_ids_is_refused(self):
+        resp = self.submit(featureIds=[])
+
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.json()["error"], "featureIds or fcIds is required")
+
     def test_creates_task_with_dataset_id_and_resource_ids(self):
         resp = self.submit()
 

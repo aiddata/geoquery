@@ -334,9 +334,9 @@ CORS_ALLOW_CREDENTIALS = True
 # and worse, its middleware intercepts preflight OPTIONS requests before
 # they reach the view, bypassing StacApiBaseMixin.finalize_response()
 # entirely. Scoping corsheaders off this path lets stac_api handle its
-# own CORS end-to-end instead. The public stats endpoints do the same, so
-# other sites can show GeoQuery's figures (public_api.stats).
-CORS_URLS_REGEX = r"^(?!/api/stac/|/api/public/v1/stats/).*$"
+# own CORS end-to-end instead. The public API does the same, so other sites
+# can show GeoQuery's figures and values (public_api.base).
+CORS_URLS_REGEX = r"^(?!/api/stac/|/api/public/).*$"
 
 # Results
 REQUESTS_DIR = Path(os.environ.get("REQUESTS_DIR", str(BASE_DIR.parent / "requests")))
@@ -868,11 +868,19 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticatedOrReadOnly",
     ],
+    # How many proxies add to X-Forwarded-For before Django, so that per-address
+    # limits count the caller's own address. Depends on the deployment.
+    "NUM_PROXIES": int(os.environ["NUM_PROXIES"]) if os.environ.get("NUM_PROXIES") else None,
     "DEFAULT_THROTTLE_RATES": {
         "request_token": os.environ.get("THROTTLE_RATE_REQUEST_TOKEN", "10/hour"),
         "request_submit": os.environ.get("THROTTLE_RATE_REQUEST_SUBMIT", "60/hour"),
         "share_create": os.environ.get("THROTTLE_RATE_SHARE_CREATE", "120/hour"),
         "public_api_anon": os.environ.get("THROTTLE_RATE_PUBLIC_API_ANON", "100/hour"),
+        # Signed-out callers reading values, on top of public_api_anon
+        "public_api_anon_data": os.environ.get("THROTTLE_RATE_PUBLIC_API_ANON_DATA", "20/hour"),
+        "public_api_anon_data_day": os.environ.get("THROTTLE_RATE_PUBLIC_API_ANON_DATA_DAY", "100/day"),
+        "public_api_user": os.environ.get("THROTTLE_RATE_PUBLIC_API_USER", "2000/hour"),
+        "public_api_submit": os.environ.get("THROTTLE_RATE_PUBLIC_API_SUBMIT", "60/hour"),
         "stac_api_anon": os.environ.get("THROTTLE_RATE_STAC_API_ANON", "100/hour"),
     },
 }
@@ -881,6 +889,27 @@ REST_FRAMEWORK = {
 # Django's default DATA_UPLOAD_MAX_MEMORY_SIZE is 2.5 MB; raise it to match the
 # 50 MB file size limit enforced on the frontend.
 DATA_UPLOAD_MAX_MEMORY_SIZE = 50 * 1024 * 1024  # 50 MB
+
+# ── Public API ───────────────────────────────────────────────────────────────
+
+# What one call may read. Larger selections are for requests. Signed-out
+# callers get the ANON limits (public_api.limits), enough to try things out.
+PUBLIC_API_DATA_MAX_CELLS = int(os.environ.get("PUBLIC_API_DATA_MAX_CELLS", "250000"))
+PUBLIC_API_MAX_GEOMETRIES = int(os.environ.get("PUBLIC_API_MAX_GEOMETRIES", "5000"))
+PUBLIC_API_MAX_BOUNDARIES = int(os.environ.get("PUBLIC_API_MAX_BOUNDARIES", "500"))
+PUBLIC_API_ANON_DATA_MAX_CELLS = int(os.environ.get("PUBLIC_API_ANON_DATA_MAX_CELLS", "5000"))
+PUBLIC_API_ANON_MAX_GEOMETRIES = int(os.environ.get("PUBLIC_API_ANON_MAX_GEOMETRIES", "500"))
+PUBLIC_API_ANON_MAX_BOUNDARIES = int(os.environ.get("PUBLIC_API_ANON_MAX_BOUNDARIES", "1"))
+
+# The largest request it accepts, as MCP_SUBMIT_MAX_TASKS is for the MCP server
+PUBLIC_API_SUBMIT_MAX_TASKS = int(os.environ.get("PUBLIC_API_SUBMIT_MAX_TASKS", "250000"))
+
+API_KEYS_MAX_PER_USER = int(os.environ.get("API_KEYS_MAX_PER_USER", "10"))
+
+# The OAuth client the geoquery Python package signs in as. Not a secret: it is
+# a public client, identified by an id that ships in the package. Registered by
+# `ensure_api_oidc_client`.
+API_OIDC_CLIENT_ID = os.environ.get("API_OIDC_CLIENT_ID", "geoquery-python")
 
 # ── MCP server ───────────────────────────────────────────────────────────────
 # A second front end onto this database, served by its own process
@@ -960,9 +989,10 @@ MCP_SUBMIT_MAX_TASKS = int(os.environ.get("MCP_SUBMIT_MAX_TASKS", "250000"))
 SPECTACULAR_SETTINGS = {
     "TITLE": "GeoQuery Public API",
     "DESCRIPTION": (
-        "Read-only public API for GeoQuery datasets and boundaries. "
-        "Currently open during beta; API key authentication will be "
-        "required once account-based access launches."
+        "Search GeoQuery's datasets and boundaries, read values extracted for "
+        "them, and submit requests. Searching and small reads are open to all; "
+        "an API key from your account page, or signing in, raises the limits "
+        "and lets you submit."
     ),
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,

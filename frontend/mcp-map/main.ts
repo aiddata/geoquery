@@ -4,11 +4,21 @@ import * as maplibregl from 'maplibre-gl';
 import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
 import workerSource from 'maplibre-gl/dist/maplibre-gl-worker.mjs?raw';
 
-import { equalBreaks, hasSingleTemporalTrack, quantileBreaks } from './map';
+import { buildTracks, columnForPeriod, equalBreaks, quantileBreaks, type Track } from './map';
 import './style.css';
 
 type NumericValue = number | null;
-type Column = { name: string; label: string; temporal?: string | null; partial?: boolean };
+type Column = {
+	name: string;
+	// The measure, e.g. "Average light intensity", or the option's short name.
+	label: string;
+	// What the values are measured in, as the dataset describes it.
+	unit?: string | null;
+	track?: string | null;
+	dataset_title?: string | null;
+	temporal?: string | null;
+	partial?: boolean;
+};
 type AttributionItem = {
 	title?: string;
 	source_name?: string;
@@ -61,6 +71,17 @@ let state: MapPayload | null = null;
 let map: MapLibreMap | null = null;
 let playTimer: number | null = null;
 let hoverInstalled = false;
+let tracks: Track[] = [];
+type DisplayMode = NonNullable<NonNullable<ReturnType<typeof app.getHostContext>>['displayMode']>;
+let displayMode: DisplayMode = 'inline';
+// Fullscreen without a height hint: set once the host has sized the iframe.
+let fullscreenFill = false;
+let enteredHeight = 0;
+let fillTimer: number | null = null;
+// How long a host gets to resize the iframe before the app takes what it has.
+const FILL_SETTLE_MS = 600;
+// Refit to the data while the frame is still settling after a mode change.
+let refitUntil = 0;
 
 const fmt = (value: number | null | undefined): string => {
 	if (value == null || !Number.isFinite(value)) return '—';
@@ -105,6 +126,12 @@ function renderLegend(breaks: number[], palette: string[]): void {
 	element('stats').textContent = values.length
 		? `n=${values.length.toLocaleString()} · mean ${fmt(values.reduce((sum, value) => sum + value, 0) / values.length)}`
 		: '';
+	const unit = activeColumn()?.unit;
+	element('unit').textContent = unit ? `Units: ${unit}` : '';
+}
+
+function activeColumn(): Column | undefined {
+	return state?.columns.find((column) => column.name === state!.column);
 }
 
 function paint(): void {
@@ -146,6 +173,12 @@ function installHover(): void {
 		const name = document.createElement('b');
 		name.textContent = String(feature.properties?.name ?? feature.id ?? 'Feature');
 		content.append(name, document.createTextNode(fmt(value)));
+		const unit = activeColumn()?.unit;
+		if (unit && typeof value === 'number') {
+			const caption = document.createElement('small');
+			caption.textContent = unit;
+			content.append(caption);
+		}
 		popup.setLngLat(event.lngLat).setDOMContent(content).addTo(map!);
 	});
 	map.on('mouseleave', 'features-fill', () => {
@@ -205,31 +238,64 @@ function updateMap(): void {
 		paint();
 		installHover();
 	});
+	map.on('resize', () => {
+		if (performance.now() < refitUntil) fitBounds();
+	});
 }
 
+function trackOf(name: string | null): Track | undefined {
+	return tracks.find((track) => track.columns.some((column) => column.name === name));
+}
+
+/** Show ``name``: its measure in the picker, its period on the slider. */
 function setColumn(name: string): void {
 	if (!state) return;
 	state.column = name;
-	element<HTMLSelectElement>('column').value = name;
-	const columnNames = JSON.parse(element('yearbar').dataset.columns ?? '[]') as string[];
-	const index = columnNames.indexOf(name);
-	if (index >= 0) {
-		element<HTMLInputElement>('year').value = String(index);
-		element('yearlabel').textContent = state.columns.find((column) => column.name === name)?.temporal ?? '';
-	}
+	renderYearbar();
 	paint();
+}
+
+function renderYearbar(): void {
+	const track = trackOf(state?.column ?? null);
+	element<HTMLSelectElement>('column').value = track?.key ?? '';
+	const yearbar = element<HTMLDivElement>('yearbar');
+	const periods = track?.columns.filter((column) => column.temporal) ?? [];
+	if (!track || !periods.length) {
+		yearbar.style.display = 'none';
+		stopPlaying();
+		return;
+	}
+	yearbar.style.display = 'flex';
+	// One period: the year as text, no slider, as the web app shows it.
+	yearbar.classList.toggle('single', periods.length < 2);
+	if (periods.length < 2) stopPlaying();
+	const index = Math.max(0, periods.findIndex((column) => column.name === state!.column));
+	const label = periods[index]?.temporal ?? '';
+	const slider = element<HTMLInputElement>('year');
+	slider.max = String(periods.length - 1);
+	slider.value = String(index);
+	slider.setAttribute('aria-valuetext', label);
+	slider.title = `${periods[0].temporal} to ${periods[periods.length - 1].temporal}`;
+	element('yearlabel').textContent = label;
+
+	const trackElement = element<HTMLDivElement>('yeartrack');
+	trackElement.querySelectorAll('.period-tick').forEach((tick) => tick.remove());
+	trackElement.prepend(...periods.map((_, i) => {
+		const tick = document.createElement('span');
+		tick.className = 'period-tick';
+		tick.setAttribute('aria-hidden', 'true');
+		tick.style.setProperty('--at', String(periods.length > 1 ? i / (periods.length - 1) : 0));
+		return tick;
+	}));
 }
 
 function renderControls(): void {
 	if (!state) return;
+	tracks = buildTracks(state.columns);
 	const columnSelect = element<HTMLSelectElement>('column');
-	columnSelect.replaceChildren(...state.columns.map((column) => {
-		const option = document.createElement('option');
-		option.value = column.name;
-		option.selected = column.name === state!.column;
-		option.textContent = `${column.label}${column.temporal ? ` · ${column.temporal}` : ''}${column.partial ? ' (partial)' : ''}`;
-		return option;
-	}));
+	columnSelect.replaceChildren(...tracks.map((track) =>
+		new Option(`${track.label}${track.partial ? ' (partial)' : ''}`, track.key)
+	));
 
 	const paletteSelect = element<HTMLSelectElement>('palette');
 	paletteSelect.replaceChildren(...Object.keys(PALETTES).map((name) => {
@@ -238,21 +304,26 @@ function renderControls(): void {
 	}));
 	const methodSelect = element<HTMLSelectElement>('classification');
 	methodSelect.replaceChildren(...['quantile', 'equal'].map((name) => new Option(name, name, false, name === state!.classification)));
+	renderYearbar();
+}
 
-	const temporal = state.columns.filter((column) => column.temporal);
-	const yearbar = element<HTMLDivElement>('yearbar');
-	if (hasSingleTemporalTrack(state.columns)) {
-		const slider = element<HTMLInputElement>('year');
-		slider.max = String(temporal.length - 1);
-		const index = Math.max(0, temporal.findIndex((column) => column.name === state!.column));
-		slider.value = String(index);
-		element('yearlabel').textContent = temporal[index]?.temporal ?? '';
-		yearbar.style.display = 'flex';
-		yearbar.dataset.columns = JSON.stringify(temporal.map((column) => column.name));
-	} else {
-		yearbar.style.display = 'none';
-		delete yearbar.dataset.columns;
-	}
+function periodColumns(): Column[] {
+	return trackOf(state?.column ?? null)?.columns.filter((column) => column.temporal) ?? [];
+}
+
+function setPlaying(playing: boolean): void {
+	const button = element<HTMLButtonElement>('play');
+	button.setAttribute('aria-pressed', String(playing));
+	button.setAttribute('aria-label', playing ? 'Pause' : 'Play through years');
+	button.querySelector('.i-play')?.toggleAttribute('hidden', playing);
+	button.querySelector('.i-pause')?.toggleAttribute('hidden', !playing);
+}
+
+function stopPlaying(): void {
+	if (playTimer == null) return;
+	window.clearInterval(playTimer);
+	playTimer = null;
+	setPlaying(false);
 }
 
 function appendLink(parent: HTMLElement, label: string, url?: string | null): void {
@@ -275,11 +346,18 @@ function renderAttribution(): void {
 	if (!state) return;
 	const footer = element<HTMLElement>('attribution');
 	footer.replaceChildren();
-	const items = [...(state.attribution?.datasets ?? []), ...(state.attribution?.boundaries ?? [])];
-	items.forEach((item, index) => {
+	// Boundaries with no recorded licence are credited to their source alone:
+	// geoBoundaries collections often have none recorded, and the model's
+	// text still says so where it matters.
+	const items = [
+		...(state.attribution?.datasets ?? []).map((item) => ({ item, boundary: false })),
+		...(state.attribution?.boundaries ?? []).map((item) => ({ item, boundary: true }))
+	];
+	items.forEach(({ item, boundary }, index) => {
 		if (index) footer.append(document.createTextNode(' · '));
 		footer.append(document.createTextNode(`${item.title ?? 'Data'} — `));
 		appendLink(footer, item.source_name ?? item.title ?? 'source', item.source_url);
+		if (boundary && !item.license) return;
 		footer.append(document.createTextNode(', '));
 		appendLink(footer, item.license ?? 'license not recorded', item.license_url);
 	});
@@ -323,16 +401,80 @@ function render(payload: MapPayload): void {
 	}
 }
 
-function applyHostContext(context: ReturnType<typeof app.getHostContext>): void {
-	if (!context) return;
-	if (context.theme) applyDocumentTheme(context.theme);
-	if (context.styles?.variables) applyHostStyleVariables(context.styles.variables);
-	if (context.styles?.css?.fonts) applyHostFonts(context.styles.css.fonts);
-	document.documentElement.dataset.displayMode = context.displayMode ?? 'inline';
-	requestAnimationFrame(() => map?.resize());
+/**
+ * The height #app takes in fullscreen.
+ *
+ * Not `100vh`: inside the iframe that is the iframe's current height, and
+ * autoResize reports the document's height back to the host. A host that
+ * sizes the iframe from that report (claude.ai's fullscreen grew only in
+ * width) is then told "as tall as I already am" and never grows it. So use
+ * the host's height hint; without one, ask for the whole screen, and once the
+ * host has sized the iframe (capping it at whatever it has, larger or smaller
+ * than inline), fill exactly that. A host that resized it before the app
+ * heard about fullscreen sends no further resize, so after a short wait the
+ * app fills what it has anyway.
+ */
+function fullscreenHeight(): string {
+	const dims = app.getHostContext()?.containerDimensions as { height?: number; maxHeight?: number } | undefined;
+	const hint = dims?.height ?? dims?.maxHeight;
+	if (hint) return `${hint}px`;
+	return fullscreenFill ? '100vh' : `${window.screen.availHeight}px`;
 }
 
-element<HTMLSelectElement>('column').addEventListener('change', (event) => setColumn((event.target as HTMLSelectElement).value));
+function setDisplayMode(mode: DisplayMode): void {
+	const changed = mode !== displayMode;
+	displayMode = mode;
+	if (changed) {
+		fullscreenFill = false;
+		enteredHeight = window.innerHeight;
+		refitUntil = performance.now() + 1500;
+		if (fillTimer != null) window.clearTimeout(fillTimer);
+		fillTimer = mode === 'fullscreen' ? window.setTimeout(fillFullscreen, FILL_SETTLE_MS) : null;
+	}
+	const root = document.documentElement;
+	root.dataset.displayMode = mode;
+	root.style.setProperty('--fullscreen-height', fullscreenHeight());
+	element('fullscreen').textContent = mode === 'fullscreen' ? 'Collapse' : 'Expand';
+	requestAnimationFrame(() => {
+		map?.resize();
+		if (changed) fitBounds();
+	});
+}
+
+/** `changes` holds only the fields the host changed. In particular it carries
+ * displayMode only when that changed, so a notification with, say, new
+ * container dimensions alone must not drop the app back to inline. */
+function applyHostContext(changes: ReturnType<typeof app.getHostContext>): void {
+	if (!changes) return;
+	if (changes.theme) applyDocumentTheme(changes.theme);
+	if (changes.styles?.variables) applyHostStyleVariables(changes.styles.variables);
+	if (changes.styles?.css?.fonts) applyHostFonts(changes.styles.css.fonts);
+	if (changes.availableDisplayModes) {
+		element('fullscreen').hidden = !changes.availableDisplayModes.includes('fullscreen');
+	}
+	// Hidden unless the console shows verbose messages; for seeing what a host sends.
+	console.debug('[GeoQuery map] host context', app.getHostContext());
+	setDisplayMode(changes.displayMode ?? displayMode);
+}
+
+function fillFullscreen(): void {
+	fillTimer = null;
+	if (displayMode !== 'fullscreen' || fullscreenFill) return;
+	fullscreenFill = true;
+	document.documentElement.style.setProperty('--fullscreen-height', fullscreenHeight());
+}
+
+window.addEventListener('resize', () => {
+	if (displayMode === 'fullscreen' && window.innerHeight !== enteredHeight) fillFullscreen();
+});
+
+element<HTMLSelectElement>('column').addEventListener('change', (event) => {
+	const track = tracks.find((candidate) => candidate.key === (event.target as HTMLSelectElement).value);
+	if (!track) return;
+	stopPlaying();
+	// Keep the year the map is on, if the new measure has it.
+	setColumn(columnForPeriod(track, activeColumn()?.temporal).name);
+});
 element<HTMLSelectElement>('palette').addEventListener('change', (event) => {
 	if (!state) return;
 	const name = (event.target as HTMLSelectElement).value;
@@ -345,31 +487,26 @@ element<HTMLSelectElement>('classification').addEventListener('change', (event) 
 	paint();
 });
 element<HTMLInputElement>('year').addEventListener('input', (event) => {
-	const names = JSON.parse(element('yearbar').dataset.columns ?? '[]') as string[];
-	const name = names[Number((event.target as HTMLInputElement).value)];
-	if (name) setColumn(name);
+	stopPlaying();
+	const column = periodColumns()[Number((event.target as HTMLInputElement).value)];
+	if (column) setColumn(column.name);
 });
 element<HTMLButtonElement>('play').addEventListener('click', () => {
-	const button = element<HTMLButtonElement>('play');
 	if (playTimer != null) {
-		window.clearInterval(playTimer);
-		playTimer = null;
-		button.textContent = '▶';
+		stopPlaying();
 		return;
 	}
-	button.textContent = '⏸';
+	setPlaying(true);
 	playTimer = window.setInterval(() => {
-		if (!state) return;
-		const names = JSON.parse(element('yearbar').dataset.columns ?? '[]') as string[];
-		if (names.length) setColumn(names[(names.indexOf(state.column ?? '') + 1) % names.length]);
+		const periods = periodColumns();
+		if (!state || periods.length < 2) return stopPlaying();
+		const next = periods[(periods.findIndex((column) => column.name === state!.column) + 1) % periods.length];
+		setColumn(next.name);
 	}, 900);
 });
 element<HTMLButtonElement>('fullscreen').addEventListener('click', () => {
-	const mode = app.getHostContext()?.displayMode === 'fullscreen' ? 'inline' : 'fullscreen';
-	void app.requestDisplayMode({ mode }).then((result) => {
-		document.documentElement.dataset.displayMode = result.mode;
-		requestAnimationFrame(() => map?.resize());
-	}).catch(() => undefined);
+	const mode = displayMode === 'fullscreen' ? 'inline' : 'fullscreen';
+	void app.requestDisplayMode({ mode }).then((result) => setDisplayMode(result.mode)).catch(() => undefined);
 });
 
 app.ontoolresult = (params) => {

@@ -11,6 +11,20 @@
 	import type { DatasetSummary, DatasetCategory } from '#lib/api.js';
 	import CoverageChip from './CoverageChip.svelte';
 	import CoveragePie from './CoveragePie.svelte';
+	import {
+		buildEntries,
+		entryCoverage,
+		entryDatasets,
+		entryDateUpdated,
+		entryInCategory,
+		entryKey,
+		entryMatchesSearch,
+		entryTitle,
+		datasetCount,
+		groupKey,
+		type DatasetEntry,
+		type GroupEntry
+	} from '#lib/utils/datasetGroups.js';
 
 	interface Props {
 		datasets: DatasetSummary[];
@@ -27,6 +41,9 @@
 		 * only some of them get a coverage chip, and the list can sort by it.
 		 */
 		boundarySets?: { id: number; title: string }[];
+		/** The open dataset group, if any (GEO-52) */
+		selectedGroupName?: string | null;
+		onSelectGroup?: (entry: GroupEntry) => void;
 	}
 
 	let {
@@ -37,7 +54,9 @@
 		outOfRangeNames = new Set(),
 		unsavedNames = new Set(),
 		columnCounts = new Map(),
-		boundarySets = []
+		boundarySets = [],
+		selectedGroupName = null,
+		onSelectGroup = () => {}
 	}: Props = $props();
 
 	let searchText = $state('');
@@ -55,14 +74,26 @@
 	let sortField = $state<SortField>('title');
 	let sortAsc = $state(true);
 
-	/** How many of the selected boundary sets a dataset covers (all, when not reported). */
-	function coveredCount(d: DatasetSummary): number {
-		return d.covered_boundary_sets?.length ?? boundarySets.length;
+	const entries = $derived(buildEntries(datasets));
+
+	/** How many of the selected boundary sets an entry covers (all, when not reported). */
+	function coveredCount(e: DatasetEntry): number {
+		return entryCoverage(e)?.length ?? boundarySets.length;
 	}
-	const isPartial = (d: DatasetSummary) =>
-		boundarySets.length > 1 && !!d.covered_boundary_sets && d.covered_boundary_sets.length < boundarySets.length;
-	// Coverage sorting only does something when some dataset is partial
-	const anyPartial = $derived(datasets.some(isPartial));
+	const isPartial = (e: DatasetEntry) => {
+		const covered = entryCoverage(e);
+		return boundarySets.length > 1 && !!covered && covered.length < boundarySets.length;
+	};
+	// Coverage sorting only does something when some entry is partial
+	const anyPartial = $derived(entries.some(isPartial));
+	const entryColumns = (e: DatasetEntry) =>
+		entryDatasets(e).reduce((n, d) => n + (columnCounts.get(d.name) ?? 0), 0);
+	const entryUnsaved = (e: DatasetEntry) =>
+		e.kind === 'dataset'
+			? unsavedNames.has(e.dataset.name)
+			: unsavedNames.has(groupKey(e.group.name)) || e.members.some((m) => unsavedNames.has(m.name));
+	const isSelected = (e: DatasetEntry) =>
+		e.kind === 'dataset' ? selectedDataset?.name === e.dataset.name : selectedGroupName === e.group.name;
 	const sortFields = $derived<SortField[]>(anyPartial ? ['title', 'coverage', 'date_updated'] : ['title', 'date_updated']);
 	const activeSort = $derived<SortField>(sortFields.includes(sortField) ? sortField : 'title');
 	const activeAsc = $derived(activeSort === sortField ? sortAsc : NATURAL_ASC.title);
@@ -73,35 +104,32 @@
 		sortAsc = NATURAL_ASC[field];
 	}
 
-	let filteredDatasets = $derived.by(() => {
-		let result = datasets;
+	let filteredEntries = $derived.by(() => {
+		let result = entries;
 
-		// Filter by category: any of the category's tags (settings.DATASET_CATEGORIES)
+		// Filter by category: any of the category's tags (settings.DATASET_CATEGORIES);
+		// a group matches when any member does
 		if (selectedCategory !== 'all') {
 			const wanted = new Set(categories.find((c) => c.tag === selectedCategory)?.tags ?? []);
-			result = result.filter((d) => d.tags?.some((t) => wanted.has(t.toLowerCase())));
+			result = result.filter((e) => entryInCategory(e, wanted));
 		}
 
-		// Filter by search text: a dataset's title or tags, or the name of a
-		// category it's in (GEO-154), so "climate" finds the Climate datasets
+		// Filter by search text: a title or tag, or the name of a category it's in
+		// (GEO-154); a group matches on its title or any member's
 		if (searchText.trim()) {
 			const q = searchText.trim().toLowerCase();
 			const categoryTags = new Set(
 				categories.filter((c) => c.display.toLowerCase().includes(q)).flatMap((c) => c.tags)
 			);
-			result = result.filter(
-				(d) =>
-					(d.title ?? d.name).toLowerCase().includes(q) ||
-					d.tags?.some((t) => t.toLowerCase().includes(q) || categoryTags.has(t.toLowerCase()))
-			);
+			result = result.filter((e) => entryMatchesSearch(e, q, categoryTags));
 		}
 
 		// Sort; ties in coverage or date fall back to name, A to Z
-		const byName = (a: DatasetSummary, b: DatasetSummary) => (a.title ?? a.name).localeCompare(b.title ?? b.name);
+		const byName = (a: DatasetEntry, b: DatasetEntry) => entryTitle(a).localeCompare(entryTitle(b));
 		result = [...result].sort((a, b) => {
 			let cmp: number;
 			if (activeSort === 'date_updated') {
-				cmp = (a.date_updated ?? '').localeCompare(b.date_updated ?? '');
+				cmp = entryDateUpdated(a).localeCompare(entryDateUpdated(b));
 			} else if (activeSort === 'coverage') {
 				cmp = coveredCount(a) - coveredCount(b);
 			} else {
@@ -191,7 +219,7 @@
 				<Tooltip.Content>Sorted {directionLabel}</Tooltip.Content>
 			</Tooltip.Root>
 			<span class="ml-auto tabular-nums text-muted-foreground" aria-live="polite">
-				{filteredDatasets.length} of {datasets.length} datasets
+				{datasetCount(filteredEntries)} of {datasetCount(entries)} datasets
 			</span>
 		</div>
 		{#if anyPartial}
@@ -205,11 +233,13 @@
 	<!-- Dataset list -->
 	<ScrollArea class="min-h-0 flex-1">
 		<div class="space-y-1 p-2">
-			{#if filteredDatasets.length === 0}
+			{#if filteredEntries.length === 0}
 				<p class="px-4 py-8 text-center text-sm text-muted-foreground">No datasets found.</p>
 			{:else}
-				{#each filteredDatasets as dataset}
-					{@const partial = isPartial(dataset)}
+				{#each filteredEntries as entry (entryKey(entry))}
+					{@const partial = isPartial(entry)}
+					{@const cols = entryColumns(entry)}
+					{@const outOfRange = entryDatasets(entry).every((d) => outOfRangeNames.has(d.name))}
 					<!-- The whole row selects; the selected dataset's metadata is in
 					     the centre panel. The coverage chip sits over the row's top
 					     right, outside the button, so it can have its own tooltip. -->
@@ -217,35 +247,31 @@
 					<button
 						type="button"
 						class="block w-full cursor-pointer rounded-md px-3 py-2.5 text-left transition-colors
-							{selectedDataset?.name === dataset.name
-							? 'bg-primary/10 text-primary'
-							: 'hover:bg-muted'}"
-						aria-pressed={selectedDataset?.name === dataset.name}
-						onclick={() => onSelect(dataset)}
+							{isSelected(entry) ? 'bg-primary/10 text-primary' : 'hover:bg-muted'}"
+						aria-pressed={isSelected(entry)}
+						onclick={() => (entry.kind === 'dataset' ? onSelect(entry.dataset) : onSelectGroup(entry))}
 					>
 						<p class="flex items-start gap-2 text-sm font-bold leading-snug {partial ? 'pr-6' : ''}">
-							<span class="min-w-0 flex-1">{dataset.title ?? dataset.name}</span>
-							{#if unsavedNames.has(dataset.name)}
-								<CircleAlert
-									class="mt-0.5 size-4 shrink-0 text-warning-text"
-									aria-hidden="true"
-								/>
+							<span class="min-w-0 flex-1">{entryTitle(entry)}</span>
+							{#if entryUnsaved(entry)}
+								<CircleAlert class="mt-0.5 size-4 shrink-0 text-warning-text" aria-hidden="true" />
 								<span class="sr-only">(a selection not complete yet)</span>
 							{/if}
 							{#if partial}
-								<span class="sr-only">(covers {coveredCount(dataset)} of {boundarySets.length} selected boundary sets)</span>
+								<span class="sr-only">(covers {coveredCount(entry)} of {boundarySets.length} selected boundary sets)</span>
 							{/if}
 						</p>
-						<!-- Raster / Feature is in the dataset's metadata (More metadata); this line only
-						     appears for an out-of-range flag or a column count -->
-						{#if outOfRangeNames.has(dataset.name) || columnCounts.get(dataset.name)}
+						<!-- A group says how many datasets it holds; any entry shows an
+						     out-of-range flag or what it adds to the output -->
+						{#if entry.kind === 'group' || outOfRange || cols}
 						<div class="mt-px flex items-center gap-1.5">
-							{#if outOfRangeNames.has(dataset.name)}
+							{#if entry.kind === 'group'}
+								<span class="text-xs text-muted-foreground">{entry.members.length} dataset{entry.members.length === 1 ? '' : 's'}</span>
+							{/if}
+							{#if outOfRange}
 								<Badge variant="warning">out of range</Badge>
 							{/if}
-							{#if columnCounts.get(dataset.name)}
-								{@const cols = columnCounts.get(dataset.name)!}
-								<!-- Bottom right: what this dataset adds to the output (its mark of being in the request) -->
+							{#if cols}
 								<span class="ml-auto text-xs tabular-nums text-muted-foreground">
 									{cols.toLocaleString()} column{cols === 1 ? '' : 's'}<span class="sr-only">{' '}in your request</span>
 								</span>
@@ -255,7 +281,7 @@
 					</button>
 					{#if partial}
 						<div class="absolute right-2 top-2">
-							<CoverageChip sets={boundarySets} covered={dataset.covered_boundary_sets ?? []} />
+							<CoverageChip sets={boundarySets} covered={entryCoverage(entry) ?? []} />
 						</div>
 					{/if}
 					</div>

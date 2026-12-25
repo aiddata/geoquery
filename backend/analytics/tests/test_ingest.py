@@ -69,6 +69,19 @@ class IngestCustomBoundaryTest(TestCase):
             self.assertEqual(task.resource_ids, [self.resource.id])
             self.assertEqual(task.priority, 1)
 
+    def test_upload_collection_stores_feature_count(self):
+        from features.models import FeatureCollection
+
+        req = self.make_request()
+        geojson = make_geojson_fc(3)
+        geojson["features"].append({"type": "Feature", "geometry": None, "properties": {}})
+
+        ingest_custom_boundary(geojson, [{"datasetName": "ds"}], req, user=None)
+
+        # The skipped feature isn't counted
+        upload = FeatureCollection.objects.get(is_user_upload=True)
+        self.assertEqual(upload.feature_count, 3)
+
     def test_request_map_rows_carry_dataset_id(self):
         req = self.make_request()
         geojson = make_geojson_fc(1)

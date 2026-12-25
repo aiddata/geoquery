@@ -56,7 +56,7 @@ dependencies = [
     "django-celery-results~=2.6",
     "django-prometheus~=2.5",
     "whitenoise[brotli]~=6.12",
-    "django-allauth[socialaccount]~=65.21",
+    "django-allauth[socialaccount]~=65.23,>=65.23.3",
     "django-guardian~=3.3",
     "python-dotenv~=1.0",
     "pyyaml~=6.0",

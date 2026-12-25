@@ -4,6 +4,7 @@ import { fetchConfig } from '#lib/api.js';
 import { auth } from '#lib/stores/auth.js';
 import { customBoundary } from '#lib/stores/customBoundary.js';
 import { selection, selectionFcIds } from '#lib/stores/selection.js';
+import { selectionFeatureCount } from '#lib/utils/selectionSize.js';
 
 // From /api/config/; null while loading, throughout SSR, or if config failed.
 const configuredLimit = readable<number | null>(null, (set) => {
@@ -25,7 +26,11 @@ export const requestFeatureLimit = derived([auth, configuredLimit], ([$auth, $li
 });
 
 export interface RequestSize {
-	/** Features in the selection, once its feature list has resolved; 0 before. */
+	/**
+	 * Features in the selection: from its boundary sets' stored counts, known
+	 * as soon as they're picked; otherwise once its feature list has resolved
+	 * (0 before).
+	 */
 	features: number;
 	/** Boundary sets in the selection. */
 	sets: number;
@@ -43,7 +48,9 @@ export interface RequestSize {
 export const requestSize = derived(
 	[requestFeatureLimit, selection, selectionFcIds, customBoundary],
 	([$limit, $selection, $fcIds, $custom]): RequestSize => {
-		const features = $selection?.resolvedFeatureIds.length ?? 0;
+		// Not known for a selection saved before sets had counts (GEO-222): the
+		// server still checks the size when the request is submitted
+		const features = selectionFeatureCount($selection) ?? 0;
 		const sets = $fcIds.length;
 		const custom = $custom.saved && $custom.active;
 		return {

@@ -99,6 +99,15 @@ Two sets of connection variables: `PG_RW_*` for the read/write pgBouncer, and `P
 | `THROTTLE_RATE_REQUEST_TOKEN` | `10/hour` | Emailed request-history links |
 | `THROTTLE_RATE_SHARE_CREATE` | `120/hour` | Creating share links |
 | `THROTTLE_RATE_PUBLIC_API_ANON` | `100/hour` | The public API, per address |
+| `THROTTLE_RATE_PUBLIC_API_ANON_DATA` | `20/hour` | Reading values without an account, per address |
+| `THROTTLE_RATE_PUBLIC_API_ANON_DATA_DAY` | `100/day` | The same, by the day |
+| `THROTTLE_RATE_PUBLIC_API_USER` | `2000/hour` | The public API, per account, by API key or sign-in |
+| `THROTTLE_RATE_PUBLIC_API_SUBMIT` | `60/hour` | Submitting requests through the public API, per account |
+| `NUM_PROXIES` | empty | How many proxies add to `X-Forwarded-For` before Django; per-address limits need it to count the caller's own address |
+| `PUBLIC_API_DATA_MAX_CELLS`, `PUBLIC_API_MAX_GEOMETRIES`, `PUBLIC_API_MAX_BOUNDARIES` | `250000`, `5000`, `500` | What one public API call may read, with an account |
+| `PUBLIC_API_ANON_DATA_MAX_CELLS`, `PUBLIC_API_ANON_MAX_GEOMETRIES`, `PUBLIC_API_ANON_MAX_BOUNDARIES` | `5000`, `500`, `1` | The same, without one |
+| `PUBLIC_API_SUBMIT_MAX_TASKS` | `250000` | Largest request, in extractions, the public API will submit |
+| `API_KEYS_MAX_PER_USER` | `10` | API keys an account may have at once |
 | `THROTTLE_RATE_STAC_API_ANON` | `100/hour` | The STAC API, per address |
 
 ## MCP server
@@ -108,6 +117,7 @@ Two sets of connection variables: `PG_RW_*` for the read/write pgBouncer, and `P
 | `MCP_BASE_URL` | `http://localhost:8001` | The MCP server's public URL |
 | `OIDC_PRIVATE_KEY` | empty | Signing key for GeoQuery's OIDC provider, which the MCP server signs users in through |
 | `MCP_OIDC_CLIENT_ID`, `MCP_OIDC_CLIENT_SECRET` | empty | The MCP server's client registration (`ensure_mcp_oidc_client` creates it) |
+| `API_OIDC_CLIENT_ID` | `geoquery-python` | The public client the Python package signs in as (`ensure_api_oidc_client` creates it) |
 | `MCP_OIDC_INTERNAL_URL` | `FRONTEND_BASE_URL` | Where the MCP server reaches the backend for back-channel OIDC calls; the backend Service in the cluster |
 | `MCP_JWT_SIGNING_KEY` | empty | Keep it stable, so MCP client registrations survive secret rotation |
 | `MCP_AUTH_DISABLED` | `False` | Turn sign-in off (tests and local work only) |

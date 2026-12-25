@@ -11,8 +11,38 @@ class DatasetResourceSerializer(serializers.ModelSerializer):
         fields = ["id", "name", "label", "path", "temporal"]
 
 
+def group_of(obj) -> dict | None:
+    """The dataset's group (GEO-52) from other.group, or None."""
+    group = obj.other.get("group") if isinstance(obj.other, dict) else None
+    if not isinstance(group, dict) or not group.get("name"):
+        return None
+    return group
+
+
 class DatasetSummarySerializer(serializers.ModelSerializer):
     bbox = serializers.SerializerMethodField()
+    group = serializers.SerializerMethodField()
+
+    def get_group(self, obj):
+        group = group_of(obj)
+        if group is None:
+            return None
+        dimensions = group.get("dimensions") or {}
+        order = group.get("order") or {}
+        # The member's position along each dimension, for sorting the list.
+        # The value lists themselves stay on the group endpoint, which
+        # narrows them to members the user can see.
+        rank = [
+            values.index(dimensions[dim]) if dimensions.get(dim) in values else -1
+            for dim, values in order.items()
+            if isinstance(values, list)
+        ] if isinstance(order, dict) else []
+        return {
+            "name": group["name"],
+            "title": group.get("title"),
+            "rank": rank,
+            "dimensions": dimensions,
+        }
 
     def get_bbox(self, obj):
         if obj.spatial_extent is None:
@@ -41,6 +71,7 @@ class DatasetSummarySerializer(serializers.ModelSerializer):
             "temporal_end",
             "date_updated",
             "bbox",
+            "group",
         ]
 
 

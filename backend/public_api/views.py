@@ -6,6 +6,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from analytics.coverage import valid_coverage
+from catalog.access import visible_datasets, visible_feature_collections
 from datasets.models import Dataset
 from features.models import FeatureCollection
 from features.views import BoundaryPresetsView as _InternalBoundaryPresetsView
@@ -17,18 +18,19 @@ from .serializers import (
     PublicBoundarySerializer,
     PublicDatasetCategorySerializer,
     PublicDatasetCoverageRequestSerializer,
+    PublicDatasetDetailSerializer,
     PublicDatasetSerializer,
 )
 
 
 class PublicDatasetListView(PublicApiBaseMixin, generics.ListAPIView):
-    """GET /api/public/v1/datasets/ — flat list of active, public datasets."""
+    """GET /api/public/v1/datasets/ — flat list of the datasets the caller can see."""
 
     serializer_class = PublicDatasetSerializer
     pagination_class = None
 
     def get_queryset(self):
-        return Dataset.objects.filter(active=True, public=True).order_by("type", "-date_updated")
+        return visible_datasets(self.request.user).order_by("type", "-date_updated")
 
     def list(self, request, *args, **kwargs):
         queryset = self.filter_queryset(self.get_queryset())
@@ -37,13 +39,14 @@ class PublicDatasetListView(PublicApiBaseMixin, generics.ListAPIView):
 
 
 class PublicDatasetDetailView(PublicApiBaseMixin, generics.RetrieveAPIView):
-    """GET /api/public/v1/datasets/{name}/ — a single dataset by name."""
+    """GET /api/public/v1/datasets/{name}/ — a single dataset by name, with its extract types."""
 
-    serializer_class = PublicDatasetSerializer
+    serializer_class = PublicDatasetDetailSerializer
     lookup_field = "name"
+    queryset = Dataset.objects.none()  # for the schema only
 
     def get_queryset(self):
-        return Dataset.objects.filter(active=True, public=True)
+        return visible_datasets(self.request.user)
 
 
 class PublicDatasetCategoryView(PublicApiBaseMixin, generics.ListAPIView):
@@ -151,7 +154,7 @@ class PublicBoundaryDetailView(PublicApiBaseMixin, generics.RetrieveAPIView):
     lookup_field = "name"
 
     def get_queryset(self):
-        return FeatureCollection.objects.filter(active=True, public=True)
+        return visible_feature_collections(self.request.user)
 
 
 class PublicBoundaryPresetsView(PublicApiBaseMixin, APIView):

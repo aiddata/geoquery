@@ -74,7 +74,7 @@ describe('applyRecipe', () => {
 		cart.setItems([{ ...ntl, datasetName: 'other' }]);
 		const dropped = applyRecipe({ v: 1, boundaries: { fcIds: [12], featureIds: [5] }, datasets: [ntl] }, [ghana2]);
 		expect(dropped).toEqual({ fcIds: [] });
-		expect(get(selection)).toEqual({ mode: 'single', fc: ghana2, featureIds: [5], resolvedFeatureIds: [5] });
+		expect(get(selection)).toEqual({ mode: 'single', fc: ghana2, featureIds: [5] });
 		expect(get(cart)).toEqual([ntl]);
 	});
 

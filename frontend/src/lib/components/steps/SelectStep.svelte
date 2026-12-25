@@ -13,8 +13,10 @@
 	import { browser } from '$app/env';
 	import { currentStep } from '#lib/stores/ui.js';
 	import { selection, canCustomize, type FCRef } from '#lib/stores/selection.js';
+	import { requestSize } from '#lib/stores/requestLimit.js';
+	import { coverageQuery } from '#lib/utils/selectionSize.js';
 	import { cartCount } from '#lib/stores/cart.js';
-	import { searchBoundaries, intersectingBoundaryIds, fetchFeatureIds, fetchDatasetsForFeatures, fetchBoundaryPresets, fetchFeaturedExamples, type BoundaryResult, type BoundaryPreset, type FeaturedExamples } from '#lib/api.js';
+	import { searchBoundaries, intersectingBoundaryIds, fetchDatasetCoverage, fetchBoundaryPresets, fetchFeaturedExamples, type BoundaryResult, type BoundaryPreset, type FeaturedExamples } from '#lib/api.js';
 	import ExamplePin from '#lib/components/map/ExamplePin.svelte';
 	import GeographySearch from '#lib/components/map/GeographySearch.svelte';
 	import AreaSelectPanel from '#lib/components/map/AreaSelectPanel.svelte';
@@ -71,12 +73,20 @@
 			license_url: null,
 			citation: null,
 			tags: [],
-			date_added: null
+			date_added: null,
+			feature_count: fc.feature_count ?? null
 		};
 	}
 
 	function boundaryToFcRef(b: BoundaryResult): FCRef {
-		return { id: b.id, name: b.name, title: b.title, short_name: b.short_name, bbox: b.bbox ?? null };
+		return {
+			id: b.id,
+			name: b.name,
+			title: b.title,
+			short_name: b.short_name,
+			bbox: b.bbox ?? null,
+			feature_count: b.feature_count
+		};
 	}
 
 	/** Identifies a selection: FC ids, plus feature ids for a single-FC selection. */
@@ -274,25 +284,33 @@
 	// Shown after the Customize Datasets step's summary once there's something to say
 	let coverageShown = $derived(datasetCountLoading || datasetCountError || datasetCount !== null);
 
+	// Over the request size limit (GEO-222). A boolean, so effects reading it
+	// rerun only when it flips: $requestSize is a new object on every selection
+	// change, including the resolved ids the coverage check below saves, so
+	// reading it there directly restarted the check forever.
+	const overLimit = $derived($requestSize.over);
+
 	$effect(() => {
 		const key = selectionKey;
 		const fcIds = browseBoundaries.map((b) => b.id);
 		const featureIds = fcIds.length === 1 ? [...pendingFeatureIds] : [];
 		datasetCountError = false;
 		if (fcIds.length === 0) { datasetCount = null; datasetCountLoading = false; return; }
+		// Over the request size limit there's nothing to check coverage for
+		// until the selection shrinks, and adding sets only grows it (GEO-222)
+		if (overLimit) { datasetCount = null; datasetCountLoading = false; return; }
 
 		datasetCountLoading = true;
 		let cancelled = false;
 
+		// Asked about by boundary set, without listing their features (GEO-224);
+		// the steps that send the request resolve its feature ids themselves
+		const query = coverageQuery(fcIds, featureIds);
 		const timer = setTimeout(async () => {
 			try {
-				const ids = featureIds.length > 0 ? featureIds : await fetchFeatureIds(fcIds);
-				if (cancelled) return;
-				// The request needs the flat list; save it while it still matches.
-				if (key === storeKey()) selection.setResolvedFeatureIds(ids);
-				const datasets = await fetchDatasetsForFeatures(ids);
+				const datasets = await fetchDatasetCoverage(query!);
 				// Kept for the panel on the other steps, if it's the stored selection's
-				if (key === storeKey()) rememberCoverage(ids, datasets.length);
+				if (key === storeKey()) rememberCoverage(query, datasets.length);
 				if (!cancelled) { datasetCount = datasets.length; datasetCountLoading = false; }
 			} catch {
 				if (!cancelled) { datasetCount = null; datasetCountError = true; datasetCountLoading = false; }
@@ -302,8 +320,9 @@
 		return () => { cancelled = true; clearTimeout(timer); };
 	});
 
-	// Nothing to find once coverage has confirmed there are no datasets
-	let findDataDisabled = $derived(!datasetCountLoading && datasetCount === 0);
+	// Nothing to find once coverage has confirmed there are no datasets, and
+	// nowhere to go while over the request size limit (GEO-222)
+	let findDataDisabled = $derived(overLimit || (!datasetCountLoading && datasetCount === 0));
 
 	// ── Derived map display values ───────────────────────────────────────────────
 
