@@ -1,11 +1,11 @@
 <script lang="ts">
-	import { customBoundary } from '$lib/stores/customBoundary';
-	import { Button } from '$lib/components/ui/button';
-	import * as Alert from '$lib/components/ui/alert';
+	import { customBoundary } from '#lib/stores/customBoundary.js';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Upload, FileCheck, X, AlertCircle } from '@lucide/svelte';
 	import type { FeatureCollection, Geometry } from 'geojson';
 	import CustomBoundaryOperations from './CustomBoundaryOperations.svelte';
-	import { goto } from '$app/navigation';
+	import { goToStep } from '#lib/steps.js';
 
 	let step = $state<'upload' | 'operations'>('upload');
 
@@ -23,7 +23,7 @@
 
 	function handleSave() {
 		customBoundary.save();
-		goto('/customize');
+		goToStep('search');
 	}
 
 	function validate(raw: string): FeatureCollection {
@@ -110,6 +110,7 @@
 
 	function processFile(file: File) {
 		error = '';
+		step = 'upload';
 
 		if (file.size > MAX_FILE_BYTES) {
 			error = `File is too large (${(file.size / 1024 / 1024).toFixed(1)} MB). Maximum size is 50 MB.`;
@@ -133,6 +134,14 @@
 			error = 'Failed to read file.';
 		};
 		reader.readAsText(file);
+	}
+
+	/**
+	 * Take a file dropped elsewhere on the page (GEO-137): the same checks
+	 * and upload as dropping it on this panel's drop zone.
+	 */
+	export function acceptFile(file: File) {
+		processFile(file);
 	}
 
 	function onFileInput(e: Event) {
@@ -185,13 +194,6 @@
 				onchange={onFileInput}
 			/>
 
-			{#if error}
-				<Alert.Root variant="destructive">
-					<AlertCircle />
-					<Alert.Description>{error}</Alert.Description>
-				</Alert.Root>
-			{/if}
-
 		{:else}
 			<!-- Upload success state -->
 			<div class="flex items-start gap-3 rounded-lg bg-alert-bg px-3 py-2.5" role="status">
@@ -216,6 +218,15 @@
 			<Button class="w-full" onclick={() => { step = 'operations'; }}>
 				Continue to Operations →
 			</Button>
+		{/if}
+
+		<!-- Shown in both states: a file dropped on the page (GEO-137) can be
+		     rejected while an earlier upload is still loaded -->
+		{#if error}
+			<Alert.Root variant="destructive">
+				<AlertCircle />
+				<Alert.Description>{error}</Alert.Description>
+			</Alert.Root>
 		{/if}
 </div>
 {/if}

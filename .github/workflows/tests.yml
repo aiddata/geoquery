@@ -1,0 +1,66 @@
+name: Tests
+# Runs on every pull request, with no path filter, so these jobs can be made
+# required checks: GitHub leaves a required check pending forever if its
+# workflow is skipped by a filter.
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # The base image and system libraries of backend/Containerfile
+    container: ghcr.io/astral-sh/uv:python3.12-bookworm
+    services:
+      db:
+        image: postgis/postgis:17-master
+        env:
+          POSTGRES_DB: geoquery
+          POSTGRES_USER: django_user
+          POSTGRES_PASSWORD: test
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U django_user -d geoquery"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DJANGO_SECRET_KEY: only-for-tests
+      PG_RW_HOST: db
+      PG_RW_PORT: "5432"
+      PG_RW_DBNAME: geoquery
+      PG_RW_USER: django_user
+      PG_RW_PASSWORD: test
+      PG_SSL_MODE: disable
+      CELERY_BROKER_URL: memory://
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install system libraries
+        run: apt-get update && apt-get install -y --no-install-recommends gdal-bin libgdal-dev libgeos-dev libproj-dev
+      - run: uv sync --locked --package geoquery-backend
+      - name: Check for missing migrations
+        run: uv run --no-sync python manage.py makemigrations --check --dry-run
+      - run: uv run --no-sync python manage.py test --noinput
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v6
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1"
+      - run: bun install --frozen-lockfile
+      - run: bun test
+      - run: bun run check
+      - run: bun run build

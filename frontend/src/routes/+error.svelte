@@ -1,7 +1,8 @@
 <script lang="ts">
+	import Seo from '#lib/components/layout/Seo.svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
-	import { Button } from '$lib/components/ui/button';
+	import { Button } from '#lib/components/ui/button/index.js';
 	import { Home, ArrowLeft, MapPin } from '@lucide/svelte';
 
 	const status = $derived(page.status);
@@ -37,12 +38,15 @@
 	});
 </script>
 
+<Seo title={`Error ${status}`} noindex />
+
 <div class="flex min-h-[calc(100vh-5rem)] flex-col items-center justify-center px-4 py-16 text-center">
 	<div class="mb-6 flex h-16 w-16 items-center justify-center rounded-full bg-muted">
 		<MapPin class="h-8 w-8 text-muted-foreground" />
 	</div>
 
-	<div class="text-7xl font-bold text-muted-foreground/30 mb-2">{status}</div>
+	<!-- Decorative: the heading below says what happened -->
+	<div class="text-7xl font-bold text-muted-foreground mb-2" aria-hidden="true">{status}</div>
 
 	<h1 class="mb-3 text-h2 text-foreground">{config.heading}</h1>
 
@@ -55,7 +59,7 @@
 				Go back
 			</Button>
 		{/if}
-		<Button onclick={() => goto('/')}>
+		<Button onclick={() => goto('/app')}>
 			<Home />
 			Back to Map
 		</Button>

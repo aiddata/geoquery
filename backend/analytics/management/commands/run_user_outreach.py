@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from django.core.management.base import BaseCommand
 from django.db import connection
 
+from accounts.deletion import PLACEHOLDER_PATTERN
 from analytics.tasks.email import GeoEmail
 from analytics.models import Request
 
@@ -107,7 +108,11 @@ def _run_user_outreach(
     #     request_objects = cursor.fetchall()
 
     search_dt = datetime.fromtimestamp(search_timestamp, tz=timezone.utc)
-    request_objects = Request.objects.filter(submit_time__gt=search_dt)
+    # Not a deleted account's anonymized requests (accounts.deletion): nobody
+    # reads their placeholder address
+    request_objects = Request.objects.filter(submit_time__gt=search_dt).exclude(
+        contact__iregex=PLACEHOLDER_PATTERN
+    )
 
     if not request_objects:
         logger.warning(f"No requests found within past {n_days} days. Exiting.")

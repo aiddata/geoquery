@@ -1,11 +1,16 @@
 <script lang="ts">
-    import { goto } from "$app/navigation";
-    import { Badge } from "$lib/components/ui/badge";
-    import * as Alert from "$lib/components/ui/alert";
-    import { Button } from "$lib/components/ui/button";
-    import { Input } from "$lib/components/ui/input";
-    import { Separator } from "$lib/components/ui/separator";
-    import { auth } from "$lib/stores/auth";
+	import Seo from '#lib/components/layout/Seo.svelte';
+	import BackButton from '#lib/components/layout/BackButton.svelte';
+	import ApiKeys from '#lib/components/account/ApiKeys.svelte';
+    import { Badge } from "#lib/components/ui/badge/index.js";
+    import * as Alert from "#lib/components/ui/alert/index.js";
+    import { Button } from "#lib/components/ui/button/index.js";
+    import { Input } from "#lib/components/ui/input/index.js";
+    import { Separator } from "#lib/components/ui/separator/index.js";
+    import * as Dialog from "#lib/components/ui/dialog/index.js";
+    import { Label } from "#lib/components/ui/label/index.js";
+    import { deleteAccount } from "#lib/api.js";
+    import { auth, refreshAuth } from "#lib/stores/auth.js";
     import {
         addEmail,
         listEmails,
@@ -16,10 +21,10 @@
         type EmailAddress,
         type ProviderAccount,
         loginWithGitHub
-    } from "$lib/allauth";
-    import { ArrowLeft, CircleAlert, CircleCheck, Clock, History, LogIn, Mail, Plus } from "@lucide/svelte";
+    } from "#lib/allauth.js";
+    import { ArrowLeft, CircleAlert, CircleCheck, Clock, History, LogIn, Mail, Plus, Trash2 } from "@lucide/svelte";
     import { page } from "$app/state";
-    import { DEFAULT_NEXT, navigateNext, readNext } from "$lib/utils/nextDestination";
+    import { DEFAULT_NEXT, navigateNext, readNext } from "#lib/utils/nextDestination.js";
 
     // Usually absent. Django's OIDC provider sets it when a chat client
     // connecting to the MCP server needs a session first: sign in, then go
@@ -47,8 +52,11 @@
         }
     }
 
+    // Only sign-in status matters here: refreshing the session after a new
+    // primary address mustn't reload the page's lists a second time.
+    const authStatus = $derived($auth.status);
     $effect(() => {
-        if ($auth.status !== "authenticated") return;
+        if (authStatus !== "authenticated") return;
         // Already signed in and only passing through: don't make them look at
         // an account page they didn't ask for.
         if (nextDestination !== DEFAULT_NEXT) {
@@ -73,6 +81,53 @@
         }
     }
 
+    // The session's user email is the primary address, and Review submits
+    // under it, so the session is refreshed for the new one to take effect
+    // without a reload.
+    async function makePrimary(email: string) {
+        await setPrimaryEmail(email);
+        try {
+            await refreshAuth();
+        } catch {
+            auth.update((a) => (a.status === "authenticated" ? { ...a, user: { ...a.user, email } } : a));
+        }
+    }
+
+    // Deleting the account (GEO-92): typing the account's email is the final
+    // warning. Afterwards the session is gone, so the page says so in place
+    // of the signed-out view.
+    let deleteOpen = $state(false);
+    let deleteConfirm = $state("");
+    let deleting = $state(false);
+    let deleteError = $state("");
+    let deleted = $state(false);
+    const accountEmail = $derived($auth.status === "authenticated" ? $auth.user.email : "");
+    const deleteConfirmed = $derived(
+        accountEmail !== "" && deleteConfirm.trim().toLowerCase() === accountEmail.toLowerCase()
+    );
+
+    function openDelete() {
+        deleteConfirm = "";
+        deleteError = "";
+        deleteOpen = true;
+    }
+
+    async function handleDelete() {
+        if (!deleteConfirmed) return;
+        deleting = true;
+        deleteError = "";
+        try {
+            await deleteAccount(deleteConfirm.trim());
+            deleted = true;
+            deleteOpen = false;
+            auth.set({ status: "anonymous" });
+        } catch (e: any) {
+            deleteError = e.message || "Couldn't delete the account. Please try again.";
+        } finally {
+            deleting = false;
+        }
+    }
+
     function handleAddEmail() {
         if (!isValidEmail) return;
         const email = newEmail.trim();
@@ -83,15 +138,23 @@
     }
 </script>
 
+<Seo title="Account" noindex />
+
 <div class="container mx-auto max-w-2xl px-4 py-8">
     <div class="mb-6">
-        <Button variant="ghost" onclick={() => goto("/")}>
-            <ArrowLeft />
-            Back to Map
-        </Button>
+        <BackButton />
     </div>
 
-    {#if $auth.status === "loading"}
+    {#if deleted}
+        <div class="card-surface p-6 text-center" role="status">
+            <h1 class="mb-2 text-h2">Account deleted</h1>
+            <p class="mb-6 text-muted-foreground">
+                Your account, its email addresses and its GitHub sign-in have been deleted, and
+                you're signed out. Your past requests no longer carry your email address.
+            </p>
+            <Button href="/app">Back to GeoQuery</Button>
+        </div>
+    {:else if $auth.status === "loading"}
         <div class="card-surface p-6">
             <p class="text-center text-muted-foreground">Loading…</p>
         </div>
@@ -160,7 +223,7 @@
                                         variant="ghost"
                                         size="sm"
                                         disabled={busy}
-                                        onclick={() => run(() => setPrimaryEmail(item.email), `${item.email} is now your primary address.`)}
+                                        onclick={() => run(() => makePrimary(item.email), `${item.email} is now your primary address.`)}
                                     >
                                         Make primary
                                     </Button>
@@ -227,5 +290,67 @@
             </div>
             <ArrowLeft class="h-4 w-4 rotate-180 text-muted-foreground" />
         </a>
+
+        <ApiKeys />
+
+        <div class="card-surface mt-4 p-6">
+            <h2 class="mb-1 text-h4">Delete account</h2>
+            <p class="mb-4 text-sm text-muted-foreground">
+                Deletes your account, its email addresses, API keys and GitHub sign-in. GeoQuery keeps
+                your requests for its usage statistics, with your email address replaced so they
+                no longer identify you, and you won't be able to see them under My Requests.
+                This can't be undone.
+            </p>
+            <Button variant="outline" class="text-destructive hover:text-destructive" onclick={openDelete}>
+                <Trash2 />
+                Delete account…
+            </Button>
+        </div>
+
+        <Dialog.Root bind:open={deleteOpen}>
+            <Dialog.Content>
+                <Dialog.Header>
+                    <Dialog.Title>Delete your account?</Dialog.Title>
+                    <Dialog.Description>
+                        Your account, its email addresses, API keys and GitHub sign-in are deleted, and
+                        your requests stop being linked to you. This can't be undone.
+                    </Dialog.Description>
+                </Dialog.Header>
+                <form
+                    class="grid gap-4"
+                    onsubmit={(e) => {
+                        e.preventDefault();
+                        handleDelete();
+                    }}
+                >
+                    <div class="grid gap-2">
+                        <Label for="delete-confirm">
+                            <span>Type <span class="font-bold">{accountEmail}</span> to confirm</span>
+                        </Label>
+                        <Input
+                            id="delete-confirm"
+                            type="email"
+                            autocomplete="off"
+                            bind:value={deleteConfirm}
+                            disabled={deleting}
+                        />
+                    </div>
+                    {#if deleteError}
+                        <Alert.Root variant="destructive">
+                            <CircleAlert />
+                            <Alert.Description>{deleteError}</Alert.Description>
+                        </Alert.Root>
+                    {/if}
+                    <Dialog.Footer>
+                        <Button type="button" variant="outline" onclick={() => (deleteOpen = false)} disabled={deleting}>
+                            Cancel
+                        </Button>
+                        <Button type="submit" variant="destructive" disabled={!deleteConfirmed || deleting}>
+                            {deleting ? "Deleting…" : "Delete account"}
+                        </Button>
+                    </Dialog.Footer>
+                </form>
+            </Dialog.Content>
+        </Dialog.Root>
     {/if}
 </div>

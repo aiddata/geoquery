@@ -1,16 +1,18 @@
 <script lang="ts">
-	import type { VizPayload } from '$lib/api';
-	import { columnValues, detectBinary, getDatasetFieldTracks, getTemporalDatasets, colFieldTrack } from '$lib/viz';
+	import { untrack } from 'svelte';
+	import type { VizPayload } from '#lib/api.js';
+	import { columnValues, detectBinary, getDatasetFieldTracks, getTemporalDatasets, colFieldTrack } from '#lib/viz.js';
 	import { X, Plus, Download, ChevronDown } from '@lucide/svelte';
 	import { zipSync } from 'fflate';
-	import { exportPng } from '$lib/charts/exportPng';
-	import type { FigureHandle } from '$lib/components/charts/PlotFigure.svelte';
-	import { Button } from '$lib/components/ui/button';
-	import * as Card from '$lib/components/ui/card';
-	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
+	import { exportPng } from '#lib/charts/exportPng.js';
+	import type { FigureHandle } from '#lib/components/charts/PlotFigure.svelte';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Card from '#lib/components/ui/card/index.js';
+	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import ColumnSelect from './ColumnSelect.svelte';
 	import OptionSelect from './OptionSelect.svelte';
 	import { type ChartCard, type SingleColCard, type TimeSeriesCard, type ScatterCard, type CorrelationCard, CHART_TYPES } from './chartTypes';
+	import { cardColumns, withoutColumns } from '#lib/utils/selectionColumns.js';
 	import Histogram from './charts/Histogram.svelte';
 	import RankedBar from './charts/RankedBar.svelte';
 	import BinaryBar from './charts/BinaryBar.svelte';
@@ -21,10 +23,56 @@
 
 	interface Props {
 		data: VizPayload;
+		/**
+		 * Export All in the charts' own toolbar (the /viz pages). The request
+		 * step's Map & Visualize puts it in its side panel instead, calling
+		 * exportAll() and reading chartCount and exporting.
+		 */
+		inlineExport?: boolean;
+		/** How many charts there are (read-only) */
+		chartCount?: number;
+		/** An export is in progress (read-only) */
+		exporting?: boolean;
+		/**
+		 * Told the columns the charts draw whenever they change, for a page
+		 * that loads values only for the columns it shows (Map & Visualize)
+		 */
+		onColumns?: (columns: string[]) => void;
+		/**
+		 * Charts to start from instead of the defaults (a saved view). Cards
+		 * whose columns aren't in the data are dropped; if none are left the
+		 * defaults are used.
+		 */
+		initialCards?: ChartCard[];
+		/** Told the charts whenever they change, so a page can save them */
+		onCards?: (cards: ChartCard[]) => void;
 	}
-	let { data }: Props = $props();
+	let {
+		data,
+		inlineExport = true,
+		chartCount = $bindable(0),
+		exporting = $bindable(false),
+		onColumns,
+		initialCards,
+		onCards
+	}: Props = $props();
 
 	let chartCards = $state<ChartCard[]>([]);
+	// Set once the cards are first built: until then there's nothing to tell,
+	// and telling the page "no columns" would drop the derived columns saved
+	// charts need from the data before they are checked against it
+	let cardsReady = $state(false);
+	$effect(() => {
+		chartCount = chartCards.length;
+	});
+	$effect(() => {
+		if (cardsReady) onColumns?.(cardColumns(chartCards));
+	});
+	$effect(() => {
+		if (cardsReady) onCards?.(chartCards);
+	});
+	// Saved charts are used once, for the first columns the panel sees
+	let pendingCards = untrack(() => initialCards);
 	let showAddPicker = $state(false);
 	let newCardCol = $state('');
 	let newCardDatasetKey = $state('');
@@ -34,7 +82,6 @@
 	let newCardFieldTracks = $derived(getDatasetFieldTracks(data, newCardDatasetKey));
 	// Feature id highlighted across the scatter and time-series charts
 	let highlightedFeature = $state<string | null>(null);
-	let exporting = $state(false);
 	let activeFcs = $state(new Set<string>());
 
 	let filteredData = $derived(
@@ -48,14 +95,41 @@
 				}
 	);
 
-	let columnsKey = $derived(data.columns.join('\x00'));
-	let _lastKey = '';
+	// Rebuilt from the defaults only when the real columns change (a new
+	// query): derived columns (ids starting with ~: changes and custom
+	// indices) come and go as the page's settings change, and mustn't wipe
+	// the charts; the page drops charts of a removed index with removeColumns
+	let columnsKey = $derived(data.columns.filter((c) => !c.startsWith('~')).join('\x00'));
+	let _lastKey: string | null = null;
 	$effect(() => {
 		const key = columnsKey;
 		if (key === _lastKey) return;
 		_lastKey = key;
+		untrack(() => resetCards());
+	});
+
+	function resetCards() {
+		cardsReady = true;
 		if (!data.columns.length) { chartCards = []; activeFcs = new Set(); return; }
 		activeFcs = new Set(data.fc_names);
+
+		const saved = pendingCards;
+		pendingCards = undefined;
+		if (saved?.length) {
+			const columns = new Set(data.columns);
+			const temporal = getTemporalDatasets(data);
+			const usable = saved.filter((card) =>
+				cardColumns([card]).every((c) => columns.has(c))
+				&& (card.type !== 'time_series' || card.datasetKey in temporal)
+			);
+			if (usable.length) {
+				chartCards = usable;
+				newCardCol = data.columns[0];
+				newCardDatasetKey = Object.keys(temporal)[0] ?? Object.keys(data.col_groups)[0] ?? '';
+				newCardType = 'histogram';
+				return;
+			}
+		}
 
 		const defaults: ChartCard[] = [];
 
@@ -100,7 +174,7 @@
 		newCardCol = firstCol;
 		newCardDatasetKey = Object.keys(getTemporalDatasets(data))[0] ?? Object.keys(data.col_groups)[0] ?? '';
 		newCardType = 'histogram';
-	});
+	}
 
 	function removeCard(id: string) {
 		chartCards = chartCards.filter((c) => c.id !== id);
@@ -165,7 +239,12 @@
 		if (png) download(png, cardFilename(card));
 	}
 
-	async function exportAll() {
+	/** Take columns that no longer exist out of the charts (a removed custom index, GEO-200) */
+	export function removeColumns(drop: (col: string) => boolean) {
+		chartCards = withoutColumns(chartCards, drop);
+	}
+
+	export async function exportAll() {
 		if (exporting) return;
 		exporting = true;
 		try {
@@ -305,7 +384,7 @@
 								</DropdownMenu.Content>
 							</DropdownMenu.Root>
 						{/if}
-						{#if chartCards.length > 0}
+						{#if inlineExport && chartCards.length > 0}
 							<Button variant="ghost" size="sm" class="text-muted-foreground" onclick={exportAll} disabled={exporting}>
 								<Download />
 								{exporting ? 'Exporting…' : 'Export All'}

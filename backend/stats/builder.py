@@ -1,22 +1,33 @@
 from __future__ import annotations
 
 import json
+import math
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from statistics import median
 
 from django.db.models import Count
-from django.db.models.functions import TruncDay, TruncMonth, TruncYear
+from django.db.models.functions import Lower, Trim, TruncDay, TruncMonth, TruncYear
 
-from analytics.models import ExtractTask, Request
+from analytics.models import ExtractTask, LegacyRequest, Request
 from datasets.models import Dataset
+from features.models import FeatMap, FeatureCollection
 
-# Map DB status codes → display groupings
+# How many datasets and boundary sets the "most requested" lists show.
+TOP_N = 10
+# Turnaround is reported over requests completed in this many recent days.
+TURNAROUND_DAYS = 30
+
+# Map DB status codes → display groupings. Any status not listed here
+# (ingesting, or a code added later) is counted as "other", so the groups
+# always add up to the total.
 _STATUS_GROUPS = {
-    "completed":  [1],
-    "pending":    [-1],
-    "processing": [0, 2],
-    "error":      [-2],
+    "completed":     [1],
+    "pending":       [-1],
+    "materializing": [4],
+    "processing":    [0, 2],
+    "error":         [-2],
 }
 
 # The report reads every extract_tasks partition once per build. The former
@@ -65,27 +76,18 @@ class StatsBuilder:
             for label, codes in _STATUS_GROUPS.items()
         }
         total = sum(raw.values())
+        status_counts["other"] = total - sum(status_counts.values())
 
-        # Time series for every combination of field × period
-        time_series: dict[str, dict[str, list]] = {}
-        trunc_fns = {"day": TruncDay, "month": TruncMonth, "year": TruncYear}
-        fmt_str   = {"day": "%Y-%m-%d", "month": "%Y-%m", "year": "%Y"}
+        # Time series for every combination of field × period, for the
+        # current system and, separately, for requests imported from earlier
+        # versions (the page can show or hide those).
+        fmt_str = {"day": "%Y-%m-%d", "month": "%Y-%m", "year": "%Y"}
+        time_series = _request_series(Request)
+        legacy_time_series = _request_series(LegacyRequest)
 
-        for field in ("submit_time", "complete_time"):
-            time_series[field] = {}
-            qs = Request.objects.using(_DB).filter(**{f"{field}__isnull": False})
-            for period, trunc_fn in trunc_fns.items():
-                rows = (
-                    qs.annotate(bucket=trunc_fn(field))
-                    .values("bucket")
-                    .annotate(count=Count("id"))
-                    .order_by("bucket")
-                )
-                time_series[field][period] = [
-                    {"date": r["bucket"].strftime(fmt_str[period]), "count": r["count"]}
-                    for r in rows
-                    if r["bucket"] is not None
-                ]
+        # When the current system took over: the day of its first request.
+        first = Request.objects.using(_DB).order_by("submit_time").values_list("submit_time", flat=True).first()
+        cutover = first.strftime("%Y-%m-%d") if first else None
 
         # One grouped scan per dataset supplies both counts and completions.
         # Explicit dataset filters prune partitions and bound each query's
@@ -126,11 +128,143 @@ class StatsBuilder:
             "total": sum(extract_raw.values()),
         }
 
+        # Requests imported from the previous version of GeoQuery. Reported as
+        # its own figure rather than folded into the counts above: those
+        # describe the current system's throughput, and a decade of another
+        # system's history would distort every chart built from them.
+        legacy_request_count = LegacyRequest.objects.using(_DB).count()
+
         return {
             "total": total,
+            "datasets_available": Dataset.objects.using(_DB).filter(active=True, public=True).count(),
+            "boundary_sets_available": _public_collections().count(),
+            # Features (areas) across those sets; a feature in two sets counts twice.
+            "boundary_features_available": FeatMap.objects.using(_DB)
+            .filter(fc__in=_public_collections())
+            .count(),
+            "turnaround": self._turnaround(),
+            **self._people(),
+            **self._most_requested(),
             "status_counts": status_counts,
             "extract_counts": extract_counts,
             "time_series": time_series,
             "extract_time_series": extract_time_series,
+            "legacy_request_count": legacy_request_count,
+            "legacy_time_series": legacy_time_series,
+            "cutover": cutover,
             "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         }
+
+    def _people(self) -> dict:
+        """Distinct requesters, and the organizations they come from.
+
+        Counted across current requests and those imported from earlier
+        versions of GeoQuery. People are counted by email address, and
+        organizations by email domain, so a personal provider such as
+        gmail.com counts as one organization.
+        """
+        def emails(model) -> set[str]:
+            rows = (
+                model.objects.using(_DB)
+                .exclude(contact__isnull=True)
+                .annotate(email=Lower(Trim("contact")))
+                .values_list("email", flat=True)
+                .distinct()
+            )
+            return {e for e in rows if e and "@" in e}
+
+        everyone = emails(Request) | emails(LegacyRequest)
+        domains = {a.rsplit("@", 1)[1] for a in everyone} - {""}
+        return {"users": len(everyone), "organizations": len(domains)}
+
+    def _turnaround(self) -> dict:
+        """Median and 90th-percentile submit-to-complete time, recent requests only."""
+        since = datetime.now(timezone.utc) - timedelta(days=TURNAROUND_DAYS)
+        rows = (
+            Request.objects.using(_DB)
+            .filter(status=1, complete_time__gte=since, submit_time__isnull=False)
+            .values_list("submit_time", "complete_time")
+        )
+        seconds = sorted((done - submitted).total_seconds() for submitted, done in rows if done >= submitted)
+        result = {"days": TURNAROUND_DAYS, "count": len(seconds), "median_seconds": None, "p90_seconds": None}
+        if seconds:
+            result["median_seconds"] = median(seconds)
+            result["p90_seconds"] = seconds[math.ceil(0.9 * len(seconds)) - 1]
+        return result
+
+    def _most_requested(self) -> dict:
+        """The datasets and boundary sets in the most requests.
+
+        Counted from each request's own record: the datasets it named, and the
+        collections its features belong to. Only public, active datasets and
+        collections are listed, so the page never names private ones, and
+        uploaded custom boundaries are left out. Legacy requests use another
+        format and are not counted.
+        """
+        dataset_counts = Counter()
+        collection_counts = Counter()
+        for data in Request.objects.using(_DB).values_list("data", flat=True).iterator():
+            data = data or {}
+            dataset_counts.update(
+                {d["dataset_name"] for d in data.get("datasets") or [] if d.get("dataset_name")}
+            )
+            feature_ids = data.get("feature_ids") or []
+            if feature_ids:
+                collection_counts.update(
+                    FeatMap.objects.using(_DB)
+                    .filter(geom_id__in=feature_ids)
+                    .values_list("fc_id", flat=True)
+                    .distinct()
+                )
+
+        titles = dict(
+            Dataset.objects.using(_DB)
+            .filter(active=True, public=True, name__in=dataset_counts)
+            .values_list("name", "title")
+        )
+        top_datasets = [
+            {"name": name, "title": titles[name] or name, "requests": n}
+            for name, n in dataset_counts.most_common()
+            if name in titles
+        ][:TOP_N]
+
+        fc_titles = {
+            fc_id: title or name
+            for fc_id, title, name in _public_collections()
+            .filter(id__in=collection_counts)
+            .values_list("id", "title", "name")
+        }
+        top_boundary_sets = [
+            {"id": fc_id, "title": fc_titles[fc_id], "requests": n}
+            for fc_id, n in collection_counts.most_common()
+            if fc_id in fc_titles
+        ][:TOP_N]
+        return {"top_datasets": top_datasets, "top_boundary_sets": top_boundary_sets}
+
+
+_TRUNC = {"day": (TruncDay, "%Y-%m-%d"), "month": (TruncMonth, "%Y-%m"), "year": (TruncYear, "%Y")}
+
+
+def _request_series(model) -> dict[str, dict[str, list]]:
+    """Request counts by submit and completion date, per day, month and year."""
+    series: dict[str, dict[str, list]] = {}
+    for field in ("submit_time", "complete_time"):
+        series[field] = {}
+        qs = model.objects.using(_DB).filter(**{f"{field}__isnull": False})
+        for period, (trunc_fn, fmt) in _TRUNC.items():
+            rows = (
+                qs.annotate(bucket=trunc_fn(field))
+                .values("bucket")
+                .annotate(count=Count("id"))
+                .order_by("bucket")
+            )
+            series[field][period] = [
+                {"date": r["bucket"].strftime(fmt), "count": r["count"]}
+                for r in rows
+                if r["bucket"] is not None
+            ]
+    return series
+
+
+def _public_collections():
+    return FeatureCollection.objects.using(_DB).filter(active=True, public=True, is_user_upload=False)

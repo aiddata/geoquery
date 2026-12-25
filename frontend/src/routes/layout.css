@@ -39,7 +39,7 @@
     --secondary-foreground: #00231b;
     --accent-foreground: #00231b;
     --muted-foreground: #495965;
-    --eyebrow: #7a5600;
+    --eyebrow: #806536;
     --danger-text: #b3122a;
 
     /* Lines and controls */
@@ -62,15 +62,15 @@
 
     /* Status (§11): pill and alert fills, and the text that sits on them */
     --alert-bg: #e9f4e6;
-    --warning-bg: #fff5de;
+    --warning-bg: #f5f0e7;
     --danger-bg: #f9ecee;
     --success-text: #00664f;
-    --warning-text: #7a5600;
+    --warning-text: #806536;
 
     /* Charts */
     --chart-1: #00795e;
     --chart-1-ink: #ffffff;
-    --chart-2: #fdb714;
+    --chart-2: #b79257;
     --chart-2-ink: #00231b;
     --chart-3: #0d3e4a;
     --chart-3-ink: #ffffff;
@@ -106,7 +106,8 @@
     /* Brand constants */
     --forest: #00231b;
     --emerald: #00795e;
-    --gold: #fdb714;
+    --gold: #b79257; /* W&M Gold (wm.edu/brand); the logo keeps AidData's own gold */
+    --moss: #789d4a; /* W&M Moss, a secondary green (wm.edu/brand); takes forest text (5.4:1), not white (3.1) */
     --teal: #00b18f;
     --sage: #b8ddb1;
     --sky: #70cacb;
@@ -135,18 +136,18 @@
         --secondary-foreground: #fcfbfa;
         --accent-foreground: #fcfbfa;
         --muted-foreground: #d8dcdb;
-        --eyebrow: #fdb714;
+        --eyebrow: #c9aa76;
         --danger-text: #ff9aa6;
 
         --border: #3d5c52;
         --input: #70a095;
 
-        --primary: #fdb714;
+        --primary: #b79257;
         --primary-foreground: #00231b;
-        --primary-hover: #ffc83d;
+        --primary-hover: #c9aa76;
         --destructive: #ff9aa6;
         --destructive-foreground: #00231b;
-        --ring: #fdb714;
+        --ring: #b79257;
         --link: #b8ddb1;
         --link-hover: #ffffff;
 
@@ -156,11 +157,11 @@
         --warning-bg: #0c3027;
         --danger-bg: #0c3027;
         --success-text: #b8ddb1;
-        --warning-text: #fdb714;
+        --warning-text: #c9aa76;
 
         --chart-1: #67963a;
         --chart-1-ink: #00231b;
-        --chart-2: #fdb714;
+        --chart-2: #d4b98a; /* a light W&M Gold: #b79257 merges with chart-1 leaf under red-green colour blindness */
         --chart-2-ink: #00231b;
         --chart-3: #4fa8c4;
         --chart-3-ink: #00231b;
@@ -187,8 +188,8 @@
         @variant dark {
             --muted-foreground: #eef0ef;
             --link: #d4ecd0;
-            --eyebrow: #ffc83d;
-            --warning-text: #ffc83d;
+            --eyebrow: #e0cba6;
+            --warning-text: #e0cba6;
             --border: #70a095;
             --input: #b8ddb1;
             --chart-axis: #b8ddb1;
@@ -253,6 +254,7 @@
     --color-forest: var(--forest);
     --color-emerald: var(--emerald);
     --color-gold: var(--gold);
+    --color-moss: var(--moss);
     --color-teal: var(--teal);
     --color-sage: var(--sage);
     --color-sky: var(--sky);
@@ -310,6 +312,12 @@
 @layer base {
     * {
         @apply border-border outline-ring;
+    }
+    /* Selected text in W&M Gold with dark green text, in both themes (about
+       5.8:1), so white text on the hero and in dark mode stays readable too */
+    ::selection {
+        background-color: var(--gold);
+        color: #00231b;
     }
     /* Focus ring (§3, §7): 2px, offset 2px, emerald on light and gold on dark */
     :focus-visible {
@@ -417,8 +425,12 @@
     font-family: var(--font-body);
     font-size: var(--text-xs);
 }
-.maplibregl-ctrl-attrib a {
+/* Underlined, so the links don't rely on colour alone (WCAG 1.4.1). Matches
+   MapLibre's own selector (.maplibregl-ctrl.maplibregl-ctrl-attrib a), which
+   would otherwise win and remove the underline. */
+.maplibregl-ctrl.maplibregl-ctrl-attrib a {
     color: inherit;
+    text-decoration: underline;
 }
 
 /* Choropleth popups on the viz pages (rendered as HTML strings, so styled globally) */
@@ -482,4 +494,93 @@
     .aid-plot figure > div {
         forced-color-adjust: none;
     }
+}
+
+/* ── Step transitions ─────────────────────────────────────────────────────────
+   View transitions between the request steps (onNavigate in +layout.svelte,
+   which sets data-step-direction for the duration). The main area beside the
+   panel is .step-main on each step page; the panel's three sections are
+   named panel-map, panel-search and panel-review (RequestPanel.svelte). */
+.step-main {
+    view-transition-name: step-main;
+}
+
+::view-transition-group(*) {
+    animation-duration: 250ms;
+    animation-timing-function: ease;
+}
+
+/* Panel sections change height. Show each snapshot at its natural size,
+   pinned to the top and clipped, so a growing section uncovers its content
+   instead of stretching it. */
+::view-transition-group(panel-map),
+::view-transition-group(panel-search),
+::view-transition-group(panel-review) {
+    overflow: clip;
+}
+::view-transition-old(panel-map),
+::view-transition-new(panel-map),
+::view-transition-old(panel-search),
+::view-transition-new(panel-search),
+::view-transition-old(panel-review),
+::view-transition-new(panel-review) {
+    height: 100%;
+    object-fit: none;
+    object-position: top;
+}
+
+/* Main area, forward: the next step fades in over the last, which holds. */
+::view-transition-old(step-main) {
+    animation: none;
+}
+::view-transition-new(step-main) {
+    animation: step-fade-in 250ms ease both;
+    mix-blend-mode: normal;
+}
+
+/* Back: the step being left fades out over the previous one. */
+:root[data-step-direction="back"]::view-transition-old(step-main) {
+    animation: step-fade-out 250ms ease both;
+    mix-blend-mode: normal;
+    z-index: 1;
+}
+:root[data-step-direction="back"]::view-transition-new(step-main) {
+    animation: none;
+}
+
+@keyframes step-fade-in {
+    from { opacity: 0; }
+}
+@keyframes step-fade-out {
+    to { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    ::view-transition-group(*),
+    ::view-transition-old(*),
+    ::view-transition-new(*) {
+        animation: none !important;
+    }
+}
+
+/* ── Narrow step pages ────────────────────────────────────────────────────────
+   Below md the panel takes the full width, so a step page shows its panel or
+   its detail view (.step-main), not both: data-detail on the layout's wrapper
+   says which (lib/stepDetail.ts). The detail slides in over the panel. */
+@media (width < 48rem) {
+    [data-detail="closed"] .step-main,
+    [data-detail="open"] .request-panel {
+        display: none;
+    }
+    [data-detail="open"] .step-main {
+        animation: detail-in 200ms ease-out;
+    }
+}
+
+@keyframes detail-in {
+    from { transform: translateX(2rem); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .step-main { animation: none !important; }
 }

@@ -12,7 +12,9 @@ Contrast ratios are WCAG 2.x, computed from the hex values. Colorblind checks us
 |---|---|---|---|
 | **Primary** | `forest` | `#00231b` | RD2 hero background; text on light; dark-theme page |
 | | `emerald` | `#00795e` | Logo teal darkened for light backgrounds; links and buttons |
-| | `gold` | `#fdb714` | Logo gold; main action on dark |
+| | `gold` | `#b79257` | W&M Gold ([wm.edu/brand](https://www.wm.edu/brand/visual-brand/color-palette/)); main action on dark. Replaced Spirit Gold `#fdb714`, which W&M's guide says not to pair with it; the AidData logo keeps its own gold |
+| | `gold-light` | `#c9aa76` | Gold-family text and hover on dark (W&M Gold lightened: `gold` is 4.3 on a dark card) |
+| | `moss` | `#789d4a` | W&M Moss, a secondary green ([wm.edu/brand](https://www.wm.edu/brand/visual-brand/color-palette/)); the home page's main button. Takes `forest` text (5.4:1); white is 3.1:1 and fails |
 | **Support** | `teal` | `#00b18f` | Logo |
 | | `sage` | `#b8ddb1` | RD2 sage button; links in dark theme |
 | | `sky` | `#70cacb` | Logo |
@@ -31,10 +33,21 @@ Contrast ratios are WCAG 2.x, computed from the hex values. Colorblind checks us
 | | `forest-card` | `#123a30` | Raised cards (dark theme) |
 | | `forest-line` | `#3d5c52` | Rules (dark theme) |
 | **Derived** | `emerald-dark` | `#00664f` | Hover/pressed for emerald |
-| | `gold-text` | `#7a5600` | Gold-family text on light |
+| | `gold-text` | `#806536` | Gold-family text on light (W&M's "ADA Web" gold `#846838`, 3% darker so it passes on bands too) |
 | | `leaf-text` | `#4a7a22` | Leaf-family text on page and cards only |
 | **Status** | `danger` | `#b3122a` | Errors (light); `#ff9aa6` in dark |
 | **Chart** | `chart-1`…`chart-4` | see §3 | Data visualization only |
+
+### The GeoQuery logo
+
+A three-band triangle icon (gold `#F0B323`, dark green `#17493A`, sage `#70A095`) beside the GeoQuery wordmark in `#333333`, with a three-color bar under "uery". The files are in `frontend/src/lib/assets/` and `docs/assets/images/`:
+
+- `geoquery_logo.svg`: for light backgrounds.
+- `geoquery_logo_white.svg`: for dark backgrounds (the artwork's inverse version). It has white lettering, and the middle band is lightened to `#3A7C67` so it still shows.
+- `favicon.svg`: the icon on its own, for the favicon (app and docs).
+- `geoquery_wordmark.svg` and `geoquery_wordmark_white.svg` (app only): the logo with the icon cut out. The app header switches to these only on screens too narrow for the full logo (under about 330px wide, such as 320px phones).
+
+The source artwork is `geoquery_logo_AL.zip`. It also has compact versions without the bar and a one-color black version; neither is used yet. The logo's gold is its own color, not the `gold` token.
 
 ---
 
@@ -85,16 +98,17 @@ Three steps, lowest to highest. A section either sits on the page or is a full-w
 ### Data visualization
 Don't use the six logo colors as a chart palette. Under simulated color vision deficiency, gold/lemon and teal/sage-gray become nearly identical (CIEDE2000 below 6), and teal/sky and leaf/sage-gray merge under tritanopia.
 
-Use four chart series instead, with a separate set per theme. Each set stays distinct under protanopia, deuteranopia and tritanopia (minimum CIEDE2000 of 18.8 in light, 14.8 in dark):
+Use four chart series instead, with a separate set per theme. Each set stays distinct under protanopia, deuteranopia and tritanopia (minimum CIEDE2000 of 17.6 in light, 14.7 in dark, simulated with Machado et al. 2009):
 
 | Series | Light | Label ink | Dark | Label ink |
 |---|---|---|---|---|
 | `chart-1` | `#00795e` emerald | `white` | `#67963a` leaf | `forest` |
-| `chart-2` | `#fdb714` gold | `forest` | `#fdb714` gold | `forest` |
+| `chart-2` | `#b79257` gold | `forest` | `#d4b98a` light gold | `forest` |
 | `chart-3` | `#0d3e4a` deep blue | `white` | `#4fa8c4` blue | `forest` |
 | `chart-4` | `#70cacb` sky | `forest` | `#fcfbfa` cream | `forest` |
 
-- Keep `chart-2` and `chart-4` apart in stacked charts, since they share a gray value.
+- Keep `chart-2` and `chart-4` apart in stacked charts, since they're the closest pair in lightness.
+- Dark mode's `chart-2` is a lighter W&M Gold because `#b79257` and the leaf `chart-1` look almost the same to people with red-green colour blindness (CIEDE2000 5.2 under protanopia).
 - Beyond four categories, use direct labels, shapes or small multiples rather than more colors.
 - Give every mark a 1px edge in `forest` (light) or `cream` (dark), because gold and sky marks are below 3:1 against a light background. Label marks directly wherever §9.5 says a label fits.
 - In map and point figures, pair each category with its own shape as well as its color.
@@ -134,13 +148,13 @@ Maps and charts share two five-step ramps for continuous values. Both are ColorB
 | `forest` | 16.7 | 15.3 | 14.4 |
 | `granite` | 7.2 | 6.6 | 6.2 |
 | `emerald-dark` | 7.0 | 6.4 | 6.0 |
-| `gold-text` | 6.7 | 6.1 | 5.7 |
+| `gold-text` | 5.5 | 5.0 | 4.7 |
 | `danger` | 6.9 | 6.3 | 6.0 |
 | `emerald` | 5.4 | 4.9 | 4.6 |
 | `leaf-text` | 5.1 | 4.7 | 4.4 (fails; don't use on bands) |
 | `leaf` | 3.5 | 3.2 | 3.0 (graphics only) |
 | `teal` | 2.7 | 2.5 | 2.4 (graphics only) |
-| `gold` | 1.8 | 1.6 | 1.5 (never for text or thin lines) |
+| `gold` | 2.9 | 2.6 | 2.5 (never for text or thin lines) |
 
 **Dark theme**
 
@@ -149,7 +163,8 @@ Maps and charts share two five-step ramps for continuous values. Both are ColorB
 | `cream` | 12.1 | 16.2 | 17.6 |
 | `silver` | 9.1 | 12.1 | 13.1 |
 | `sage` | 8.4 | 11.2 | 12.1 |
-| `gold` | 7.2 | 9.5 | 10.3 |
+| `gold-light` | 5.7 | 7.6 | 8.2 |
+| `gold` | 4.3 (large text and graphics only) | 5.8 | 6.3 |
 | `sky` | 6.6 | 8.8 | 9.5 |
 | `#ff9aa6` (error) | 6.2 | 8.3 | 9.0 |
 | `teal` | 4.6 | 6.1 | 6.6 |
@@ -158,7 +173,7 @@ Maps and charts share two five-step ramps for continuous values. Both are ColorB
 
 **Buttons, pills and controls**
 - `white` on `emerald`: 5.4
-- `forest` on `gold`: 9.5
+- `forest` on `gold`: 5.8
 - `forest` on `teal`: 6.1
 - `forest` on `sage`: 11.2
 - `forest` on `sky`: 8.8
@@ -172,7 +187,7 @@ Rule of thumb: **`teal`, `gold`, `sky`, `lemon` and `leaf` are for dark backgrou
 ## 5. Accessibility modes
 
 - **Increased contrast (`prefers-contrast: more`):**
-  - Secondary text, links, eyebrows and borders step darker in light (`#2e3b44`, `#00664f`, `#5c4100`) and lighter in dark (`#eef0ef`, `#d4ecd0`, `#ffc83d`).
+  - Secondary text, links, eyebrows and borders step darker in light (`#2e3b44`, `#00664f`, `#5c4100`) and lighter in dark (`#eef0ef`, `#d4ecd0`, `#e0cba6`).
   - Input borders become `forest` in light and `sage` in dark.
   - Chart axes (`--chart-axis`) follow the input borders, and gridlines (`--chart-grid`) step up to `pewter` in light (3.7 on card) and `sage-gray` in dark (4.3 on card).
   - All links are underlined.
@@ -204,7 +219,7 @@ Semantic names follow shadcn/ui so components port directly.
   /* Text */
   --foreground: #00231b;
   --muted-foreground: #495965;
-  --eyebrow: #7a5600;
+  --eyebrow: #806536;
   --danger-text: #b3122a;
 
   /* Lines and controls */
@@ -228,7 +243,7 @@ Semantic names follow shadcn/ui so components port directly.
 
   /* Charts */
   --chart-1: #00795e; --chart-1-ink: #ffffff;
-  --chart-2: #fdb714; --chart-2-ink: #00231b;
+  --chart-2: #b79257; --chart-2-ink: #00231b;
   --chart-3: #0d3e4a; --chart-3-ink: #ffffff;
   --chart-4: #70cacb; --chart-4-ink: #00231b;
   --chart-edge: #00231b;
@@ -243,7 +258,7 @@ Semantic names follow shadcn/ui so components port directly.
   --no-value: #7b8985;          /* pewter: missing values on maps and charts */
 
   /* Brand constants */
-  --forest: #00231b; --emerald: #00795e; --gold: #fdb714;
+  --forest: #00231b; --emerald: #00795e; --gold: #b79257;
   --teal: #00b18f; --sage: #b8ddb1; --sky: #70cacb;
   --leaf: #67963a; --lemon: #d6c152; --sage-gray: #70a095;
   --cream: #fcfbfa; --silver: #d8dcdb;
@@ -259,20 +274,20 @@ Semantic names follow shadcn/ui so components port directly.
   --card-shadow: inset 0 1px 0 rgba(255,255,255,.05), 0 1px 2px rgba(0,0,0,.35), 0 8px 20px -10px rgba(0,0,0,.6);
   --foreground: #fcfbfa;
   --muted-foreground: #d8dcdb;
-  --eyebrow: #fdb714;
+  --eyebrow: #c9aa76;
   --danger-text: #ff9aa6;
   --border: #3d5c52;
   --input: #70a095;
-  --primary: #fdb714;
+  --primary: #b79257;
   --primary-foreground: #00231b;
-  --primary-hover: #ffc83d;
-  --ring: #fdb714;
+  --primary-hover: #c9aa76;
+  --ring: #b79257;
   --link: #b8ddb1;
   --link-hover: #ffffff;
   --footer-bg: #001a14;
   --alert-bg: #0c3027;
   --chart-1: #67963a; --chart-1-ink: #00231b;
-  --chart-2: #fdb714; --chart-2-ink: #00231b;
+  --chart-2: #d4b98a; --chart-2-ink: #00231b;
   --chart-3: #4fa8c4; --chart-3-ink: #00231b;
   --chart-4: #fcfbfa; --chart-4-ink: #00231b;
   --chart-edge: #fcfbfa;
@@ -297,10 +312,10 @@ GeoQuery's frontend uses shadcn-svelte on Tailwind CSS v4. Its theme lives in `f
 | `--secondary` / `--secondary-foreground` | `haze` / `forest` (14.4) | `forest-line` / `cream` (7.1) | Badge `secondary` |
 | `--accent` / `--accent-foreground` | `haze` / `forest` | `forest-line` / `cream` | Ghost and outline hover, menu and select highlight |
 | `--destructive` / `--destructive-foreground` | `danger` / `white` (6.9) | `#ff9aa6` / `forest` (8.3) | Destructive button, invalid fields |
-| `--warning-bg` | `#fff5de` | `forest-muted` | Status pills and alerts (§11) |
+| `--warning-bg` | `#f5f0e7` | `forest-muted` | Status pills and alerts (§11) |
 | `--danger-bg` | `#f9ecee` | `forest-muted` | Status pills and alerts (§11) |
 
-`#fff5de` is `gold` at 14% over white and `#f9ecee` is `danger` at 8% over white. Both are new derived values.
+`#f5f0e7` is `gold` at 14% over white and `#f9ecee` is `danger` at 8% over white. Both are new derived values.
 
 Register every token a utility needs in `@theme inline`, for example `--color-band: var(--band)`, `--color-eyebrow: var(--eyebrow)`, `--color-link: var(--link)` and `--color-destructive-foreground: var(--destructive-foreground)`.
 
@@ -481,7 +496,7 @@ Redefining `--text-xs` as 13px brings every existing `text-xs` up to the floor w
 | Element | Face | Weight | Size |
 |---|---|---|---|
 | Button | `font-ui` | 700 | `text-sm` |
-| Header navigation (Docs, Help, Past requests) and step bar | `font-body` | 700 | `text-sm` (nav link) |
+| Header navigation (Map and Visualize Data, About, Documentation, Updates) | `font-body` | 700 | `text-sm` (nav link) |
 | Badge: status and category pills | `font-ui` | 700 | `text-xs`, padded per rule 9 |
 | Card title | `font-heading` | 700 | `text-h4` |
 | Dialog and Sheet titles | `font-heading` | 700 | `text-h3` |
@@ -850,14 +865,12 @@ Reversible removal, such as taking an item out of the request, is a ghost icon b
 **Never hand-roll a button or field.** Use `<Button href>` for links that look like buttons. These are hand-rolled today:
 
 - SupportBanner's "Contact our partnerships team" link
-- The StatusBanner and SupportBanner dismiss buttons
-- CartPanel's remove button
-- The step bar's "Map and visualize data" link
+- The SupportBanner dismiss button
 - The viz pages' `.viz-btn-primary`, `.viz-select` and `.viz-input`
 
 ### Forms
 
-- Every field has a visible Label. A placeholder is not a label; CartPanel's "Selection Name" field has only a placeholder.
+- Every field has a visible Label. A placeholder is not a label.
 - Group related checkboxes in a `fieldset` with a `legend`.
 - Show an error as `aria-invalid` on the field plus a message below it in `text-destructive`, linked with `aria-describedby`. The message says how to fix the problem.
 - If a submit button is disabled, nearby text says why.
@@ -875,7 +888,7 @@ Reversible removal, such as taking an item out of the request, is a ghost icon b
 
 ### Layout
 
-- **Shell:** status banner (when enabled), then the sticky header (80px), then the step bar (48px, workflow pages only), then content.
+- **Shell:** status banner (when enabled), then the sticky header (80px, with a 3px `gold` rule along its bottom that divides it from whatever the page starts with), then content. There's no step bar: the request panel shows where you are on the workflow pages, and "Map and Visualize Data" is in the header navigation.
 - **Map workspace** (`/`, `/viz/*`): the map fills the remaining viewport and acts as the page surface; don't alternate page and band here.
   - Task panels float 16px from the left edge, 384px wide (`w-96`). They stack with 8px gaps and scroll inside themselves.
   - Map controls sit top right.
@@ -954,13 +967,13 @@ One vocabulary across request lists, account badges and anything else with state
 | Meaning | Request statuses | Light pill | Dark pill | Icon |
 |---|---|---|---|---|
 | Done | completed, verified | `emerald-dark` on `alert-bg` (6.2) | `sage` on `forest-muted` (9.5) | CircleCheck |
-| In progress or pending | preparing, processing, unverified | `gold-text` on `warning-bg` (6.1) | `gold` on `forest-muted` (8.1) | Clock |
+| In progress or pending | preparing, processing, unverified | `gold-text` on `warning-bg` (4.8) | `gold-light` on `forest-muted` (6.5) | Clock |
 | Failed | error | `danger` on `danger-bg` (6.0) | `#ff9aa6` on `forest-muted` (7.1) | CircleAlert |
 | Neutral | queued, anything else | `granite` on `haze` (6.2) | `silver` on `forest-muted` (10.3) | Circle |
 
 The pale fills are nearly invisible on a white card (`warning-bg` is 1.1:1), so the text and icon carry the meaning; the fill only reinforces it.
 
-**Site-wide banner** (`StatusBanner`):
+**Site-wide banner** (`StatusBanner`; the docs show the same notice, in the same colours, from `.github/scripts/status_banner.py`):
 
 | Type | Background | Text | Contrast | Today |
 |---|---|---|---|---|
@@ -998,5 +1011,5 @@ In addition to §4 and §5:
 - Every control is reachable and operable from the keyboard, with a visible focus ring (§7).
 - Overlays close with Escape and return focus to their trigger. bits-ui does this; don't override it.
 - Every icon-only control has an accessible name at every breakpoint (§10).
-- Touch targets are at least 24×24px. The banner dismiss buttons are 20px and 22px today.
+- Touch targets are at least 24×24px. The SupportBanner dismiss button is smaller today.
 - Color never carries meaning alone: status pills have icons and words, map selection has a heavier outline, and chart series have direct labels.

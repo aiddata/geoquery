@@ -23,7 +23,7 @@ from stats.builder import StatsBuilder
 class StatsDataViewTests(ReplicaReadsTestMixin, TestCase):
     """The stats endpoint must not query the database on request.
 
-    It serves a snapshot built hourly by default by build_stats_report. The page
+    It serves a snapshot built every 30 minutes by default by build_stats_report. The page
     previously polled a live endpoint for queue counts, which ran a GROUP BY
     over ~280M extract_tasks rows -- a global aggregate no filter can prune --
     at ~16s and millions of block reads per call. That made the page 504 as
@@ -180,9 +180,9 @@ class StatsScheduleTests(SimpleTestCase):
                 str(Path(__file__).resolve().parents[1] / "geoquery" / "settings.py")
             )
 
-    def test_default_is_hourly_and_expires_before_next_tick(self):
+    def test_default_is_every_30_minutes_and_expires_before_next_tick(self):
         entry = self.load_settings()["CELERY_BEAT_SCHEDULE"]["build-stats-report"]
-        self.assertEqual(entry["schedule"], 3600)
+        self.assertEqual(entry["schedule"], 1800)
         self.assertGreater(entry["options"]["expires"], 0)
         self.assertLess(entry["options"]["expires"], entry["schedule"])
 
@@ -242,3 +242,202 @@ class StatsDisabledTests(ReplicaReadsTestMixin, TestCase):
         build.assert_not_called()
         self.assertEqual(result, {"status": "Disabled"})
         self.assertFalse(out.exists())
+
+
+class LegacyCountInSnapshotTests(ReplicaReadsTestMixin, TestCase):
+    # StatsBuilder reads through the "replica" alias.
+
+    def test_snapshot_counts_legacy_requests_separately(self):
+        from analytics.models import LegacyRequest
+
+        LegacyRequest.objects.create(
+            id="a" * 24,
+            contact="alice@example.com",
+            custom_name="Legacy",
+            submit_time=datetime(2018, 1, 1, tzinfo=timezone.utc),
+            complete_time=datetime(2018, 1, 1, 1, tzinfo=timezone.utc),
+            boundary_title="Kenya ADM1",
+            boundary_name="ken_adm1_gadm28",
+            boundary_group="ken_gadm28",
+            dataset_titles=["Population"],
+            dataset_count=1,
+            data={},
+        )
+
+        snapshot = StatsBuilder().collect()
+
+        self.assertEqual(snapshot["legacy_request_count"], 1)
+        # Legacy rows live in their own table and must not inflate the
+        # current system's figures: no Request rows exist here.
+        self.assertEqual(snapshot["total"], 0)
+        self.assertEqual(sum(snapshot["status_counts"].values()), 0)
+
+
+class StatsSummaryTests(ReplicaReadsTestMixin, TestCase):
+    """Turnaround, most-requested lists and availability counts in the snapshot."""
+
+    def setUp(self):
+        from analytics.models import Request
+
+        self.Request = Request
+        self.public_ds = Dataset.objects.create(name="pop", title="Population", path="/d/pop", active=True, public=True)
+        self.private_ds = Dataset.objects.create(name="secret", title="Secret", path="/d/secret", active=True, public=False)
+        self.public_fc = FeatureCollection.objects.create(name="gha", title="Ghana ADM1", path="/b/gha", active=True, public=True)
+        self.upload_fc = FeatureCollection.objects.create(
+            name="mine", title="My upload", path="/b/mine", active=True, public=True, is_user_upload=True
+        )
+        self.public_geom = Feature.objects.create(shape=Point(0, 0))
+        self.upload_geom = Feature.objects.create(shape=Point(1, 1))
+        FeatMap.objects.create(fc=self.public_fc, geom=self.public_geom, name="a")
+        FeatMap.objects.create(fc=self.upload_fc, geom=self.upload_geom, name="b")
+
+    def request(self, *, datasets=(), geoms=(), status=1, took=None):
+        r = self.Request.objects.create(
+            contact="a@b.c", status=status,
+            data={"datasets": [{"dataset_name": n} for n in datasets], "feature_ids": [g.id for g in geoms]},
+        )
+        if took is not None:
+            end = datetime.now(timezone.utc)
+            self.Request.objects.filter(id=r.id).update(submit_time=end - took, complete_time=end)
+        return r
+
+    def test_status_counts_group_every_request_and_add_up_to_the_total(self):
+        # One request per status code, plus one the groups don't name (3,
+        # ingesting) and one with no status at all.
+        for status in (-2, -1, 0, 1, 2, 3, 4, None):
+            self.request(status=status)
+
+        data = StatsBuilder().collect()
+
+        self.assertEqual(
+            data["status_counts"],
+            {"completed": 1, "pending": 1, "materializing": 1, "processing": 2, "error": 1, "other": 2},
+        )
+        self.assertEqual(sum(data["status_counts"].values()), data["total"])
+
+    def test_availability_counts_only_public_active_inputs(self):
+        data = StatsBuilder().collect()
+        self.assertEqual(data["datasets_available"], 1)
+        self.assertEqual(data["boundary_sets_available"], 1)  # the upload is left out
+        self.assertEqual(data["boundary_features_available"], 1)  # and so are its features
+
+    def test_turnaround_is_median_and_p90_of_recent_completions(self):
+        from datetime import timedelta
+
+        for hours in (1, 2, 3, 4, 10):
+            self.request(took=timedelta(hours=hours))
+        self.request(status=-1)  # unfinished: not counted
+        turnaround = StatsBuilder().collect()["turnaround"]
+        self.assertEqual(turnaround["count"], 5)
+        self.assertEqual(turnaround["median_seconds"], 3 * 3600)
+        self.assertEqual(turnaround["p90_seconds"], 10 * 3600)
+
+    def test_turnaround_with_no_recent_completions(self):
+        self.assertEqual(
+            StatsBuilder().collect()["turnaround"],
+            {"days": 30, "count": 0, "median_seconds": None, "p90_seconds": None},
+        )
+
+    def test_most_requested_counts_requests_and_hides_private_inputs(self):
+        self.request(datasets=["pop", "secret"], geoms=[self.public_geom, self.upload_geom])
+        self.request(datasets=["pop", "pop"], geoms=[self.public_geom])
+        data = StatsBuilder().collect()
+        # Each request counts once per dataset or collection, however often it names it.
+        self.assertEqual(data["top_datasets"], [{"name": "pop", "title": "Population", "requests": 2}])
+        self.assertEqual(
+            data["top_boundary_sets"], [{"id": self.public_fc.id, "title": "Ghana ADM1", "requests": 2}]
+        )
+
+
+class StatusEndpointTests(ReplicaReadsTestMixin, TestCase):
+    def setUp(self):
+        from analytics.models import Request
+
+        self.Request = Request
+        self.tmp = tempfile.TemporaryDirectory()
+        self.snapshot = Path(self.tmp.name) / "geoquery_stats.json"
+        self.snapshot.write_text("{}", encoding="utf-8")
+        self.settings = override_settings(
+            STATS_REPORT_PATH=str(self.snapshot), STATUS_BACKLOG_MINUTES=60,
+            STATS_REPORT_INTERVAL_SECONDS=3600, STATS_REPORT_ENABLED=True,
+        )
+        self.settings.enable()
+
+    def tearDown(self):
+        self.settings.disable()
+        self.tmp.cleanup()
+
+    def status(self):
+        response = self.client.get(reverse("stats-status"))
+        self.assertEqual(response.status_code, 200)
+        return response.json()
+
+    def test_healthy_with_a_short_queue(self):
+        self.Request.objects.create(contact="a@b.c", status=-1)
+        body = self.status()
+        self.assertEqual(body["state"], "healthy")
+        self.assertEqual(body["unfinished_requests"], 1)
+
+    def test_backlogged_when_a_request_has_waited_too_long(self):
+        from datetime import timedelta
+
+        r = self.Request.objects.create(contact="a@b.c", status=0)
+        self.Request.objects.filter(id=r.id).update(submit_time=datetime.now(timezone.utc) - timedelta(minutes=61))
+        self.assertEqual(self.status()["state"], "backlogged")
+
+    def test_finished_requests_never_count_as_a_backlog(self):
+        from datetime import timedelta
+
+        for status in (1, -2):
+            r = self.Request.objects.create(contact="a@b.c", status=status)
+            self.Request.objects.filter(id=r.id).update(submit_time=datetime.now(timezone.utc) - timedelta(days=9))
+        self.assertEqual(self.status()["state"], "healthy")
+
+    def test_delayed_when_the_snapshot_has_not_been_rebuilt(self):
+        old = datetime.now(timezone.utc).timestamp() - 4 * 3600
+        os.utime(self.snapshot, (old, old))
+        self.assertEqual(self.status()["state"], "delayed")
+
+
+class PeopleCountTests(ReplicaReadsTestMixin, TestCase):
+    """Users by email address and organizations by email domain."""
+
+    def legacy(self, contact, n):
+        from analytics.models import LegacyRequest
+
+        LegacyRequest.objects.create(
+            id=str(n) * 24, contact=contact, custom_name="Legacy",
+            submit_time=datetime(2018, 1, 1, tzinfo=timezone.utc),
+            complete_time=datetime(2018, 1, 1, 1, tzinfo=timezone.utc),
+            boundary_title="Kenya ADM1", boundary_name="ken_adm1_gadm28",
+            boundary_group="ken_gadm28", dataset_titles=["Population"],
+            dataset_count=1, data={},
+        )
+
+    def test_users_and_organizations_span_current_and_earlier_requests(self):
+        from analytics.models import Request
+
+        for contact in ("Ann@uni.edu", " ann@uni.edu ", "bo@uni.edu", "cy@gmail.com", "", None, "not-an-email"):
+            Request.objects.create(contact=contact, status=1, data={})
+        self.legacy("ann@uni.edu", 1)  # already counted
+        self.legacy("dee@agency.org", 2)  # only in earlier versions
+
+        data = StatsBuilder().collect()
+
+        # ann (case and spaces ignored), bo, cy, dee
+        self.assertEqual(data["users"], 4)
+        # uni.edu, gmail.com, agency.org
+        self.assertEqual(data["organizations"], 3)
+
+    def test_legacy_requests_have_their_own_series_and_a_cutover(self):
+        from analytics.models import Request
+
+        self.legacy("dee@agency.org", 2)
+        r = Request.objects.create(contact="a@b.c", status=1, data={})
+        Request.objects.filter(id=r.id).update(submit_time=datetime(2026, 5, 4, 12, tzinfo=timezone.utc))
+
+        data = StatsBuilder().collect()
+
+        self.assertEqual(data["legacy_time_series"]["submit_time"]["year"], [{"date": "2018", "count": 1}])
+        self.assertEqual(data["time_series"]["submit_time"]["year"], [{"date": "2026", "count": 1}])
+        self.assertEqual(data["cutover"], "2026-05-04")

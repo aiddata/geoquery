@@ -291,10 +291,13 @@ class BuildOutputAtomicityTests(TestCase):
 
         # No zip nested inside the zip from the other build.
         self.assertNotIn(f"{request_id}.zip", zipped)
+        # The GeoPackage is a separate download beside the zip, not in it
+        self.assertNotIn("request_features.gpkg", zipped)
         on_disk = {p.name for p in request_dir.iterdir()}
+        self.assertIn("request_features.gpkg", on_disk)
         self.assertEqual(
             set(zipped) - {"GeoQuery_Goodman2019.pdf"},
-            on_disk - {f"{request_id}.zip"},
+            on_disk - {f"{request_id}.zip", "request_features.gpkg"},
         )
 
         for name, zipped_bytes in zipped.items():
@@ -551,6 +554,70 @@ class SweepClaimTests(TestCase):
         materialize_request(created.request)
         created.request.refresh_from_db()
         return created.request
+
+    def test_the_check_finds_tasks_through_request_map(self):
+        # Not a literal list of every task id: for a 255k-task request that
+        # query ran for 37 minutes on the primary (2026-12-04).
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        from analytics.management.commands.manage_user_requests import _check_request_tasks
+
+        req = self.submit()
+        task_ids = [str(t) for t in RequestMap.objects.filter(request=req).values_list("task_id", flat=True)]
+
+        with CaptureQueriesContext(connection) as ctx:
+            missing, done, failed = _check_request_tasks(req)
+
+        self.assertEqual((missing, done, failed), (len(task_ids), {}, 0))
+        sql = [q["sql"] for q in ctx.captured_queries]
+        self.assertTrue(any("statement_timeout" in q for q in sql))
+        task_queries = [q for q in sql if '"extract_tasks"' in q]
+        self.assertTrue(task_queries)
+        for q in task_queries:
+            self.assertIn('"request_map"', q, q[:200])
+            for task_id in task_ids:
+                self.assertNotIn(f"IN ({task_id}", q)
+
+    def _query_canceled(self):
+        from django.db import OperationalError
+
+        class QueryCanceled(Exception):
+            sqlstate = "57014"
+
+        exc = OperationalError("canceling statement due to statement timeout")
+        exc.__cause__ = QueryCanceled()
+        return exc
+
+    def test_a_timed_out_check_requeues_the_request(self):
+        req = self.submit()
+
+        with mock.patch(
+            "analytics.management.commands.manage_user_requests._check_request_tasks",
+            side_effect=self._query_canceled(),
+        ), mock.patch(
+            "analytics.management.commands.manage_user_requests._notify_user"
+        ):
+            _manage_user_requests()
+
+        req.refresh_from_db()
+        self.assertEqual(req.status, 0, "requeued for the next sweep, not failed")
+
+    def test_another_database_error_in_the_check_still_fails_the_request(self):
+        from django.db import OperationalError
+
+        req = self.submit()
+
+        with mock.patch(
+            "analytics.management.commands.manage_user_requests._check_request_tasks",
+            side_effect=OperationalError("server closed the connection unexpectedly"),
+        ), mock.patch(
+            "analytics.management.commands.manage_user_requests._notify_user"
+        ):
+            _manage_user_requests()
+
+        req.refresh_from_db()
+        self.assertEqual(req.status, -2)
 
     def test_claimed_request_is_not_picked_up_again(self):
         # A request already claimed by another sweep (status=2) must be

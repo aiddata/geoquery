@@ -1,7 +1,7 @@
 from django.urls import path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
-from . import views
+from . import data_views, stats, views
 
 app_name = "public_api"
 
@@ -27,6 +27,11 @@ api_urlpatterns = [
     ),
     path("datasets/<str:name>/", views.PublicDatasetDetailView.as_view(), name="dataset-detail"),
     path(
+        "datasets/<str:name>/resources/",
+        data_views.DatasetResourcesView.as_view(),
+        name="dataset-resources",
+    ),
+    path(
         "boundaries/autocomplete/",
         views.PublicBoundaryAutocompleteView.as_view(),
         name="boundary-autocomplete",
@@ -37,6 +42,16 @@ api_urlpatterns = [
         name="boundary-presets",
     ),
     path("boundaries/<str:name>/", views.PublicBoundaryDetailView.as_view(), name="boundary-detail"),
+    path("available/", data_views.AvailableView.as_view(), name="available"),
+    path("data/", data_views.DataView.as_view(), name="data"),
+    path("citations/", data_views.CitationsView.as_view(), name="citations"),
+    path("me/", data_views.MeView.as_view(), name="me"),
+    path("requests/", data_views.RequestListView.as_view(), name="request-list"),
+    path("requests/preview/", data_views.RequestPreviewView.as_view(), name="request-preview"),
+    path("requests/<uuid:request_id>/", data_views.RequestDetailView.as_view(), name="request-detail"),
+    path("stats/", stats.PublicStatsView.as_view(), name="stats"),
+    path("stats/timeseries/", stats.PublicStatsTimeseriesView.as_view(), name="stats-timeseries"),
+    path("stats/status/", stats.PublicStatsStatusView.as_view(), name="stats-status"),
 ]
 
 urlpatterns = api_urlpatterns + [

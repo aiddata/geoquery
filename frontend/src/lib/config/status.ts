@@ -1,7 +1,9 @@
 /**
  * Site status configuration.
  *
- * banner   — shows a slim notification bar at the top of every page.
+ * banner   — shows a slim notification bar at the top of every page, in the app
+ *            and on the docs site (.github/scripts/status_banner.py reads it from
+ *            here, so keep `banner`'s shape: plain quoted strings, link or null).
  * maintenance — redirects all routes to the /maintenance page.
  *
  * Edit this file to change messages or toggle either feature on/off.
@@ -9,10 +11,12 @@
 
 export const banner = {
 	/** Set to true to display the status banner. */
-	enabled: false,
-	/** 'info' (blue) | 'warning' (yellow) | 'error' (red) */
+	enabled: true,
+	/** 'info' (dark green) | 'warning' (gold) | 'error' (red) */
 	type: 'info' as 'info' | 'warning' | 'error',
-	message: 'GeoQuery is currently undergoing scheduled maintenance. Some features may be unavailable.',
+	message: 'GeoQuery 2.0 is in beta: things may change as we test it, and some features are still being built.',
+	/** Optional link after the message; set to null for none. */
+	link: { label: 'Send us feedback', href: 'mailto:geo@aiddata.wm.edu' } as { label: string; href: string } | null,
 };
 
 export const maintenance = {

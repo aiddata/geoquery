@@ -20,11 +20,15 @@ EXPECTED_PROCESSOR_NAMES = {
     "rasterstats_default_sum",
     "rasterstats_default_count",
     "rasterstats_default_categorical",
+    "rasterstats_precise_mean",
+    "rasterstats_precise_sum",
+    "rasterstats_precise_count",
     "gcdf_v301_dynamic_filter_and_agg",
     "cports_v20_dynamic_filter_and_agg",
     "ged261_dynamic_filter_and_agg",
     "acled_dynamic_filter_and_agg",
     "landmarkmap_filter_and_agg",
+    "ibtracs_v04r01_dynamic_filter_and_agg",
 }
 
 

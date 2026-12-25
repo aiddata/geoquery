@@ -11,14 +11,14 @@
 # The site_name is shown in the page header and the browser window title
 #
 # Read more: https://zensical.org/docs/setup/basics/#site_name
-site_name = "GeoQuery Docs"
+site_name = "GeoQuery"
 dev_addr = "127.0.0.1:8001"
 
 # The site_description is included in the HTML head and should contain a
 # meaningful description of the site content for use by search engines.
 #
 # Read more: https://zensical.org/docs/setup/basics/#site_description
-site_description = "Documentation for GeoQuery"
+site_description = "Guides, FAQ and full dataset and boundary documentation for AidData GeoQuery, a free tool for extracting geospatial data for any area."
 
 # The site_author attribute. This is used in the HTML head element.
 #
@@ -28,7 +28,12 @@ site_author = "Jacob Hall"
 # The site_url is the canonical URL for your site. When building online
 # documentation you should set this.
 # Read more: https://zensical.org/docs/setup/basics/#site_url
-#site_url = "https://www.example.com/"
+site_url = "https://prod.geoquery.org/"
+# Implementation plans and design specs live beside the docs for convenience,
+# but are internal: keep them out of the published site and its sitemap.
+exclude_docs = """
+superpowers/
+"""
 
 repo_url = "https://github.com/aiddata/geoquery"
 repo_name = "aiddata/geoquery"
@@ -38,7 +43,8 @@ repo_name = "aiddata/geoquery"
 #
 # Read more: https://zensical.org/docs/setup/basics/#copyright
 copyright = """
-Copyright &copy; 2026 AidData
+Copyright &copy; 2026 AidData &middot; Documentation licensed under
+<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>
 """
 
 # Zensical supports both implicit navigation and explicitly defined navigation.
@@ -48,56 +54,85 @@ Copyright &copy; 2026 AidData
 # can be defined using TOML syntax.
 #
 # Read more: https://zensical.org/docs/setup/navigation/
+# Top-level entries are the section links in the header
+# (overrides/partials/header.html), the same three as the app's header
+# (frontend/src/lib/components/layout/Header.svelte): About (the data
+# documentation, research and policies), Docs, and the Updates blog.
 nav = [
-  { "Home" = "index.md" },
-  { "Using GeoQuery" = [
-    { "Overview" = "using-geoquery/index.md" },
-    { "Getting Started" = "using-geoquery/getting-started.md" },
-    { "Research and Use Cases" = "using-geoquery/research-and-use-cases.md" },
-    { "Tutorials" = [
-      { "Overview" = "using-geoquery/tutorials/index.md" },
-      { "Example A" = "using-geoquery/tutorials/example-a.md" },
-      { "Example B" = "using-geoquery/tutorials/example-b.md" },
+  { "About" = [
+    { "About GeoQuery" = "about/index.md" },
+    { "Data" = [
+      { "Overview" = "about/data/index.md" },
+      { "Datasets" = "about/data/datasets/index.md" },
+      { "Boundaries" = "about/data/boundaries/index.md" },
+      { "Boundary Presets" = "about/data/boundary-presets.md" },
+      { "Map Disclaimer" = "about/data/map-disclaimer.md" },
     ]},
+    { "Research and Use Cases" = "about/research.md" },
+    { "Supporting GeoQuery" = "about/support.md" },
+    { "Where GeoQuery Runs" = "about/where-it-runs.md" },
+    { "Privacy Policy" = "about/privacy.md" },
+    { "Terms of Use" = "about/terms.md" },
+    { "Accessibility" = "about/accessibility.md" },
   ]},
-  { "FAQ" = "faq.md" },
-  { "Citing GeoQuery" = "citing.md" },
-  { "Data Documentation" = [
-    { "Overview" = "data_documentation/index.md" },
-    { "Datasets" = "data_documentation/datasets/index.md" },
-    { "Boundaries" = "data_documentation/boundaries/index.md" },
-  ]},
-  { "Get Involved" = [
-    { "Overview" = "get-involved/index.md" },
-    { "Contributing" = [
-      { "Overview" = "get-involved/contributing/index.md" },
-      { "Developer Docs" = [
-        { "Overview" = "get-involved/contributing/dev/index.md" },
-        { "Development" = "get-involved/contributing/dev/development.md" },
-        { "Database" = "get-involved/contributing/dev/database.md" },
-        { "Request Lifecycle" = "get-involved/contributing/dev/request-lifecycle.md" },
-        { "Extraction Workflow" = "get-involved/contributing/dev/extraction-workflow.md" },
-        { "GitHub Deploy Setup" = "get-involved/contributing/dev/gh_deploy_setup.md" },
-        { "Deploying" = [
-          { "Kubernetes" = [
-            { "Overview" = "get-involved/contributing/dev/deploying/kubernetes/index.md" },
-            { "Container" = "get-involved/contributing/dev/deploying/kubernetes/container.md" },
-            { "Helm Chart" = "get-involved/contributing/dev/deploying/kubernetes/helm-chart.md" },
-            { "Flux" = "get-involved/contributing/dev/deploying/kubernetes/flux.md" },
-            { "Development" = "get-involved/contributing/dev/deploying/kubernetes/development.md" },
-            { "Ingest Data" = "get-involved/contributing/dev/deploying/kubernetes/ingest-data.md" },
+  { "Documentation" = [
+    { "Home" = "docs/index.md" },
+    { "Using GeoQuery" = [
+      { "Overview" = "docs/using-geoquery/index.md" },
+      { "Getting Started" = "docs/using-geoquery/getting-started.md" },
+      { "Multiple Boundary Sets" = "docs/using-geoquery/multiple-boundaries.md" },
+      { "Using Your Results" = "docs/using-geoquery/results.md" },
+      { "Accounts and History" = "docs/using-geoquery/accounts.md" },
+      { "Usage and Status" = "docs/using-geoquery/system-status.md" },
+      { "API Access" = "docs/using-geoquery/api.md" },
+      { "Tutorials" = [
+        { "Overview" = "docs/using-geoquery/tutorials/index.md" },
+        { "Nighttime Lights for Ghana" = "docs/using-geoquery/tutorials/ghana-nighttime-lights.md" },
+      ]},
+    ]},
+    { "FAQ" = "docs/faq.md" },
+    { "Citing GeoQuery" = "docs/citing.md" },
+    { "Get Involved" = [
+      { "Overview" = "docs/get-involved/index.md" },
+      { "Contributing" = [
+        { "Overview" = "docs/get-involved/contributing/index.md" },
+        { "Developer Docs" = [
+          { "Overview" = "docs/get-involved/contributing/dev/index.md" },
+          { "Getting Started" = [
+            { "Local Development" = "docs/get-involved/contributing/dev/development.md" },
+            { "Testing" = "docs/get-involved/contributing/dev/testing.md" },
           ]},
-        ]},
-        { "Services" = [
-          { "Grafana" = [
-            { "Overview" = "get-involved/contributing/dev/services/grafana/index.md" },
-            { "Installation" = "get-involved/contributing/dev/services/grafana/installation.md" },
+          { "How It Works" = [
+            { "Architecture" = "docs/get-involved/contributing/dev/architecture.md" },
+            { "Request Lifecycle" = "docs/get-involved/contributing/dev/request-lifecycle.md" },
+            { "Extraction Workflow" = "docs/get-involved/contributing/dev/extraction-workflow.md" },
+            { "Database" = "docs/get-involved/contributing/dev/database.md" },
+            { "Background Jobs" = "docs/get-involved/contributing/dev/background-jobs.md" },
+            { "APIs" = "docs/get-involved/contributing/dev/apis.md" },
+            { "Frontend" = "docs/get-involved/contributing/dev/frontend.md" },
+          ]},
+          { "Reference" = [
+            { "Configuration" = "docs/get-involved/contributing/dev/configuration.md" },
+            { "Management Commands" = "docs/get-involved/contributing/dev/management-commands.md" },
+          ]},
+          { "Production" = [
+            { "Overview" = "docs/get-involved/contributing/dev/deploying/kubernetes/index.md" },
+            { "Deploying with Flux" = "docs/get-involved/contributing/dev/deploying/kubernetes/flux.md" },
+            { "Container Images" = "docs/get-involved/contributing/dev/deploying/kubernetes/container.md" },
+            { "Helm Chart" = "docs/get-involved/contributing/dev/deploying/kubernetes/helm-chart.md" },
+            { "Cluster Operations" = "docs/get-involved/contributing/dev/deploying/kubernetes/development.md" },
+            { "Maintenance Page" = "docs/get-involved/contributing/dev/deploying/kubernetes/maintenance.md" },
+            { "Ingest Data" = "docs/get-involved/contributing/dev/deploying/kubernetes/ingest-data.md" },
+            { "Monitoring" = "docs/get-involved/contributing/dev/services/grafana/index.md" },
+            { "Viewing the Dashboard" = "docs/get-involved/contributing/dev/services/grafana/installation.md" },
+            { "GitHub Deploy Token" = "docs/get-involved/contributing/dev/gh_deploy_setup.md" },
           ]},
         ]},
       ]},
+      { "Partner with Us" = "docs/get-involved/partner-with-us.md" },
     ]},
-    { "Partner with Us" = "get-involved/partner-with-us.md" },
   ]},
+  { "Updates" = "updates/index.md" },
 ]
 
 # With the "extra_css" option you can add your own CSS styling to customize
@@ -108,7 +143,7 @@ nav = [
 #
 # Read more: https://zensical.org/docs/customization/#additional-css
 #
-extra_css = ["stylesheets/geoquery.css"]
+extra_css = ["assets/stylesheets/geoquery.css"]
 
 # With the `extra_javascript` option you can add your own JavaScript to your
 # project to customize the behavior according to your needs.
@@ -116,13 +151,12 @@ extra_css = ["stylesheets/geoquery.css"]
 # The path provided should be relative to the "docs_dir".
 #
 # Read more: https://zensical.org/docs/customization/#additional-javascript
-#extra_javascript = ["javascripts/extra.js"]
+extra_javascript = ["assets/javascripts/header.js", "assets/javascripts/table-filter.js", "assets/javascripts/a11y.js"]
 
 # ----------------------------------------------------------------------------
 # Section for configuring theme options
 # ----------------------------------------------------------------------------
 [project.theme]
-logo = "assets/images/aiddata-mark.svg"
 favicon = "assets/images/favicon.svg"
 
 # change this to "classic" to use the traditional Material for MkDocs look.
@@ -136,7 +170,7 @@ favicon = "assets/images/favicon.svg"
 # Read more:
 # - https://zensical.org/docs/customization/#extending-the-theme
 #
-#custom_dir = "overrides"
+custom_dir = "overrides"
 
 # With the "favicon" option you can set your own image to use as the icon
 # browsers will use in the browser title bar or tab bar. The path provided
@@ -166,10 +200,9 @@ language = "en"
 # Zensical provides a number of feature toggles that change the behavior
 # of the documentation site.
 features = [
-    # Zensical includes an announcement bar. This feature allows users to
-    # dismiss it then they have read the announcement.
+    # The announcement bar holds the app's service notice (overrides/main.html),
+    # which can't be closed there or here, so "announce.dismiss" stays off.
     # https://zensical.org/docs/setup/header/#announcement-bar
-    "announce.dismiss",
 
     # If you have a repository configured and turn on this feature, Zensical
     # will generate an edit button for the page. This works for common
@@ -267,7 +300,10 @@ features = [
     # When tabs are enabled, top-level sections are rendered in a menu layer
     # below the header for viewports above 1220px, but remain as-is on mobile.
     # https://zensical.org/docs/setup/navigation/#navigation-tabs
-    #"navigation.tabs",
+    # The tab bar itself is left out (overrides/main.html): the sections are
+    # links in the header instead. This keeps each section's pages, and only
+    # those, in the sidebar.
+    "navigation.tabs",
 
     # When sticky tabs are enabled, navigation tabs will lock below the header
     # and always remain visible when scrolling down.
@@ -310,6 +346,14 @@ features = [
 # Read more:
 # - https://zensical.org/docs/setup/colors/
 # ----------------------------------------------------------------------------
+# System first, as in the app's Account menu: the default, following the
+# device's setting. The three are chosen from the Account menu in the header
+# (overrides/partials/header.html), so the toggle icons aren't shown.
+[[project.theme.palette]]
+media = "(prefers-color-scheme)"
+toggle.icon = "lucide/monitor"
+toggle.name = "System"
+
 [[project.theme.palette]]
 media = "(prefers-color-scheme: light)"
 scheme = "default"
@@ -360,6 +404,14 @@ code = "JetBrains Mono"
 # ----------------------------------------------------------------------------
 # The "extra" section contains miscellaneous settings.
 # ----------------------------------------------------------------------------
+[project.extra]
+# The GeoQuery app the docs link to (Home, the wordmark, the Account menu and
+# "Open GeoQuery"). The docs are served from the app's own origin, under
+# /about/, /docs/ and /updates/, so this is the app's root. The docs workflow
+# replaces this line with the GEOQUERY_APP_URL Actions variable when one is
+# set.
+app_url = "/"
+
 [[project.extra.social]]
 icon = "fontawesome/brands/github"
 link = "https://github.com/aiddata/geoquery"
@@ -367,3 +419,24 @@ link = "https://github.com/aiddata/geoquery"
 [project.extra.analytics]
 provider = "google"
 property = "G-XZ0HS7XED1"
+
+# ----------------------------------------------------------------------------
+# Updates: GeoQuery's news page, at /updates/
+# ----------------------------------------------------------------------------
+# Posts are markdown files in docs/updates/posts/ with a `date` (and optional
+# `categories`) in their front matter; text above a <!-- more --> line is the
+# excerpt shown on the index. Pushing to main publishes them with the docs, no
+# app deploy needed. The app's header links here ("Updates").
+#
+# Read more: https://zensical.org/docs/setup/setting-up-a-blog/
+[project.plugins.blog]
+blog_dir = "updates"
+blog_toc = true
+post_url_format = "{slug}"
+archive_name = "Archive"
+categories_name = "Categories"
+
+# RSS and JSON feeds of the updates (feed_rss_created.xml, feed_json_created.json).
+[project.plugins.rss]
+match_path = "updates/posts/.*"
+date_from_meta = { as_creation = "date" }

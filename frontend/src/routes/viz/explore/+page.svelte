@@ -1,32 +1,36 @@
 <script lang="ts">
+	import Seo from '#lib/components/layout/Seo.svelte';
+	import Loading from '#lib/components/layout/Loading.svelte';
 	import { onMount, onDestroy, tick } from 'svelte';
 	import { get } from 'svelte/store';
 	import { page } from '$app/state';
-	import maplibregl from 'maplibre-gl';
+	import * as maplibregl from 'maplibre-gl';
+	import '#lib/map/maplibreWorker.js';
 	import 'maplibre-gl/dist/maplibre-gl.css';
-	import * as Collapsible from '$lib/components/ui/collapsible';
-	import * as Alert from '$lib/components/ui/alert';
-	import * as Select from '$lib/components/ui/select';
-	import { Button } from '$lib/components/ui/button';
-	import { Checkbox } from '$lib/components/ui/checkbox';
-	import { Input } from '$lib/components/ui/input';
-	import MapLegend from '$lib/components/viz/MapLegend.svelte';
-	import { basemapStyle, followTheme } from '$lib/map/basemap';
-	import { addChoroplethLayers, refreshChoroplethTheme, fcFillId, fcLineId, fcSourceId } from '$lib/map/choropleth';
-	import { exportMapImage as drawMapExport } from '$lib/map/exportMapImage';
-	import { resolvedTheme } from '$lib/stores/theme';
-	import BoundaryBrowsePanel from '$lib/components/map/BoundaryBrowsePanel.svelte';
+	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
+	import * as Alert from '#lib/components/ui/alert/index.js';
+	import * as Select from '#lib/components/ui/select/index.js';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
+	import { Input } from '#lib/components/ui/input/index.js';
+	import ClearSearchButton from '#lib/components/ClearSearchButton.svelte';
+	import MapLegend from '#lib/components/viz/MapLegend.svelte';
+	import { basemapStyle, followTheme } from '#lib/map/basemap.js';
+	import { addChoroplethLayers, refreshChoroplethTheme, fcFillId, fcLineId, fcSourceId } from '#lib/map/choropleth.js';
+	import { exportMapImage as drawMapExport } from '#lib/map/exportMapImage.js';
+	import { resolvedTheme } from '#lib/stores/theme.js';
+	import BoundaryBrowsePanel from '#lib/components/map/BoundaryBrowsePanel.svelte';
 	import {
 		searchBoundaries, fetchBoundaryPresets, fetchExploreAvailable, fetchExploreData,
 		boundaryTileUrl,
 		type BoundaryResult, type BoundaryPreset, type ExploreDataset, type VizPayload,
-	} from '$lib/api';
-	import { protomapsApiKey } from '$lib/map/protomapsKey';
+	} from '#lib/api.js';
+	import { protomapsApiKey } from '#lib/map/protomapsKey.js';
 	import {
 		PALETTES, DEFAULT_PALETTE, NO_VALUE_COLOR, quantileBreaks, equalBreaks, buildColorExpression,
 		fmt, prettyColumn, escapeHtml, computeStats,
-	} from '$lib/viz';
-	import { parseFormula, evaluateFormula, formulaColumns } from '$lib/formula';
+	} from '#lib/viz.js';
+	import { parseFormula, evaluateFormula, formulaColumns } from '#lib/formula.js';
 	import { GripVertical, AlertCircle, Plus, X, Search, ChevronDown, Download, ChartColumn, Map as MapIcon } from '@lucide/svelte';
 
 	let activeTab = $state<'map' | 'charts'>('map');
@@ -35,7 +39,7 @@
 	$effect(() => {
 		if (activeTab === 'charts') chartsVisited = true;
 	});
-	const loadChartPanel = () => import('$lib/components/viz/ChartPanel.svelte');
+	const loadChartPanel = () => import('#lib/components/viz/ChartPanel.svelte');
 
 	// ── Section open state ────────────────────────────────────────────────────
 	let boundariesOpen = $state(true);
@@ -56,6 +60,8 @@
 	let searchDebounce: ReturnType<typeof setTimeout> | null = null;
 
 	let selectedIds = $derived(new Set(selectedFCs.map((f) => f.id)));
+
+	let fcInput = $state<HTMLInputElement | null>(null);
 
 	async function onFcInput() {
 		if (searchDebounce) clearTimeout(searchDebounce);
@@ -306,7 +312,7 @@
 		const key = await protomapsApiKey();
 		map = new maplibregl.Map({
 			container: mapContainer,
-			preserveDrawingBuffer: true,
+			canvasContextAttributes: { preserveDrawingBuffer: true },
 			style: basemapStyle(get(resolvedTheme), key),
 			center: [0, 20], zoom: 2
 		});
@@ -517,9 +523,9 @@
 	}
 </script>
 
-<svelte:head><title>Explore · GeoQuery</title></svelte:head>
+<Seo title="Explore" noindex />
 
-<div class="viz-page flex flex-col h-[calc(100vh-5rem)]">
+<div class="viz-page flex flex-col h-[calc(100dvh-var(--header-height,5rem)-var(--banner-height,0px))]">
 	<!-- Top bar: page title + tab switcher -->
 	<div class="flex items-center justify-between border-b bg-card px-4 py-2.5 shrink-0 gap-4">
 		<div>
@@ -559,7 +565,7 @@
 		<Collapsible.Root bind:open={boundariesOpen} class="border-b">
 			<Collapsible.Trigger class="section-trigger">
 				<ChevronDown class="section-chevron {boundariesOpen ? 'rotate-180' : ''}" />
-				<span>Boundaries</span>
+				<span>Boundary Sets</span>
 			</Collapsible.Trigger>
 			<Collapsible.Content class="px-4 pb-4 pt-2 space-y-3">
 				<!-- Chips for selected FCs -->
@@ -589,11 +595,19 @@
 				<div class="relative">
 					<Search class="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
 					<Input
-						type="text" placeholder="Quick search…" bind:value={fcQuery}
+						type="text" placeholder="Quick search…" bind:value={fcQuery} bind:ref={fcInput}
 						aria-label="Search boundaries"
 						oninput={onFcInput} onfocus={() => fcSearchOpen = true}
 						onblur={() => setTimeout(() => fcSearchOpen = false, 150)}
-						class="min-h-8 pl-8"
+						class="min-h-8 pl-8 pr-8"
+					/>
+					<ClearSearchButton
+						value={fcQuery}
+						onClear={() => {
+							fcQuery = '';
+							fcSuggestions = [];
+							fcInput?.focus();
+						}}
 					/>
 					{#if fcSearchOpen && fcSuggestions.length > 0}
 						<div class="absolute left-0 right-0 top-full z-50 mt-1 rounded-md border bg-popover text-popover-foreground shadow-card">
@@ -614,7 +628,6 @@
 				<BoundaryBrowsePanel
 					allBoundaries={allBoundaries}
 					selectedIds={selectedIds}
-					presets={presets}
 					loading={browsePanelLoading}
 					onSelectionChange={handleSelectionChange}
 				/>
@@ -860,7 +873,9 @@
 			{#if chartsVisited}
 				<div class="absolute inset-0 z-10 bg-background" hidden={activeTab !== 'charts'}>
 					{#if data}
-						{#await loadChartPanel() then { default: ChartPanel }}
+						{#await loadChartPanel()}
+							<Loading label="Loading charts…" class="h-full justify-center" />
+						{:then { default: ChartPanel }}
 							<ChartPanel {data} />
 						{/await}
 					{:else}

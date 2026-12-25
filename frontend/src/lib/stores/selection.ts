@@ -1,4 +1,5 @@
 import { writable, derived } from 'svelte/store';
+import { customBoundary } from './customBoundary.js';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -8,20 +9,24 @@ export interface FCRef {
 	title: string | null;
 	short_name: string | null;
 	bbox?: [number, number, number, number] | null;
+	/** Features in the set (GEO-222); missing from selections saved before it was sent. */
+	feature_count?: number | null;
 }
 
 export interface SingleFCSelection {
 	mode: 'single';
 	fc: FCRef;
 	featureIds: number[]; // Feature.id — empty means entire collection
-	resolvedFeatureIds: number[]; // full flat list for requests/coverage (set on proceed)
 }
 
 export interface MultiFCSelection {
 	mode: 'multi';
 	fcs: FCRef[];
-	resolvedFeatureIds: number[]; // full flat list for requests/coverage (set on proceed)
 }
+
+// Whole boundary sets are sent to the server as their ids, which lists their
+// features itself (GEO-225): the browser never holds a selection's feature
+// list. Counts come from the sets' stored feature_count (selectionFeatureCount).
 
 export type ActiveSelection = SingleFCSelection | MultiFCSelection | null;
 
@@ -33,9 +38,19 @@ function createSelectionStore() {
 	return {
 		subscribe,
 
+		/**
+		 * Replace the selection with these boundaries (one = single mode, keeping
+		 * any feature sub-selection; several = multi mode; none = cleared).
+		 */
+		replace(fcs: FCRef[], featureIds: number[] = []) {
+			if (fcs.length === 0) set(null);
+			else if (fcs.length === 1) set({ mode: 'single', fc: fcs[0], featureIds: [...featureIds] });
+			else set({ mode: 'multi', fcs: [...fcs] });
+		},
+
 		/** Start a single-FC selection. Clears any existing selection. */
 		setSingleFC(fc: FCRef) {
-			set({ mode: 'single', fc, featureIds: [], resolvedFeatureIds: [] });
+			set({ mode: 'single', fc, featureIds: [] });
 		},
 
 		/**
@@ -72,23 +87,15 @@ function createSelectionStore() {
 		addFC(fc: FCRef) {
 			update((sel) => {
 				if (!sel) {
-					return { mode: 'multi', fcs: [fc], resolvedFeatureIds: [] };
+					return { mode: 'multi', fcs: [fc] };
 				}
 				if (sel.mode === 'single') {
 					if (sel.fc.id === fc.id) return sel;
-					return { mode: 'multi', fcs: [sel.fc, fc], resolvedFeatureIds: [] };
+					return { mode: 'multi', fcs: [sel.fc, fc] };
 				}
 				// Already multi — skip if already present, otherwise append
 				if (sel.fcs.some((f) => f.id === fc.id)) return sel;
-				return { ...sel, fcs: [...sel.fcs, fc], resolvedFeatureIds: [] };
-			});
-		},
-
-		/** Store the resolved flat Feature.id list for requests and coverage checks. */
-		setResolvedFeatureIds(ids: number[]) {
-			update((sel) => {
-				if (!sel) return sel;
-				return { ...sel, resolvedFeatureIds: ids };
+				return { ...sel, fcs: [...sel.fcs, fc] };
 			});
 		},
 
@@ -146,6 +153,16 @@ export const selectionSummary = derived(selection, ($sel) => {
 	}
 	return {
 		label: $sel.fcs.map((fc) => fc.title ?? fc.name).join(', '),
-		detail: `${$sel.fcs.length} boundary collection${$sel.fcs.length === 1 ? '' : 's'}`
+		detail: `${$sel.fcs.length} boundary set${$sel.fcs.length === 1 ? '' : 's'}`
 	};
 });
+
+/**
+ * Whether "Customize Datasets" can open: there are boundaries last confirmed
+ * with Find Data, or a saved custom boundary. The selection survives a
+ * refresh in the tab's saved state (stores/tabState.ts).
+ */
+export const canCustomize = derived(
+	[selection, customBoundary],
+	([$sel, $custom]): boolean => ($custom.saved && $custom.active) || !!$sel
+);

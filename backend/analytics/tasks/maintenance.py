@@ -12,6 +12,7 @@ logger = logging.getLogger(__name__)
 
 @shared_task
 @tagged("sweep.errors")
+@observe_job("error_sweep")
 def manage_processing_task_errors():
     """Reset errored extract tasks (status=-1) back to pending for retry."""
     from analytics.management.commands.manage_processing_task_errors import (
@@ -42,10 +43,11 @@ def free_stale_processing_tasks():
 def reset_stale_requests():
     """Recover requests and output that nothing else would pick up again.
 
-    Three strands, each invisible to the completion sweep (which selects
+    Four strands, each invisible to the completion sweep (which selects
     only status -1 and 0): claims stranded at status=2 by a crashed sweep,
     requests stranded at status=4 because their materialization task never
-    ran, and the output paths a hard-killed sweep left in the requests
+    ran, custom boundary ingests stranded at status=3 by a lost or cut-off
+    job, and the output paths a hard-killed sweep left in the requests
     directory -- including restoring output that a kill mid-swap left sitting
     in a ".replaced." aside with nothing at the path its download link points
     at. See _clean_orphan_output_dirs for why the two orphan kinds are not
@@ -53,6 +55,7 @@ def reset_stale_requests():
     """
     from analytics.management.commands.reset_stale_requests import (
         _clean_orphan_output_dirs,
+        _redispatch_stale_ingests,
         _redispatch_unmaterialized_requests,
         _reset_stale_requests,
     )
@@ -60,12 +63,16 @@ def reset_stale_requests():
     stale_minutes = getattr(settings, "STALE_TASK_MINUTES", 30)
     result = _reset_stale_requests(stale_minutes)
     unmaterialized = _redispatch_unmaterialized_requests(stale_minutes)
+    ingests = _redispatch_stale_ingests(stale_minutes)
     orphans = _clean_orphan_output_dirs(str(settings.REQUESTS_DIR), stale_minutes)
     logger.info(
         "Reset %d stale claimed requests; re-dispatched %d unmaterialized; "
+        "retried %d and failed %d stalled ingests; "
         "removed %d abandoned output paths, restored %d displaced outputs",
         result["reset"],
         unmaterialized["redispatched"],
+        ingests["redispatched"],
+        ingests["failed"],
         orphans["removed"],
         orphans["restored"],
     )
@@ -73,15 +80,23 @@ def reset_stale_requests():
         **result,
         "unmaterialized": unmaterialized["count"],
         "redispatched": unmaterialized["redispatched"],
+        "ingests_retried": ingests["redispatched"],
+        "ingests_failed": ingests["failed"],
         **orphans,
     }
 
 
-@shared_task
+@shared_task(acks_late=False)
 @tagged("requests.complete")
 @observe_job("request_sweep")
 def process_user_requests():
-    """Check request queue and advance any requests that are ready."""
+    """Check request queue and advance any requests that are ready.
+
+    Acknowledged on start, unlike other jobs (see CELERY_TASK_ACKS_LATE): a
+    build can outlast the broker's consumer timeout, and a run that is cut
+    off loses nothing. Its claim is reaped and the next tick, five minutes
+    later, builds the request again.
+    """
     from django.conf import settings
 
     from analytics.management.commands.manage_user_requests import _manage_user_requests
@@ -143,9 +158,14 @@ def sync_extract_work():
     return stats
 
 
-@shared_task
+@shared_task(acks_late=False)
 def run_user_outreach():
-    """Flag users who qualify for outreach (manual mode, default criteria)."""
+    """Flag users who qualify for outreach (manual mode, default criteria).
+
+    Acknowledged on start, unlike other jobs (see CELERY_TASK_ACKS_LATE): it
+    sends email, and a run cut off after sending would send it again. Missing
+    one week's list is better than sending it twice.
+    """
     from analytics.management.commands.run_user_outreach import _run_user_outreach
 
     _run_user_outreach(

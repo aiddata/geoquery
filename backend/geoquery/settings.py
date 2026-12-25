@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
+import json
 import os
 from pathlib import Path
 
@@ -333,14 +334,39 @@ CORS_ALLOW_CREDENTIALS = True
 # and worse, its middleware intercepts preflight OPTIONS requests before
 # they reach the view, bypassing StacApiBaseMixin.finalize_response()
 # entirely. Scoping corsheaders off this path lets stac_api handle its
-# own CORS end-to-end instead.
-CORS_URLS_REGEX = r"^(?!/api/stac/).*$"
+# own CORS end-to-end instead. The public API does the same, so other sites
+# can show GeoQuery's figures and values (public_api.base).
+CORS_URLS_REGEX = r"^(?!/api/stac/|/api/public/).*$"
 
 # Results
 REQUESTS_DIR = Path(os.environ.get("REQUESTS_DIR", str(BASE_DIR.parent / "requests")))
+# Generated data docs pages, bundled nightly by datasets.tasks.build_data_docs_task.
+# Inside the requests share so the existing /requests/<dir>/<file> rule serves it,
+# at <app_url>/requests/docs/data-docs.tar.gz, where the docs workflow downloads it.
+DATA_DOCS_BUNDLE = REQUESTS_DIR / "docs" / "data-docs.tar.gz"
 ASSETS_DIR = Path(os.environ.get("ASSETS_DIR", str(BASE_DIR.parent / "assets")))
 DOCS_DIR = Path(os.environ.get("DOCS_DIR", str(BASE_DIR.parent / "docs")))
 DOWNLOAD_BASE_URL = os.environ.get("DOWNLOAD_BASE_URL", "http://localhost:8000")
+# Base URL for the copied archive of pre-2026 GeoQuery result zips, served at
+# <base>/requests/legacy/<request_id>/<request_id>.zip -- inside the requests
+# share, nested like current results, so it is served by the existing
+# ^requests/ pattern and routed by the existing proxy regex. Defaults to DOWNLOAD_BASE_URL, since the archive sits on the same
+# host -- kept as its own setting so the two can be pointed at different hosts
+# later without touching code. Do NOT include the /legacy segment here;
+# legacy_request_links adds it, so it cannot be missed.
+#
+# `or` rather than a get() default: compose passes the variable through as an
+# empty string when it is unset in .env, so os.environ.get would return ""
+# and never reach the fallback. Setting BOTH to empty still yields no download
+# link, which is the guard legacy_request_links relies on.
+# Unset is distinct from empty: unset inherits DOWNLOAD_BASE_URL (the archive
+# lives on the same host), while an explicit empty value renders no download
+# link at all. That empty case is the only config-only way to keep the button
+# dark, which matters because the zips have to be copied before this ships.
+_legacy_base = os.environ.get("LEGACY_DOWNLOAD_BASE_URL")
+LEGACY_DOWNLOAD_BASE_URL = (
+    DOWNLOAD_BASE_URL if _legacy_base is None else _legacy_base
+)
 FRONTEND_BASE_URL = os.environ.get("FRONTEND_BASE_URL", "http://localhost:5173")
 TOKEN_EXPIRY_MONTHS = int(os.environ.get("TOKEN_EXPIRY_MONTHS", "6"))
 
@@ -478,6 +504,34 @@ CELERY_TIMEZONE = TIME_ZONE
 # Celery tasks: the extract worker (analytics.extract_worker, run by the
 # run_extract_worker command) claims them from extract_tasks directly.
 CELERY_TASK_DEFAULT_QUEUE = "background"
+
+# Acknowledge a job when it finishes rather than when it starts (GEO-189).
+# With the default early acknowledgement, a rollout that replaced the
+# background workers killed any job still running at the end of the pod's
+# termination grace period, and the broker had already forgotten it. Now the
+# kill closes the worker's connection with the message still unacknowledged,
+# and RabbitMQ delivers it to another worker.
+#
+# That makes every job at-least-once, so each must be safe to run twice;
+# analytics/tests/test_celery_delivery.py lists them and why. Two opt out
+# with acks_late=False on the task: run_user_outreach sends email, and
+# process_user_requests can build for hours under its own claim, heartbeat
+# and reaper, with the next tick picking up whatever a killed run left.
+#
+# task_reject_on_worker_lost stays off on purpose. A pod being killed takes
+# the parent process with it, which is what returns the message; the setting
+# only matters when a pool child dies while the parent lives, which is
+# usually the OOM killer. Requeueing then would replay a job that runs out of
+# memory every time, forever. Off, that job fails once and is acknowledged.
+#
+# A job held unacknowledged longer than RabbitMQ's consumer_timeout has its
+# channel closed and is delivered again, so the chart raises the timeout
+# well past the longest job (rabbitmq.consumerTimeoutMs).
+CELERY_TASK_ACKS_LATE = True
+# Reserve one message per pool process, not four. A reserved message waits
+# behind whatever its process is running, and with late acknowledgement a
+# long job's neighbours also count towards the consumer timeout.
+CELERY_WORKER_PREFETCH_MULTIPLIER = 1
 
 STALE_TASK_MINUTES = int(os.environ.get("STALE_TASK_MINUTES", "30"))
 
@@ -626,10 +680,41 @@ if EXTRACT_TASK_LEASE_SECONDS <= 120:
 # last snapshot without ever rebuilding it. Each build reads every
 # extract_tasks partition, and with no standby that read lands on the primary
 # and evicts the claim's index pages from the page cache.
-STATS_REPORT_INTERVAL_SECONDS = int(os.environ.get("STATS_REPORT_INTERVAL_SECONDS", "3600"))
+STATS_REPORT_INTERVAL_SECONDS = int(os.environ.get("STATS_REPORT_INTERVAL_SECONDS", "1800"))
 if STATS_REPORT_INTERVAL_SECONDS < 0:
     raise ImproperlyConfigured("STATS_REPORT_INTERVAL_SECONDS must be 0 (disabled) or positive")
 STATS_REPORT_ENABLED = STATS_REPORT_INTERVAL_SECONDS > 0
+# The /stats page's status line reads "Backlogged" once the oldest unfinished
+# request has waited longer than this.
+STATUS_BACKLOG_MINUTES = int(os.environ.get("STATUS_BACKLOG_MINUTES", "180"))
+
+# The dataset category menu on Customize: display name -> dataset tags. A
+# dataset is in a category when it has any of the listed tags, so datasets can
+# be in several and categories need no tags of their own. Each list holds the
+# tags today's datasets use plus descriptive tags for future ones. Menu order
+# follows this dict; categories with no visible datasets are left out.
+# Override with DATASET_CATEGORIES (a JSON object of the same shape).
+DATASET_CATEGORIES = {
+    "Access & Infrastructure": ["accessibility", "infrastructure", "roads", "travel time", "transport"],
+    "Climate & Weather": [
+        "temperature", "land surface temperature", "precipitation", "lightning",
+        "climate", "weather", "rainfall", "drought",
+    ],
+    "Conflict & Governance": [
+        "acled", "ucdp", "political", "land tenure", "drug", "gold",
+        "conflict events", "governance", "elections",
+    ],
+    "Economic Activity": ["nighttimelights", "aiddata", "gdp", "development finance", "trade"],
+    "Environment & Land": [
+        "landcover", "land cover", "vegetation", "conservation", "air quality", "co2", "dem",
+        "land tenure", "land use", "forest", "biodiversity", "terrain", "emissions",
+    ],
+    "Health": ["health", "healthcare", "mortality", "air quality", "population", "disease", "nutrition"],
+    "Natural Resources & Energy": ["resources", "energy", "mining", "minerals", "oil and gas"],
+    "Population": ["population", "demographics", "urbanization"],
+}
+if os.environ.get("DATASET_CATEGORIES"):
+    DATASET_CATEGORIES = json.loads(os.environ["DATASET_CATEGORIES"])
 
 CELERY_BEAT_SCHEDULE = {
     # Both sweeps used to be hourly interval schedules, for two reasons that
@@ -665,47 +750,34 @@ CELERY_BEAT_SCHEDULE = {
         "task": "analytics.tasks.maintenance.manage_processing_task_errors",
         "schedule": crontab(minute="5-59/10"),
     },
+    # Recovers a request whose sweep died mid-build (a deploy restarting the
+    # workers, say). It was an hourly interval, which counted from Beat's start:
+    # every deploy pushed it back, so d2ff3331, interrupted by the 0.101.31
+    # rollout, would have sat idle for an hour after its claim went stale.
+    # On the clock like the two above, between the :07 request sweep and the
+    # :10 task reaper.
     "reset-stale-requests": {
         "task": "analytics.tasks.maintenance.reset_stale_requests",
-        "schedule": 3600,
+        "schedule": crontab(minute="8-59/10"),
     },
-    # Both docs builders are deliberately unscheduled. They never once
-    # succeeded in the cluster: DOCS_DIR is unset there, so it falls back to
-    # BASE_DIR.parent / "docs" == /app/docs, and /app is a read-only
-    # filesystem with no docs directory in the image and no volume mounted
-    # over it, so out_dir.mkdir() cannot work. Every night both raised
-    #
-    #     OSError: [Errno 30] Read-only file system: '/app/docs'
-    #
-    # and because neither task is in background_metrics.JOBS, there was no
-    # JOB_RUNS counter and nothing reported it. The pages went stale at the 2
-    # datasets and 6 collections they were first generated with, against 56
-    # and 719 in production.
-    #
-    # Scheduling them is the wrong fix even with a writable path, because the
-    # generated pages are tracked in git and the docs site builds from the
-    # repo -- output written into a pod filesystem has no consumer. This is a
-    # generate-and-commit workflow instead:
-    #
-    #     DOCS_DIR=<writable> python manage.py build_dataset_docs
-    #     DOCS_DIR=<writable> python manage.py build_boundary_docs
-    #
-    # then commit the result (see the regeneration in PR #48, which also
-    # explains why entries can disappear: a renamed dataset or collection
-    # changes its slug, so the directories are replaced wholesale rather than
-    # merged).
-    #
-    # To bring the nightly path back, give the worker a writable volume and
-    # set DOCS_DIR to it -- and add both tasks to background_metrics.JOBS, so
-    # the next failure is visible rather than silent.
-    # "build-dataset-docs": {
-    #     "task": "datasets.tasks.build_dataset_docs_task",
-    #     "schedule": crontab(hour=2, minute=0),
-    # },
-    # "build-boundary-docs": {
-    #     "task": "features.tasks.build_boundary_docs_task",
-    #     "schedule": crontab(hour=2, minute=15),
-    # },
+    # Regenerates the data docs bundle (datasets.docs). The docs workflow
+    # downloads it at 06:00 UTC, an hour later; see .github/workflows/docs.yml.
+    "build-data-docs": {
+        "task": "datasets.tasks.build_data_docs_task",
+        "schedule": crontab(hour=5, minute=0),
+    },
+    # Backstop only. A new Dataset gets its extract_tasks/extract_data
+    # partitions from datasets.signals.on_dataset_created, and sync will not
+    # create its pairs -- the step that lets workers write its rows -- until
+    # they exist (analytics.sync._partitions_ready). This catches the rest:
+    # a dataset whose inputs never changed after the signal's retries ran
+    # out, and any dataset predating the signal. Daily is enough because
+    # nothing is broken while a partition is missing; the DEFAULT partition
+    # accepts the rows regardless (see datasets.partitions).
+    "ensure-dataset-partitions": {
+        "task": "datasets.tasks.ensure_all_dataset_partitions_task",
+        "schedule": crontab(hour=1, minute=30),
+    },
     "process-user-requests": {
         "task": "analytics.tasks.maintenance.process_user_requests",
         "schedule": crontab(minute="2,7,12,17,22,27,32,37,42,47,52,57"),
@@ -797,10 +869,19 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticatedOrReadOnly",
     ],
+    # How many proxies add to X-Forwarded-For before Django, so that per-address
+    # limits count the caller's own address. Depends on the deployment.
+    "NUM_PROXIES": int(os.environ["NUM_PROXIES"]) if os.environ.get("NUM_PROXIES") else None,
     "DEFAULT_THROTTLE_RATES": {
         "request_token": os.environ.get("THROTTLE_RATE_REQUEST_TOKEN", "10/hour"),
         "request_submit": os.environ.get("THROTTLE_RATE_REQUEST_SUBMIT", "60/hour"),
+        "share_create": os.environ.get("THROTTLE_RATE_SHARE_CREATE", "120/hour"),
         "public_api_anon": os.environ.get("THROTTLE_RATE_PUBLIC_API_ANON", "100/hour"),
+        # Signed-out callers reading values, on top of public_api_anon
+        "public_api_anon_data": os.environ.get("THROTTLE_RATE_PUBLIC_API_ANON_DATA", "20/hour"),
+        "public_api_anon_data_day": os.environ.get("THROTTLE_RATE_PUBLIC_API_ANON_DATA_DAY", "100/day"),
+        "public_api_user": os.environ.get("THROTTLE_RATE_PUBLIC_API_USER", "2000/hour"),
+        "public_api_submit": os.environ.get("THROTTLE_RATE_PUBLIC_API_SUBMIT", "60/hour"),
         "stac_api_anon": os.environ.get("THROTTLE_RATE_STAC_API_ANON", "100/hour"),
     },
 }
@@ -809,6 +890,27 @@ REST_FRAMEWORK = {
 # Django's default DATA_UPLOAD_MAX_MEMORY_SIZE is 2.5 MB; raise it to match the
 # 50 MB file size limit enforced on the frontend.
 DATA_UPLOAD_MAX_MEMORY_SIZE = 50 * 1024 * 1024  # 50 MB
+
+# ── Public API ───────────────────────────────────────────────────────────────
+
+# What one call may read. Larger selections are for requests. Signed-out
+# callers get the ANON limits (public_api.limits), enough to try things out.
+PUBLIC_API_DATA_MAX_CELLS = int(os.environ.get("PUBLIC_API_DATA_MAX_CELLS", "250000"))
+PUBLIC_API_MAX_GEOMETRIES = int(os.environ.get("PUBLIC_API_MAX_GEOMETRIES", "5000"))
+PUBLIC_API_MAX_BOUNDARIES = int(os.environ.get("PUBLIC_API_MAX_BOUNDARIES", "500"))
+PUBLIC_API_ANON_DATA_MAX_CELLS = int(os.environ.get("PUBLIC_API_ANON_DATA_MAX_CELLS", "5000"))
+PUBLIC_API_ANON_MAX_GEOMETRIES = int(os.environ.get("PUBLIC_API_ANON_MAX_GEOMETRIES", "500"))
+PUBLIC_API_ANON_MAX_BOUNDARIES = int(os.environ.get("PUBLIC_API_ANON_MAX_BOUNDARIES", "1"))
+
+# The largest request it accepts, as MCP_SUBMIT_MAX_TASKS is for the MCP server
+PUBLIC_API_SUBMIT_MAX_TASKS = int(os.environ.get("PUBLIC_API_SUBMIT_MAX_TASKS", "250000"))
+
+API_KEYS_MAX_PER_USER = int(os.environ.get("API_KEYS_MAX_PER_USER", "10"))
+
+# The OAuth client the geoquery Python package signs in as. Not a secret: it is
+# a public client, identified by an id that ships in the package. Registered by
+# `ensure_api_oidc_client`.
+API_OIDC_CLIENT_ID = os.environ.get("API_OIDC_CLIENT_ID", "geoquery-python")
 
 # ── MCP server ───────────────────────────────────────────────────────────────
 # A second front end onto this database, served by its own process
@@ -869,6 +971,11 @@ MCP_AUTH_DISABLED = os.environ.get("MCP_AUTH_DISABLED", "False").lower() in (
 MCP_RESULTS_MAX_ROWS = int(os.environ.get("MCP_RESULTS_MAX_ROWS", "200"))
 MCP_RESULTS_MAX_COLUMNS = int(os.environ.get("MCP_RESULTS_MAX_COLUMNS", "25"))
 MCP_MAP_MAX_FEATURES = int(os.environ.get("MCP_MAP_MAX_FEATURES", "5000"))
+
+# The most features one request may hold across more than one boundary set,
+# for accounts without accounts.large_requests (see accounts.limits). A single
+# boundary set is always allowed whole, however large.
+REQUEST_MAX_FEATURES = int(os.environ.get("REQUEST_MAX_FEATURES", "100000"))
 MCP_MAP_MAX_BYTES = int(os.environ.get("MCP_MAP_MAX_BYTES", str(3 * 1024 * 1024)))
 MCP_MODEL_CONTENT_MAX_BYTES = int(
     os.environ.get("MCP_MODEL_CONTENT_MAX_BYTES", str(512 * 1024))
@@ -883,9 +990,10 @@ MCP_SUBMIT_MAX_TASKS = int(os.environ.get("MCP_SUBMIT_MAX_TASKS", "250000"))
 SPECTACULAR_SETTINGS = {
     "TITLE": "GeoQuery Public API",
     "DESCRIPTION": (
-        "Read-only public API for GeoQuery datasets and boundaries. "
-        "Currently open during beta; API key authentication will be "
-        "required once account-based access launches."
+        "Search GeoQuery's datasets and boundaries, read values extracted for "
+        "them, and submit requests. Searching and small reads are open to all; "
+        "an API key from your account page, or signing in, raises the limits "
+        "and lets you submit."
     ),
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,

@@ -22,6 +22,7 @@ from fastmcp.tools import ToolResult
 from mcp.types import ToolAnnotations
 
 from mcp_server.auth import AuthenticationRequired
+from mcp_server.data.attribution import references_text
 from mcp_server.data.selection import SelectionError
 from mcp_server.db import django_db
 
@@ -67,9 +68,10 @@ def json_block(structured: dict) -> str:
     """The whole payload, mirrored into the text content as JSON.
 
     Many clients never hand ``structuredContent`` to the model, so a tool that
-    puts its data only there has, from the model's side, returned nothing. The
-    spec's own advice is to mirror it, and for the small catalog payloads JSON
-    is the right shape to mirror in.
+    puts its data only there has, from the model's side, returned nothing.
+    Most tools render a compact text of their own instead (summary lines plus
+    a CSV table), which carries the same facts at about half the size; this
+    mirror is for the few whose text does not (see ``result``).
     """
     serialized = json.dumps(structured, ensure_ascii=False, separators=(",", ":"))
     return f"Structured data (JSON):\n```json\n{serialized}\n```"
@@ -96,6 +98,8 @@ def result(
     structured: dict,
     *,
     data_block: str | None = None,
+    mirror_json: bool = False,
+    references: bool = True,
     meta: dict | None = None,
 ) -> ToolResult:
     """A ToolResult whose text ends with the attribution from its own payload.
@@ -104,13 +108,28 @@ def result(
     argument means the text and the structured content can never disagree
     about what is being cited.
 
-    ``data_block`` overrides the default JSON mirror for tools that have a
-    cheaper serialization of their own -- see ``csv_block``.
+    The text is what a model behind claude.ai reads, and ``structured`` what
+    one behind Claude Code reads, so each must be complete on its own. The
+    text is ``lines`` plus ``data_block`` (a table, see ``csv_block``), which
+    together must carry every fact in ``structured`` a model needs.
+    ``mirror_json`` appends the whole payload as JSON instead, for tools whose
+    lines do not yet do that.
+
+    A full attribution (``attribution_for``) also puts its references in the
+    text, so a model that never sees ``structured`` can still cite them; a
+    search listing's summary (``attribution_summary``) puts where to get them
+    instead. ``references=False`` is for a tool whose lines already are the
+    reference list (get_citations).
     """
-    text = text_with_attribution(
-        [*lines, data_block if data_block is not None else json_block(structured)],
-        structured["attribution"],
-    )
+    attribution = structured["attribution"]
+    blocks = [*lines, data_block]
+    if mirror_json:
+        blocks.append(json_block(structured))
+    elif "citations" in attribution:
+        blocks.append(attribution["citations"])
+    elif references:
+        blocks.append(references_text(attribution))
+    text = text_with_attribution(blocks, attribution)
     return ToolResult(
         content=text,
         structured_content=structured,

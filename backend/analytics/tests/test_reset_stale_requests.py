@@ -385,6 +385,34 @@ class RedispatchUnmaterializedRequestsTests(TestCase):
         delay.assert_not_called()
         self.assertEqual(result["redispatched"], 0)
 
+    def test_a_request_still_being_materialized_is_left_alone(self):
+        # Materialization runs in batches and renews its claim (process_time)
+        # with each one; a renewed claim means a live run, however old the
+        # request.
+        req = self.make(age_minutes=90)
+        Request.objects.filter(id=req.id).update(process_time=timezone.now())
+
+        with mock.patch(
+            "analytics.tasks.requests.materialize_request_tasks.delay"
+        ) as delay:
+            result = _redispatch_unmaterialized_requests(30)
+
+        delay.assert_not_called()
+        self.assertEqual(result["redispatched"], 0)
+
+    def test_a_request_whose_claim_went_stale_is_redispatched(self):
+        req = self.make(age_minutes=90)
+        Request.objects.filter(id=req.id).update(
+            process_time=timezone.now() - timedelta(minutes=60)
+        )
+
+        with mock.patch(
+            "analytics.tasks.requests.materialize_request_tasks.delay"
+        ) as delay:
+            _redispatch_unmaterialized_requests(30)
+
+        delay.assert_called_once_with(str(req.id))
+
     def test_dry_run_reports_without_dispatching(self):
         self.make(age_minutes=90)
 

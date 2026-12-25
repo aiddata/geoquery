@@ -13,6 +13,7 @@ GeoQuery is a web application for geospatial data extraction. Users select geogr
 ## Project Structure
 
 - `frontend/` — SvelteKit app (Svelte 5, TypeScript, Tailwind CSS, shadcn-svelte)
+- `clients/python/` — `geoquery-client`, the Python package for the public API; its own project, outside the uv workspace
 - `backend/` — Django project with Django REST Framework and a FastMCP server (Python, PostGIS)
 
 ## Development Environment
@@ -28,7 +29,7 @@ docker compose up # add --build after changing dependencies or a Containerfile
 - Django admin: http://localhost:8000/admin/
 - MCP server (streamable HTTP): http://localhost:8001/mcp
 
-Services: `db` (PostGIS), `rabbitmq` (Celery broker), `backend` (Django), `mcp` (FastMCP), `worker-processing` (extract worker, claiming extract tasks from Postgres), `worker-background` (Celery worker), `beat` (Celery scheduler), `frontend` (Vite).
+Services: `db` (PostGIS), `rabbitmq` (Celery broker), `backend` (Django), `mcp` (FastMCP), `worker-processing` (extract worker, claiming extract tasks from Postgres; behind the `extract` profile, so it only starts with `docker compose --profile extract up`), `worker-background` (Celery worker), `beat` (Celery scheduler), `frontend` (Vite).
 
 ### Running Commands
 
@@ -52,7 +53,7 @@ Frontend commands run in the `frontend` container the same way, e.g. `docker com
 Only some paths are bind-mounted, so not every edit is picked up live:
 
 - `./backend` → `/app/backend` in `backend`, `mcp`, both workers, and `beat`. The Django dev server auto-reloads; the MCP server, both workers, and beat do not, so restart those services after changing code they load. Python edits need no rebuild, but changing `backend/pyproject.toml` does — dependencies are installed with `uv sync` at image build time.
-- `./frontend/src` and `./docs` are mounted; nothing else from `frontend/` is. Changes to `package.json`, `vite.config.ts`, `svelte.config.js`, or `components.json` require `docker compose up --build frontend`, as does anything that adds a dependency.
+- `./frontend/src` and `./docs` are mounted; nothing else from `frontend/` is. Changes to `package.json`, `vite.config.ts`, or `components.json` require `docker compose up --build frontend`, as does anything that adds a dependency.
 
 ### Configuration and Data
 
@@ -73,7 +74,7 @@ The backend, MCP, and worker containers run as `${HOST_UID:-1000}:${HOST_GID:-10
 Use **Django REST Framework (DRF)** for all backend API endpoints.
 
 - Internal SPA endpoints live under `/api/features/`, `/api/datasets/`, `/api/analytics/`, and `/api/visualize/`
-- The read-only public API lives under `/api/public/v1/`; its OpenAPI schema and Swagger UI are at `schema/` and `docs/` beneath that prefix
+- The public API lives under `/api/public/v1/`: open for small reads; an API key (`accounts/api_keys.py`) or OAuth token raises the limits and allows submitting requests; its OpenAPI schema and Swagger UI are at `schema/` and `docs/` beneath that prefix
 - The read-only STAC API lives under `/api/stac/v1/`
 - Authentication, runtime configuration, and precomputed statistics live under `/api/_allauth/` or `/api/auth/`, `/api/config/`, and `/api/stats/`
 - Add new endpoints by creating views in the app that owns the behavior and wiring them in that app's `urls.py`
@@ -153,9 +154,9 @@ The docs dev server and the Compose `mcp` service both use host port 8001. Stop 
 
 Things to know before editing `docs/`:
 
-- **`docs/data_documentation/datasets/` and `docs/data_documentation/boundaries/` are generated**, including their `index.md` files. The `build_dataset_docs_task` and `build_boundary_docs_task` Celery tasks rewrite them from the database nightly (`datasets/tasks/create_docs.py`, `features/tasks/create_docs.py`). Hand edits there are lost — change the generator instead.
+- **`docs/about/data/datasets/` and `docs/about/data/boundaries/` are generated**, including their `index.md` files, and are no longer committed. The `datasets.tasks.build_data_docs_task` Celery task (05:00 UTC) writes them from the database into `REQUESTS_DIR/docs/data-docs.tar.gz` via `datasets.docs.build`, and the docs workflow downloads that bundle (`.github/scripts/fetch_data_docs.py`). Preview locally with `uv run manage.py build_data_docs --out <dir>`. Hand edits there are lost — change the generator instead.
 - **`nav` in `zensical.toml` is explicit.** A new page will not appear in the site navigation until it is added there.
-- **`docs/faq.md` is consumed by the app.** The frontend `HelpPanel` imports it at build time (parsed by `src/lib/utils/parseFaq.ts`), so its structure affects the UI, not just the docs site.
+- **Updates (the news page) are posts in `docs/updates/posts/`**, built by Zensical's blog plugin (`[project.plugins.blog]` in `zensical.toml`) and linked from the app header. Each post is a markdown file whose front matter has a `date` (add a time to order posts on the same day), a `slug` for its URL, `categories` and a `description`; the text above `<!-- more -->` is its excerpt on the index. Posts publish with the docs on a push to main, with no app deploy. Ask before publishing one: they are public announcements.
 
 ### Changing Documentation
 

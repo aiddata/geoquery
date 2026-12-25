@@ -6,7 +6,11 @@ from allauth.account.utils import user_email
 from allauth.headless.adapter import DefaultHeadlessAdapter
 from allauth.socialaccount.adapter import DefaultSocialAccountAdapter
 
+from django.core.exceptions import ValidationError
+
+from accounts.deletion import is_placeholder_email
 from accounts.features import is_beta_tester
+from accounts.limits import can_submit_large_requests
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +50,9 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
         sociallogin.email_addresses = [
             address
             for address in sociallogin.email_addresses
-            if address.verified and not _is_noreply(address.email)
+            if address.verified
+            and not _is_noreply(address.email)
+            and not is_placeholder_email(address.email)
         ]
         super().pre_social_login(request, sociallogin)
 
@@ -110,15 +116,27 @@ class AccountAdapter(DefaultAccountAdapter):
     def is_open_for_signup(self, request):
         return False
 
+    def clean_email(self, email):
+        # The form a deleted account's requests carry (accounts.deletion): an
+        # account holding one would claim them
+        if is_placeholder_email(email):
+            raise ValidationError("This email address can't be used.")
+        return super().clean_email(email)
+
 
 class HeadlessAdapter(DefaultHeadlessAdapter):
-    """Headless adapter that adds the beta-tester flag to the user payload.
+    """Headless adapter that adds the beta-tester and large-request flags and the
+    theme to the user payload.
 
     The SPA reads the user from allauth's session responses, so the flag
     reaches the frontend without a separate request. Which features are in
     beta comes from ``/api/config/``. Both are UI hints only -- every gated
     action is enforced again by the view that performs it (see
     ``accounts.features``).
+
+    ``theme`` is the user's saved site theme. It's left out of the payload
+    (allauth drops None fields) if they never chose one while signed in.
+    ``accounts.views.PreferencesView`` saves it.
     """
 
     def get_user_dataclass(self):
@@ -136,7 +154,29 @@ class HeadlessAdapter(DefaultHeadlessAdapter):
                             "example": False,
                         },
                     ),
-                )
+                ),
+                (
+                    "can_submit_large_requests",
+                    bool,
+                    dataclasses.field(
+                        default=False,
+                        metadata={
+                            "description": "Whether the user's requests are free of the size limit.",
+                            "example": False,
+                        },
+                    ),
+                ),
+                (
+                    "theme",
+                    str | None,
+                    dataclasses.field(
+                        default=None,
+                        metadata={
+                            "description": "The user's site theme: system, light or dark; absent if never chosen.",
+                            "example": "system",
+                        },
+                    ),
+                ),
             ],
             bases=(base,),
         )
@@ -144,4 +184,6 @@ class HeadlessAdapter(DefaultHeadlessAdapter):
     def user_as_dataclass(self, user):
         dc = super().user_as_dataclass(user)
         dc.is_beta_tester = bool(user.pk and is_beta_tester(user))
+        dc.can_submit_large_requests = bool(user.pk and can_submit_large_requests(user))
+        dc.theme = getattr(user, "theme", None)
         return dc

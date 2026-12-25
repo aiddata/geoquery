@@ -1,35 +1,39 @@
 <script lang="ts">
+	import Seo from '#lib/components/layout/Seo.svelte';
+	import Loading from '#lib/components/layout/Loading.svelte';
 	import { onMount, onDestroy, tick } from 'svelte';
 	import { get } from 'svelte/store';
 	import { page } from '$app/state';
-	import maplibregl from 'maplibre-gl';
+	import * as maplibregl from 'maplibre-gl';
+	import '#lib/map/maplibreWorker.js';
 	import 'maplibre-gl/dist/maplibre-gl.css';
-	import { fetchVisualizationData, boundaryTileUrl, type VisualizationData } from '$lib/api';
-	import { protomapsApiKey } from '$lib/map/protomapsKey';
+	import { fetchVisualizationData, boundaryTileUrl, type VisualizationData } from '#lib/api.js';
+	import { protomapsApiKey } from '#lib/map/protomapsKey.js';
 	import {
 		PALETTES, DEFAULT_PALETTE, NO_VALUE_COLOR, quantileBreaks, equalBreaks, buildColorExpression,
 		fmt, prettyColumn, escapeHtml, computeStats,
-	} from '$lib/viz';
-	import { basemapStyle, followTheme } from '$lib/map/basemap';
-	import { addChoroplethLayers, refreshChoroplethTheme, fcFillId, fcLineId } from '$lib/map/choropleth';
-	import { exportMapImage as drawMapExport } from '$lib/map/exportMapImage';
-	import { resolvedTheme } from '$lib/stores/theme';
-	import { Button } from '$lib/components/ui/button';
-	import { Checkbox } from '$lib/components/ui/checkbox';
-	import { Input } from '$lib/components/ui/input';
-	import * as Select from '$lib/components/ui/select';
-	import MapLegend from '$lib/components/viz/MapLegend.svelte';
-	import { parseFormula, evaluateFormula, formulaColumns } from '$lib/formula';
+	} from '#lib/viz.js';
+	import { basemapStyle, followTheme } from '#lib/map/basemap.js';
+	import { addChoroplethLayers, refreshChoroplethTheme, fcFillId, fcLineId } from '#lib/map/choropleth.js';
+	import { exportMapImage as drawMapExport } from '#lib/map/exportMapImage.js';
+	import { resolvedTheme } from '#lib/stores/theme.js';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
+	import { Input } from '#lib/components/ui/input/index.js';
+	import * as Select from '#lib/components/ui/select/index.js';
+	import MapLegend from '#lib/components/viz/MapLegend.svelte';
+	import { parseFormula, evaluateFormula, formulaColumns } from '#lib/formula.js';
 	import { GripVertical, AlertCircle, Plus, X, Download, ChartColumn, Map as MapIcon } from '@lucide/svelte';
 
-	const requestId = page.params.id;
+	// The /viz/[id] route only matches with an id, so it is always set.
+	const requestId = page.params.id as string;
 
 	// ── State ────────────────────────────────────────────────────────────────
 	let data = $state<VisualizationData | null>(null);
 	let loading = $state(true);
 	let loadError = $state('');
 
-	let mapContainer: HTMLDivElement;
+	let mapContainer = $state<HTMLDivElement>();
 	let map: maplibregl.Map | null = $state(null);
 	let mapReady = $state(false);
 
@@ -58,7 +62,7 @@
 	$effect(() => {
 		if (activeTab === 'charts') chartsVisited = true;
 	});
-	const loadChartPanel = () => import('$lib/components/viz/ChartPanel.svelte');
+	const loadChartPanel = () => import('#lib/components/viz/ChartPanel.svelte');
 
 	// ── Custom indices ────────────────────────────────────────────────────────
 	interface CustomIndex {
@@ -190,14 +194,14 @@
 	// ── Map init ─────────────────────────────────────────────────────────────
 	$effect(() => {
 		if (!data || !mapContainer || map) return;
-		void initMap();
+		void initMap(mapContainer);
 	});
 
-	async function initMap() {
+	async function initMap(container: HTMLDivElement) {
 		const key = await protomapsApiKey();
 		map = new maplibregl.Map({
-			container: mapContainer,
-			preserveDrawingBuffer: true,
+			container,
+			canvasContextAttributes: { preserveDrawingBuffer: true },
 			style: basemapStyle(get(resolvedTheme), key),
 			center: [0, 20],
 			zoom: 2
@@ -399,14 +403,12 @@
 	}
 </script>
 
-<svelte:head>
-	<title>Visualization · {data?.request_name ?? requestId.slice(0, 8)} · GeoQuery</title>
-</svelte:head>
+<Seo title="Visualization · {data?.request_name ?? requestId.slice(0, 8)}" noindex />
 
-<div class="viz-page flex h-[calc(100vh-5rem)]">
+<div class="viz-page flex h-[calc(100dvh-var(--header-height,5rem)-var(--banner-height,0px))]">
 	{#if loading}
-		<div class="flex w-full items-center justify-center text-sm text-muted-foreground">
-			Loading visualization…
+		<div class="flex w-full items-center justify-center">
+			<Loading label="Loading visualization…" />
 		</div>
 	{:else if loadError}
 		<div class="flex w-full items-center justify-center gap-2 text-sm text-destructive">
@@ -615,7 +617,7 @@
 
 			<!-- FC list -->
 			<div class="px-4 py-3">
-				<div class="panel-title">Feature Collections</div>
+				<div class="panel-title">Boundary Sets</div>
 				<div bind:this={fcListEl} class="space-y-0.5">
 					{#each fcOrder as fc (fc)}
 						<div class="fc-row" data-fc={fc}>
@@ -652,7 +654,9 @@
 				{/if}
 				{#if chartsVisited}
 					<div class="absolute inset-0 z-10 bg-background" hidden={activeTab !== 'charts'}>
-						{#await loadChartPanel() then { default: ChartPanel }}
+						{#await loadChartPanel()}
+							<Loading label="Loading charts…" class="h-full justify-center" />
+						{:then { default: ChartPanel }}
 							<ChartPanel {data} />
 						{/await}
 					</div>

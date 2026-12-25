@@ -5,7 +5,16 @@ declare global {
 		// interface Error {}
 		// interface Locals {}
 		// interface PageData {}
-		// interface PageState {}
+		interface PageState {
+			/** A request step's detail view is open on a narrow screen (lib/stepDetail.ts) */
+			detail?: boolean;
+			/** The open request step on /app (lib/steps.ts) */
+			step?: import('./lib/stores/ui.js').Step;
+			/** Customize opens this dataset (Review's Edit options) */
+			dataset?: string;
+			/** Visualize opens on its charts rather than its map (Explore's Chart it) */
+			vizView?: 'map' | 'charts';
+		}
 		// interface Platform {}
 	}
 

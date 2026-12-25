@@ -52,10 +52,12 @@ def _(mo):
 @app.cell
 def _():
     import pathlib
+    import shutil
     import urllib.request
     import zipfile
 
     DOWNLOAD_URL = {{DOWNLOAD_URL}}
+    FEATURES_URL = {{FEATURES_URL}}
     OUT = pathlib.Path("results")
     OUT.mkdir(exist_ok=True)
 
@@ -71,6 +73,11 @@ def _():
 
     with zipfile.ZipFile(zip_path) as zf:
         zf.extractall(OUT)
+
+    # The boundaries are a separate download from the zip: a GeoPackage,
+    # which can be large when the request covers many boundary sets
+    with opener.open(FEATURES_URL) as _src, open(OUT / "request_features.gpkg", "wb") as _dst:
+        shutil.copyfileobj(_src, _dst)
 
     files = sorted(f for f in OUT.rglob("*") if f.is_file() and f.suffix != ".zip")
     return OUT, DOWNLOAD_URL, files, zip_path

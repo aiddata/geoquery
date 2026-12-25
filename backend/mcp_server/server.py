@@ -51,8 +51,8 @@ the client receives a purpose-built map app and the model receives a compact
 summary.
 
 EXPORT (asynchronous, permanent). Turning a selection into a downloadable,
-citable artifact -- a zip with CSV, GeoPackage, documentation and notebook
-links -- takes minutes to hours:
+citable artifact -- a zip with CSV, documentation and notebook links, plus
+the boundaries as a separate GeoPackage -- takes minutes to hours:
     preview_request -> what would be built, and how much of it already exists
     submit_request  -> create the export (asks the user to confirm first)
     get_request_status -> progress, then the download link
@@ -73,7 +73,7 @@ before publishing.
 Results are capped in size on purpose. When a result comes back truncated,
 narrow the selection (fewer boundaries, fewer years, one extract type) rather
 than paging through everything -- or, when the result includes a `viz_url`,
-hand it to the user; it opens the full selection in GeoQuery's own map.
+hand it to the user; it opens the full selection in the GeoQuery web app.
 """
 
 

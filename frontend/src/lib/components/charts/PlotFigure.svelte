@@ -9,9 +9,9 @@
 
 <script lang="ts">
 	import { onMount, type Snippet } from 'svelte';
-	import { loadPlot, type DrawFn, type PlotModule } from '$lib/charts/plot';
-	import { tokenScheme } from '$lib/stores/theme';
-	import { readTokens } from '$lib/theme/tokens';
+	import { loadPlot, type DrawFn, type PlotModule } from '#lib/charts/plot.js';
+	import { tokenScheme } from '#lib/stores/theme.js';
+	import { readTokens } from '#lib/theme/tokens.js';
 	import ChartTable, { type ChartTableData } from './ChartTable.svelte';
 
 	interface Props {
@@ -62,6 +62,10 @@
 		void $tokenScheme; // theme or contrast mode changed: tokens resolve differently
 		if (!Plot || width === 0) return;
 		const plot = draw({ Plot, t: readTokens(), width });
+		// Plot puts aria-label on each mark's <g> ("bar", "rule"), which ARIA
+		// prohibits on an element with no role. The figure's own label,
+		// description and data table carry the content, so drop them.
+		plot.querySelectorAll('g[aria-label]:not([role])').forEach((g) => g.removeAttribute('aria-label'));
 		frame.replaceChildren(plot);
 		handle = { plot, title, subtitle };
 	});

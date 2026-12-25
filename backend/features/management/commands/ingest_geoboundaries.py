@@ -1,5 +1,6 @@
 import concurrent.futures
 import json
+import re
 from pathlib import Path
 
 import pandas as pd
@@ -12,6 +13,65 @@ from loguru import logger
 
 from features.matviews import update_simplified_geometries
 from features.models import FeatMap, Feature, FeatureCollection
+
+# boundaryCanonical values that name no unit type. "gbOpen" is the release
+# family, filled in where the canonical name was missing.
+_NOT_CANONICAL = {"", "unknown", "gbopen", "nan"}
+
+
+_VERSION_IN_TITLE = re.compile(r"geoBoundaries\s+(v\d+)", re.IGNORECASE)
+
+
+def version_tag(adm_meta):
+    """The release tag for a boundary set, e.g. "geoboundaries_v6", or None.
+
+    Taken from metadata "other.version" when present, otherwise from the
+    title ("geoBoundaries v6 - Ghana ADM1"). Lets boundary presets match one
+    release, so sets from different releases never mix.
+    """
+    version = (adm_meta.get("other") or {}).get("version")
+    if not version:
+        match = _VERSION_IN_TITLE.search(adm_meta.get("title") or "")
+        version = match.group(1) if match else None
+    if not version:
+        return None
+    version = str(version).strip().lower()
+    return f"geoboundaries_{version if version.startswith('v') else 'v' + version}"
+
+
+def collection_tags(adm_meta):
+    """The metadata tags, plus the release tag when the version is known."""
+    tags = list(adm_meta.get("tags") or [])
+    tag = version_tag(adm_meta)
+    if tag and tag not in tags:
+        tags.append(tag)
+    return tags
+
+
+def collection_title(adm_meta):
+    """The metadata title, with the unit type in parentheses when known.
+
+    "geoBoundaries v6 - Ghana ADM2" becomes "geoBoundaries v6 - Ghana ADM2
+    (District)", so the levels of a country are told apart by what they are
+    rather than only by number. The unit type is levelName, the clean English
+    name the geo-datasets pipeline adds to the metadata ("District" where
+    geoBoundaries' boundaryCanonical is "wuleswali"). Metadata without one
+    falls back to boundaryCanonical. Every ADM0 is a "Country": its
+    boundaryCanonical is the country's formal name ("Republic of Fiji"), not
+    a unit type like the other levels'. Mirrored for existing collections by
+    features migrations 0015, 0016 and 0017; keep them in step.
+    """
+    title = adm_meta["title"]
+    other = adm_meta.get("other") or {}
+    level_name = str(other.get("levelName") or "").strip()
+    if level_name:
+        return f"{title} ({level_name})"
+    if other.get("boundaryType") == "ADM0":
+        return f"{title} (Country)"
+    canonical = str(other.get("boundaryCanonical") or "").strip()
+    if canonical.lower() in _NOT_CANONICAL:
+        return title
+    return f"{title} ({canonical})"
 
 
 class Command(BaseIngestCommand):
@@ -27,8 +87,8 @@ class Command(BaseIngestCommand):
         parser.add_argument(
             "--commit",
             type=str,
-            default="57dcd43",
-            help="GitHub commit 7 char short hash for downloaded files (e.g., 57dcd43)",
+            default="gb80",
+            help="geoBoundaries release ID, the subdirectory of --data-dir holding the downloaded files (e.g., gb80)",
         )
         parser.add_argument(
             "--iso3",
@@ -200,10 +260,10 @@ class Command(BaseIngestCommand):
                 "public": self.set_public,
                 "path": str(gpkg_path),
                 "file_extension": ".gpkg",
-                "title": adm_meta["title"],
+                "title": collection_title(adm_meta),
                 "description": adm_meta["description"],
                 "details": adm_meta.get("details", ""),
-                "tags": adm_meta["tags"],
+                "tags": collection_tags(adm_meta),
                 "citation": adm_meta["citation"],
                 "source_name": adm_meta["source_name"],
                 "source_url": adm_meta["source_url"],
@@ -262,7 +322,7 @@ class Command(BaseIngestCommand):
                 parent=None,
             )
 
-        feature_count = FeatMap.objects.filter(fc=fc).count()
+        feature_count = fc.refresh_feature_count()
         self.stdout.write(
             self.style.SUCCESS(f"  Inserted {feature_count} features for {fc_name}")
         )

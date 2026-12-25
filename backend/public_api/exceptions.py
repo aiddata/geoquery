@@ -14,6 +14,9 @@ def public_api_exception_handler(exc, context):
     detail = response.data
     if isinstance(detail, dict) and set(detail.keys()) == {"detail"}:
         message = detail["detail"]
+    elif isinstance(detail, list):
+        # A ValidationError raised with plain text
+        message = " ".join(map(str, detail))
     else:
         message = detail
 

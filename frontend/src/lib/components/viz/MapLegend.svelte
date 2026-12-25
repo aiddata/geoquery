@@ -1,13 +1,15 @@
 <script lang="ts">
-	import { CHOROPLETH_OPACITY } from '$lib/map/choropleth';
-	import { fmt, NO_VALUE_COLOR } from '$lib/viz';
+	import { CHOROPLETH_OPACITY } from '#lib/map/choropleth.js';
+	import { fmt, NO_VALUE_COLOR } from '#lib/viz.js';
 
 	interface Props {
 		palette: string[];
 		breaks: number[] | null;
+		/** After each value, e.g. % for a % change */
+		unit?: string;
 	}
 
-	let { palette, breaks }: Props = $props();
+	let { palette, breaks, unit = '' }: Props = $props();
 </script>
 
 {#if breaks}
@@ -15,7 +17,7 @@
 		{#each palette as color, i (i)}
 			<li class="flex items-center gap-2">
 				<span class="legend-swatch" style:--swatch={color} data-swatch aria-hidden="true"></span>
-				<span>{fmt(breaks[i])} – {fmt(breaks[i + 1])}</span>
+				<span>{fmt(breaks[i])}{unit} – {fmt(breaks[i + 1])}{unit}</span>
 			</li>
 		{/each}
 		<li class="flex items-center gap-2">

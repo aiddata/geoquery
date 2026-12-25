@@ -27,6 +27,7 @@ from analytics.models import ExtractTask, Request
 from analytics.services import (
     STATUS_LABELS,
     NoExtractTasksError,
+    RequestTooLarge,
     create_request,
     request_links,
     request_progress,
@@ -57,12 +58,16 @@ def _to_web_spec(spec: dict) -> dict:
             "Each dataset needs a 'name', e.g. {'name': 'esa_landcover', "
             "'extract_types': ['mean']}."
         )
-    return {
+    translated = {
         "datasetName": name,
         "extractTypes": spec.get("extract_types") or [],
         "resources": spec.get("resources") or [],
         "kwargs": spec.get("kwargs") or None,
     }
+    # Filtered datasets: the version's output column prefix, when given
+    if spec.get("column_name"):
+        translated["name"] = spec["column_name"]
+    return translated
 
 
 def _resolve_feature_ids(user, boundary: str) -> tuple[list[int], object]:
@@ -325,7 +330,7 @@ def register(mcp, user_dep):
                 "limit and cannot be submitted. Narrow the boundary, the years, "
                 "or the extract types."
             )
-        return result(lines, payload)
+        return result(lines, payload, mirror_json=True)
 
     @mcp.tool(
         output_schema=GENERIC_OUTPUT_SCHEMA,
@@ -357,8 +362,9 @@ def register(mcp, user_dep):
         ctx: Context = None,
         user=user_dep,
     ):
-        """Create a permanent export of a data selection: a zip of CSV,
-        GeoPackage and documentation for the user to download.
+        """Create a permanent export of a data selection: a zip of CSV and
+        documentation, plus a GeoPackage of the boundaries, for the user to
+        download.
 
         This starts real processing and produces a shareable artifact, so the
         user is asked to confirm before anything is created -- call it
@@ -403,6 +409,7 @@ def register(mcp, user_dep):
                         "these arguments.",
                     ],
                     preview,
+                    mirror_json=True,
                 )
             return InputRequiredToolResult(
                 mcp_types.InputRequiredResult(
@@ -416,6 +423,7 @@ def register(mcp, user_dep):
                 return result(
                     ["Cancelled. Nothing was submitted."],
                     {"cancelled": True, "attribution": preview["attribution"]},
+                    mirror_json=True,
                 )
             # The consent was for the plan shown a moment ago. If the
             # arguments changed in between, it does not transfer.
@@ -431,6 +439,7 @@ def register(mcp, user_dep):
                 contact=user.email,
                 name=name,
                 feature_ids=ids,
+                fc_ids=[fc.id],
                 datasets=specs,
                 selection_label=fc.title or fc.name,
                 selection_detail=f"{len(ids)} features",
@@ -440,6 +449,10 @@ def register(mcp, user_dep):
             raise SelectionError(
                 "No extract tasks could be created. " + " ".join(exc.warnings)
             ) from exc
+        except RequestTooLarge as exc:
+            # One boundary set is always allowed, so this only bites if MCP
+            # requests ever span several (accounts.limits).
+            raise SelectionError(str(exc)) from exc
 
         payload = {
             **_status_payload(created.request, user),
@@ -451,7 +464,7 @@ def register(mcp, user_dep):
             f"Follow it with get_request_status('{created.request.id}').",
             *created.warnings,
         ]
-        return result(lines, payload)
+        return result(lines, payload, mirror_json=True)
 
     @mcp.tool(annotations=READ_ONLY, output_schema=GENERIC_OUTPUT_SCHEMA)
     @tool_body
@@ -461,8 +474,10 @@ def register(mcp, user_dep):
     ):
         """Progress of an export, and its links once it finishes.
 
-        A completed export gains `download_url` (the zip) and
-        `documentation_url` (its citations and licenses), plus
+        A completed export gains `download_url` (the zip of results),
+        `documentation_url` (its citations and licenses), `features_url`
+        and `features_size` (the boundaries as a GeoPackage, a separate and
+        possibly large download, with its size in bytes), plus
         `visualization_url` for accounts with visualization enabled. Its
         results can also be read directly with get_data or show_map using
         `request_id`.
@@ -476,7 +491,7 @@ def register(mcp, user_dep):
         if payload.get("download_url"):
             lines.append(f"Download: {payload['download_url']}")
             lines.append(f"Documentation (citations, licenses): {payload['documentation_url']}")
-        return result(lines, payload)
+        return result(lines, payload, mirror_json=True)
 
     @mcp.tool(annotations=READ_ONLY, output_schema=GENERIC_OUTPUT_SCHEMA)
     @tool_body

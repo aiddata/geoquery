@@ -21,16 +21,17 @@ from uuid import uuid4
 
 from datasets.models import Dataset, DatasetResource
 from django.core.management.base import BaseCommand
-from django.db import connection, transaction
+from django.db import OperationalError, connection, transaction
 from django.utils import timezone
 from features.models import FeatMap, Feature, FeatureCollection
 
 from analytics.background_metrics import record_request_outcome
 from analytics.changes import Generations, only_valid, read_states, recheck
 from analytics.models import ExtractTask, ProcessingOption, Request, RequestMap
+from analytics.services import FEATURES_GPKG, feature_column_names, requested_resource_ids
 from analytics.tasks.documentation import DocBuilder
-from analytics.tasks.email import GeoEmail
-from analytics.tasks.merge import merge_task_features, merge_task_results
+from analytics.tasks.email import GeoEmail, plain_and_html
+from analytics.tasks.merge import write_task_features, write_task_results
 
 logger = getLogger(__name__)
 
@@ -60,6 +61,28 @@ _HEARTBEAT_INTERVAL_SECONDS = 60
 # claim is forfeited. Generous, because forfeiting costs a full rebuild.
 _HEARTBEAT_JOIN_GRACE_SECONDS = 30
 
+
+
+# Request fields kept out of request_details.json: the results zip is shared
+# and passed around, so who asked for it stays in the database only.
+PRIVATE_REQUEST_FIELDS = frozenset({"contact", "user_id"})
+
+
+def stamp_completion(request):
+    """Give an unfinished request its completion time, in memory only, so the
+    output built for it can show one. A time it already has is kept."""
+    if request.complete_time is None:
+        request.complete_time = timezone.now()
+    return request.complete_time
+
+
+def public_request_details(request) -> dict:
+    """The request's fields for request_details.json, without personal ones."""
+    return {
+        k: v
+        for k, v in request.__dict__.items()
+        if not k.startswith("_") and k not in PRIVATE_REQUEST_FIELDS
+    }
 
 class _ClaimHeartbeat:
     """Keep a claim fresh while a long build runs.
@@ -339,9 +362,26 @@ def _manage_user_requests(
             # transaction. _build_output writes files (CSV, HTML, JSON, PDF,
             # GeoPackage, zip); holding a requests row lock across that is
             # what let one slow request stack every other sweep behind it.
-            missing_items, merge_map, failed_items = _check_request_tasks(
-                request_obj, dry_run=dry_run
-            )
+            try:
+                missing_items, merge_map, failed_items = _check_request_tasks(
+                    request_obj, dry_run=dry_run
+                )
+            except OperationalError as exc:
+                if not _is_query_canceled(exc):
+                    raise
+                # Timed out (CHECK_STATEMENT_TIMEOUT_MS) or cancelled: nothing
+                # is wrong with the request, so it goes back to the queue for
+                # the next sweep rather than being failed.
+                logger.warning(
+                    "Checking request (id: %s) was cancelled or timed out; "
+                    "requeued: %s", request_id, exc,
+                )
+                if not dry_run:
+                    with transaction.atomic():
+                        Request.objects.filter(
+                            id=request_id, status=2, process_time=claim.claim_time
+                        ).update(status=0)
+                continue
 
             # Tasks deleted with their feature or resource take their
             # RequestMap rows with them (the ORM cascades), so they look like
@@ -486,7 +526,11 @@ def _manage_user_requests(
                             else:
                                 updated = Request.objects.filter(
                                     id=request_id, status=2, process_time=claim.claim_time
-                                ).update(status=1, complete_time=timezone.now())
+                                ).update(
+                                    status=1,
+                                    # The time the zip's documentation shows
+                                    complete_time=updated_request_obj.complete_time or timezone.now(),
+                                )
                                 if updated:
                                     if staged is not None:
                                         _swap_output_into_place(
@@ -662,11 +706,16 @@ def _notify_user(request_id, mail_to, status, download_base, frontend_base):
         Or download the results directly (this link will always be available):
         \t{download_base}/requests/{request_id}/{request_id}.zip
 
+        The boundaries of your features are a separate GeoPackage download, for
+        mapping in GIS software. It can be large when your request covers many
+        boundary sets:
+        \t{download_base}/requests/{request_id}/{FEATURES_GPKG}
+
         You can also view all your current and previous requests using:
         \t{frontend_base}/requests
 
-        Also, one quick reminder about citations. Don't forget to cite both AidData's GeoQuery
-        tool as well as each dataset you selected within GeoQuery. All citations can be found
+        Also, one quick reminder about citations. **Don't forget to cite both AidData's GeoQuery
+        tool as well as each dataset you selected within GeoQuery.** All citations can be found
         in the Documentation PDF at the link above. Here's the correct citation for GeoQuery:
 
             Goodman, S., BenYishay, A., Lv, Z., & Runfola, D. (2019).
@@ -681,9 +730,12 @@ def _notify_user(request_id, mail_to, status, download_base, frontend_base):
         \tAidData's GeoQuery Team
     """)
 
-    mail_message = received_message if status == 0 else completed_message
+    # **...** marks bold in the HTML version; the plain version drops it.
+    mail_message, mail_html = plain_and_html(
+        received_message if status == 0 else completed_message
+    )
 
-    mail_status = GeoEmail().send_email(mail_to, mail_subject, mail_message)
+    mail_status = GeoEmail().send_email(mail_to, mail_subject, mail_message, html=mail_html)
     if not mail_status[0]:
         raise Exception(f"Email send failed: {mail_status[1]}: {mail_status[2]}")
 
@@ -757,6 +809,16 @@ def _claim_request(request_id):
         return RequestClaim(True, original_status, claim_time, first_claim)
 
 
+# The completion check's statements, each: a 255k-task request's take about a
+# second. Past this the request is requeued, not held (_check_request_tasks).
+CHECK_STATEMENT_TIMEOUT_MS = 5 * 60 * 1000
+
+
+def _is_query_canceled(exc):
+    """Whether a database error is a statement timeout or a cancel (57014)."""
+    return getattr(exc.__cause__, "sqlstate", None) == "57014"
+
+
 def _check_request_tasks(request, dry_run=False):
     """Check entire request for completion.
 
@@ -798,26 +860,39 @@ def _check_request_tasks(request, dry_run=False):
     # to return it to pending (or fail it for a deleted input), and its old
     # values must not be merged meanwhile. only_valid excludes it in the same
     # statement that reads its status.
-    for dataset_id, ds_task_ids in tasks_by_dataset.items():
-        existing_ids.update(
-            ExtractTask.objects.filter(
-                dataset_id=dataset_id, id__in=ds_task_ids
-            ).values_list("id", flat=True)
-        )
-        # Bump priority on pending tasks so workers pick them up before
-        # background tasks
-        if not dry_run:
-            ExtractTask.objects.filter(
-                dataset_id=dataset_id, id__in=ds_task_ids, priority=0
-            ).exclude(status=1).update(priority=1)
+    #
+    # Each dataset's tasks are found through request_map, by subquery, not by
+    # sending every id in the statement: on 2026-12-04 the check for a
+    # 255k-task request, a 255k-item IN list, ran for 37 minutes on the
+    # primary, holding the request's claim, though the same query took under
+    # a second on a replica. The statement timeout bounds the check; past it,
+    # the sweep returns the request to the queue (_is_query_canceled).
+    for dataset_id in tasks_by_dataset:
+        linked = RequestMap.objects.filter(
+            request=request.id, dataset_id=dataset_id
+        ).values("task_id")
+        with transaction.atomic():
+            with connection.cursor() as cursor:
+                cursor.execute("SET LOCAL statement_timeout = %s", [CHECK_STATEMENT_TIMEOUT_MS])
+            existing_ids.update(
+                ExtractTask.objects.filter(
+                    dataset_id=dataset_id, id__in=linked
+                ).values_list("id", flat=True)
+            )
+            # Bump priority on pending tasks so workers pick them up before
+            # background tasks
+            if not dry_run:
+                ExtractTask.objects.filter(
+                    dataset_id=dataset_id, id__in=linked, priority=0
+                ).exclude(status=1).update(priority=1)
 
-        settled = only_valid(ExtractTask.objects.filter(dataset_id=dataset_id, id__in=ds_task_ids))
-        completed_task_map.update(
-            {
-                task_id: dataset_id
-                for task_id in settled.filter(status=1).values_list("id", flat=True)
-            }
-        )
+            settled = only_valid(ExtractTask.objects.filter(dataset_id=dataset_id, id__in=linked))
+            completed_task_map.update(
+                {
+                    task_id: dataset_id
+                    for task_id in settled.filter(status=1).values_list("id", flat=True)
+                }
+            )
 
         # Tasks that errored and used up their retries.
         # manage_processing_task_errors stops returning these to pending once
@@ -827,10 +902,10 @@ def _check_request_tasks(request, dry_run=False):
         # from "will never finish" (fail the request). Left out of pending
         # would silently complete a request with missing columns; left in,
         # the sweep would requeue it forever.
-        exhausted_count += settled.filter(
-            status=-1,
-            attempts__gte=max_attempts,
-        ).count()
+            exhausted_count += settled.filter(
+                status=-1,
+                attempts__gte=max_attempts,
+            ).count()
 
     missing_ids = {task_id for task_id, _ in task_rows} - existing_ids
     if missing_ids:
@@ -931,6 +1006,11 @@ def _build_output(request, task_map, download_server, requests_dir, assets_dir, 
     requests_dir = Path(requests_dir)
     assets_dir = Path(assets_dir)
 
+    # The documentation and request_details.json say when the request was
+    # completed, but it is only marked complete once this build is published.
+    # Stamp the time now; the completion sweep stores this same time.
+    stamp_completion(request)
+
     request_id = str(request.id)
     request_dir = requests_dir / request_id
 
@@ -959,13 +1039,20 @@ def _build_output(request, task_map, download_server, requests_dir, assets_dir, 
         request_documentation = build_dir / f"{request_id}_documentation.html"
         request_json = build_dir / "request_details.json"
 
-        merge_status, merge_df = merge_task_results(task_map)
+        # Written straight to the file a batch of features at a time: building
+        # the table in memory first could not fit large requests
+        # (analytics.tasks.merge).
+        merge_status = write_task_results(
+            task_map,
+            request_csv,
+            resource_ids=requested_resource_ids(request),
+            column_names=feature_column_names(request),
+        )
         if merge_status != "Success":
             raise Exception(
                 f"No extracts merged for request {request_id}. Merge status: {merge_status}"
             )
         logger.info("Merge completed for request %s", request_id)
-        merge_df.to_csv(request_csv, index=False)
 
         doc = DocBuilder(request, request_documentation, download_server)
         bd_status = doc.build_doc()
@@ -977,7 +1064,7 @@ def _build_output(request, task_map, download_server, requests_dir, assets_dir, 
 
         with open(request_json, "w") as rdoc_file:
             json.dump(
-                {k: v for k, v in request.__dict__.items() if not k.startswith("_")},
+                public_request_details(request),
                 rdoc_file,
                 indent=4,
                 default=str,
@@ -987,17 +1074,15 @@ def _build_output(request, task_map, download_server, requests_dir, assets_dir, 
         pdf_dst = build_dir / "GeoQuery_Goodman2019.pdf"
         shutil.copyfile(pdf_src, pdf_dst)
 
-        features_status, features_gdf = merge_task_features(task_map)
-        if features_status == "Success":
-            features_gdf.to_file(build_dir / "request_features.gpkg", driver="GPKG")
-        elif features_status == "Empty":
+        # Written in batches straight to the file: building it in memory
+        # first could not fit large requests (analytics.tasks.merge).
+        if write_task_features(task_map, build_dir / FEATURES_GPKG) == "Empty":
             logger.info("No features to merge for request %s", request_id)
-        else:
-            raise Exception(
-                f"Error merging features for request {request_id}. Status: {features_status}"
-            )
 
-        make_zipfile(build_dir, build_dir)
+        # The GeoPackage is a separate download beside the zip, not inside
+        # it: with many boundary sets it can run to gigabytes, and would turn
+        # a few-MB zip of results into one most users don't need.
+        make_zipfile(build_dir, build_dir, exclude={FEATURES_GPKG})
         # The zip's *name* comes from base_name, which is now the temp
         # directory, so name the destination explicitly -- the download URL
         # points at <request_id>/<request_id>.zip.
@@ -1154,10 +1239,11 @@ def _remove_output_path(path):
         logger.warning("Could not remove displaced output %s: %s", path, exc)
 
 
-def make_zipfile(base_name, base_dir):
+def make_zipfile(base_name, base_dir, exclude=frozenset()):
     """Create a zip file from all the files under 'base_dir'.
 
-    The output zip file will be named 'base_name' + ".zip".
+    The output zip file will be named 'base_name' + ".zip". Top-level files
+    named in ``exclude`` are left out.
 
     *** Modified from shutil.make_archive
     """
@@ -1171,6 +1257,8 @@ def make_zipfile(base_name, base_dir):
         for dirpath, dirnames, filenames in os.walk(base_dir):
             folder = dirpath[length:]
             for name in filenames:
+                if not folder and name in exclude:
+                    continue
                 actual_path = os.path.normpath(os.path.join(dirpath, name))
                 zip_path = os.path.normpath(os.path.join(folder, name))
                 if os.path.isfile(actual_path):

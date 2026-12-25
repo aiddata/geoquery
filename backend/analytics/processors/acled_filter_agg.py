@@ -3,6 +3,7 @@ import sqlite3
 from itertools import product
 
 import geopandas as gpd
+from analytics.processors import sql_filters
 
 
 TABLE_NAME = "acled"
@@ -34,28 +35,6 @@ def _safe_label(value) -> str:
     return s[:32] if len(s) > 32 else s
 
 
-def _to_sql_literal(v) -> str:
-    """Return a SQL literal for v, emitting 0/1 for Python booleans."""
-    if isinstance(v, bool):
-        return str(int(v))
-    return "'" + str(v).replace("'", "''") + "'"
-
-
-def _build_clauses(filters_agg: dict) -> list[str]:
-    """Build SQL WHERE clauses for aggregate=True filters."""
-    clauses = []
-    for key, value in filters_agg.items():
-        if value["type"] == "range":
-            start, end = value["start"], value["end"]
-            clauses.append(f'"{key}" >= {start}')
-            clauses.append(f'"{key}" <= {end}')
-        elif value["type"] == "categorical":
-            selected = value["selected"]
-            if not selected:
-                continue
-            placeholders = ", ".join(_to_sql_literal(v) for v in selected)
-            clauses.append(f'"{key}" IN ({placeholders})')
-    return clauses
 
 
 def acled_dynamic_filter_and_agg(feat, dataset_path, name, outcome="event_count", **filters):
@@ -81,7 +60,7 @@ def acled_dynamic_filter_and_agg(feat, dataset_path, name, outcome="event_count"
             elif value["type"] == "range":
                 agg_filters[key] = value
 
-    base_clauses = _build_clauses(agg_filters)
+    base_clauses = sql_filters.where_clauses(agg_filters)
     if feat is not None:
         bbox = _bbox_clause(dataset_path, feat)
         if bbox:
@@ -106,7 +85,7 @@ def acled_dynamic_filter_and_agg(feat, dataset_path, name, outcome="event_count"
         combo_clauses = list(base_clauses)
         label_parts = []
         for key, val in zip(keys, combo):
-            combo_clauses.append(f'"{key}" = {_to_sql_literal(val)}')
+            combo_clauses.append(sql_filters.equals_clause(key, val))
             label_parts.append(_safe_label(val))
 
         sql = f"SELECT * FROM {TABLE_NAME}"

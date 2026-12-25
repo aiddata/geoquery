@@ -39,10 +39,14 @@ class GistExporter:
     _COLAB_BASE = "https://colab.research.google.com/gist"
     _MOLAB_BASE = "https://molab.marimo.io/new/wasm"
 
-    def __init__(self, request_id: str, request_name: str, download_url: str):
+    def __init__(
+        self, request_id: str, request_name: str, download_url: str, features_url: str
+    ):
         self.request_id = request_id
         self.request_name = request_name or f"Request {request_id[:8]}"
         self.download_url = download_url
+        # The boundaries GeoPackage, downloaded separately from the zip
+        self.features_url = features_url
 
     def export(self, fmt: str) -> str:
         if fmt == "colab":
@@ -90,6 +94,7 @@ class GistExporter:
             "REQUEST_ID": self.request_id,
             "REQUEST_NAME": self._display_name(),
             "DOWNLOAD_URL": self.download_url,
+            "FEATURES_URL": self.features_url,
             "DATE": date.today().isoformat(),
         }
         notebook = json.loads((TEMPLATES_DIR / "colab_template.ipynb").read_text())
@@ -98,13 +103,14 @@ class GistExporter:
         return json.dumps(notebook, indent=1, ensure_ascii=False)
 
     def _render_marimo(self) -> str:
-        # The template holds REQUEST_NAME and DOWNLOAD_URL as bare Python
+        # The template holds REQUEST_NAME and the URLs as bare Python
         # expressions, so repr() yields a literal that cannot end its string
         # early. REQUEST_ID (a UUID) and DATE are server-generated.
         values = {
             "REQUEST_ID": self.request_id,
             "REQUEST_NAME": repr(self._display_name()),
             "DOWNLOAD_URL": repr(self.download_url),
+            "FEATURES_URL": repr(self.features_url),
             "DATE": date.today().isoformat(),
         }
         return self._fill((TEMPLATES_DIR / "marimo_template.py").read_text(), values)

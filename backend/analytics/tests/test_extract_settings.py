@@ -94,6 +94,17 @@ class BeatScheduleTests(SimpleTestCase):
             self.assertIn(name, schedule)
         self.assertGreater(settings.CELERY_RESULT_EXPIRES, 0)
 
+    def test_reapers_run_on_the_clock(self):
+        # An interval counts from Beat's start, so every deploy pushes it back;
+        # a crontab costs a restart at most one tick.
+        from celery.schedules import crontab
+
+        schedule = settings.CELERY_BEAT_SCHEDULE
+        for name in ("free-stale-processing-tasks", "manage-processing-task-errors",
+                     "reset-stale-requests"):
+            with self.subTest(name=name):
+                self.assertIsInstance(schedule[name]["schedule"], crontab)
+
     def test_every_scheduled_task_is_registered(self):
         # A task module missing from analytics/tasks/__init__.py is dropped by
         # every worker with a KeyError (database.md section 8).

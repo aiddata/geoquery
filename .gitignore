@@ -15,9 +15,9 @@ build/
 /old/
 k8s/helm_chart/extra_templates/old/
 /results/
-results
+/results
 /requests/
-requests
+/requests
 /site/
 postgres/
 .agent/
@@ -29,3 +29,12 @@ manage_secrets.sh
 # Signing keys and local key material
 .dev/
 *.pem
+
+# Generated nightly in the cluster and fetched by the docs workflow
+# (.github/scripts/fetch_data_docs.py); run that script to preview locally.
+/docs/data_documentation/datasets/
+/docs/data_documentation/boundaries/
+/.github/scripts/__pycache__/
+# The app's service notice, written by .github/scripts/status_banner.py
+/overrides/partials/status-banner.html
+.superpowers/

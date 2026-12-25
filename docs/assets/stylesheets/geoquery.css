@@ -1,0 +1,1151 @@
+/*
+ * GeoQuery design system (design-system.md) applied to the Zensical theme.
+ *
+ * Zensical switches themes with data-md-color-scheme="default" | "slate",
+ * so the dark tokens key on that attribute rather than data-theme.
+ *
+ * Zensical's root font size is 20px (125%), growing to 137.5% and 150% on
+ * wide screens. Sizes below are design-system pixel values divided by 20,
+ * so 17px body text is .85rem and still scales with the theme.
+ */
+
+/* Noto Sans is the interface face (§8). Barlow and the code face are loaded
+   by Zensical from [project.theme.font] in zensical.toml. */
+@import url("https://fonts.googleapis.com/css2?family=Noto+Sans:wght@700&display=fallback");
+
+/* ---------------------------------------------------------------------------
+   a. Tokens (§6, §7, §8)
+   ------------------------------------------------------------------------ */
+
+:root,
+[data-md-color-scheme="default"] {
+  /* Surfaces */
+  --background: #f3f5f4;
+  --card: #ffffff;
+  --band: #eaefed;
+  --muted: #eaefed;
+  --menu-hover: #eaefed;           /* the app's --accent */
+  --card-shadow: 0 1px 2px rgba(0,35,27,.06), 0 6px 16px -8px rgba(0,35,27,.14);
+  --radius: 6px;
+  --radius-card: 10px;
+
+  /* Text */
+  --foreground: #00231b;
+  --muted-foreground: #495965;
+  --eyebrow: #806536;
+  --danger-text: #b3122a;
+
+  /* Lines and controls */
+  --border: #d8dcdb;
+  --input: #7b8985;
+
+  /* Actions */
+  --primary: #00795e;
+  --primary-foreground: #ffffff;
+  --primary-hover: #00664f;
+  --ring: #00795e;
+  --link: #00795e;
+  --link-hover: #00664f;
+
+  /* Always-dark bands */
+  --hero-bg: #00231b;
+  --footer-bg: #00231b;
+
+  /* Status (§7, §11) */
+  --alert-bg: #e9f4e6;
+  --warning-bg: #f5f0e7;
+  --danger-bg: #f9ecee;
+  --status-done: #00664f;
+  --status-pending: #806536;
+
+  /* Brand constants */
+  --forest: #00231b; --emerald: #00795e; --gold: #b79257;
+  --teal: #00b18f; --sage: #b8ddb1; --sky: #70cacb;
+  --leaf: #67963a; --lemon: #d6c152; --sage-gray: #70a095;
+  --cream: #fcfbfa; --silver: #d8dcdb; --pewter: #7b8985;
+  --forest-deep: #001a14; --forest-card: #123a30;
+
+  /* Typefaces (§8) */
+  --font-heading: "Avenir Next", Avenir, "Helvetica Neue", Helvetica, Arial, Roboto, sans-serif;
+  --font-body: "Barlow", "DIN Next", "DIN Alternate", "Helvetica Neue", Arial, sans-serif;
+  --font-ui: "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+}
+
+[data-md-color-scheme="slate"] {
+  --background: #00231b;
+  --card: #123a30;
+  --band: #001a14;
+  --muted: #0c3027;
+  --menu-hover: #3d5c52;
+  --card-shadow: inset 0 1px 0 rgba(255,255,255,.05), 0 1px 2px rgba(0,0,0,.35), 0 8px 20px -10px rgba(0,0,0,.6);
+  --foreground: #fcfbfa;
+  --muted-foreground: #d8dcdb;
+  --eyebrow: #c9aa76;
+  --danger-text: #ff9aa6;
+  --border: #3d5c52;
+  --input: #70a095;
+  --primary: #b79257;
+  --primary-foreground: #00231b;
+  --primary-hover: #c9aa76;
+  --ring: #b79257;
+  --link: #b8ddb1;
+  --link-hover: #ffffff;
+  --footer-bg: #001a14;
+  --alert-bg: #0c3027;
+  --warning-bg: #0c3027;
+  --danger-bg: #0c3027;
+  --status-done: #b8ddb1;
+  --status-pending: #c9aa76;
+}
+
+/* ---------------------------------------------------------------------------
+   b. Map the tokens onto Zensical's variables
+   ------------------------------------------------------------------------ */
+
+[data-md-color-scheme="default"],
+[data-md-color-scheme="slate"] {
+  --md-default-bg-color: var(--background);
+  --md-default-bg-color--light: var(--background);
+  --md-default-fg-color: var(--foreground);
+  --md-default-fg-color--light: var(--muted-foreground);
+  --md-default-fg-color--lighter: var(--input);
+  --md-default-fg-color--lightest: var(--border);
+
+  --md-primary-fg-color: var(--primary);
+  --md-primary-fg-color--light: var(--primary-hover);
+  --md-primary-fg-color--dark: var(--primary-hover);
+  --md-primary-bg-color: var(--primary-foreground);
+  --md-primary-bg-color--light: var(--primary-foreground);
+
+  --md-accent-fg-color: var(--link-hover);
+  --md-accent-fg-color--transparent: var(--muted);
+  --md-accent-bg-color: var(--primary-foreground);
+  --md-accent-bg-color--light: var(--primary-foreground);
+
+  --md-typeset-color: var(--foreground);
+  --md-typeset-a-color: var(--link);
+  --md-typeset-table-color: var(--border);
+  --md-typeset-table-color--light: var(--muted);
+
+  --md-code-fg-color: var(--foreground);
+  --md-code-bg-color: var(--muted);
+  --md-code-bg-color--light: var(--muted);
+  --md-code-bg-color--lighter: var(--muted);
+
+  --md-footer-fg-color: var(--cream);
+  --md-footer-fg-color--light: var(--silver);
+  --md-footer-fg-color--lighter: var(--silver);
+  --md-footer-bg-color: var(--footer-bg);
+  --md-footer-bg-color--dark: var(--forest-deep);
+
+  --md-shadow-z1: var(--card-shadow);
+  --md-shadow-z2: var(--card-shadow);
+  --md-shadow-z3: var(--card-shadow);
+
+  --md-admonition-fg-color: var(--foreground);
+  --md-admonition-bg-color: var(--card);
+}
+
+/* The modern variant's RGB-triplet tokens */
+[data-md-color-scheme="default"] {
+  --color-foreground: 0 35 27;          /* forest */
+  --color-background: 243 245 244;      /* mist */
+  --color-background-subtle: 234 239 237; /* haze */
+  --color-backdrop: 0 35 27;
+}
+[data-md-color-scheme="slate"] {
+  --color-foreground: 252 251 250;      /* cream */
+  --color-background: 0 35 27;          /* forest */
+  --color-background-subtle: 12 48 39;  /* forest-muted */
+  --color-backdrop: 0 26 20;            /* forest-deep */
+}
+
+/* Code highlighting, checked against --md-code-bg-color (§4: 4.5:1 or better).
+   Light on haze #eaefed, dark on forest-muted #0c3027. */
+[data-md-color-scheme="default"] {
+  --md-code-hl-number-color: #b3122a;   /* danger, 5.9 */
+  --md-code-hl-special-color: #a8124a;  /* 6.3 */
+  --md-code-hl-function-color: #7d2f8e; /* 6.8 */
+  --md-code-hl-constant-color: #5640b8; /* 6.4 */
+  --md-code-hl-keyword-color: #2f5aa8;  /* 5.7 */
+  --md-code-hl-string-color: #00664f;   /* emerald-dark, 6.0 */
+  --md-code-hl-comment-color: var(--muted-foreground);
+  --md-code-hl-operator-color: var(--muted-foreground);
+  --md-code-hl-punctuation-color: var(--muted-foreground);
+  --md-code-hl-generic-color: var(--muted-foreground);
+  --md-code-hl-variable-color: var(--muted-foreground);
+}
+[data-md-color-scheme="slate"] {
+  --md-code-hl-number-color: #ff9aa6;   /* 7.1 */
+  --md-code-hl-special-color: #f4a6c8;  /* 7.6 */
+  --md-code-hl-function-color: #d9a6e6; /* 7.2 */
+  --md-code-hl-constant-color: #b8b0f0; /* 7.2 */
+  --md-code-hl-keyword-color: #9cc0f2;  /* 7.7 */
+  --md-code-hl-string-color: #b8ddb1;   /* sage, 9.5 */
+  --md-code-hl-comment-color: var(--muted-foreground);
+  --md-code-hl-operator-color: var(--muted-foreground);
+  --md-code-hl-punctuation-color: var(--muted-foreground);
+  --md-code-hl-generic-color: var(--muted-foreground);
+  --md-code-hl-variable-color: var(--muted-foreground);
+}
+
+/* ---------------------------------------------------------------------------
+   c. Typography (§8)
+   ------------------------------------------------------------------------ */
+
+body,
+input {
+  font-family: var(--font-body);
+}
+
+.md-typeset {
+  font-size: .85rem;              /* 17px body */
+  line-height: 1.6;
+  letter-spacing: normal;
+}
+
+.md-typeset h1,
+.md-typeset h2,
+.md-typeset h3,
+.md-typeset h4 {
+  font-family: var(--font-heading);
+  font-weight: 700;
+  color: var(--foreground);
+  text-wrap: balance;
+}
+.md-typeset h1 { font-size: clamp(1.5rem, 4vw, 2.1rem); line-height: 1.12; letter-spacing: -.01em; }
+.md-typeset h2 { font-size: 1.4rem;   line-height: 1.2;  letter-spacing: normal; }
+.md-typeset h3 { font-size: 1rem;     line-height: 1.3;  letter-spacing: normal; }
+.md-typeset h4 { font-size: .85rem;   line-height: 1.4;  letter-spacing: normal; }
+
+.md-typeset p,
+.md-typeset li {
+  text-wrap: pretty;
+}
+
+/* §8 rule 5: running text at 65 characters or fewer */
+.md-typeset > p,
+.md-typeset > ul,
+.md-typeset > ol,
+.md-typeset > dl,
+.md-typeset > blockquote {
+  max-width: 65ch;
+}
+
+/* Interface labels use Noto Sans 700 */
+.md-typeset .md-button,
+.md-typeset table:not([class]) th,
+.md-typeset .tabbed-labels > label,
+.md-tag {
+  font-family: var(--font-ui);
+  font-weight: 700;
+}
+
+/* §8 rule 2: 400 for reading, 700 for emphasis; no 500 */
+.md-nav__link--active,
+.md-typeset strong,
+.md-typeset b {
+  font-weight: 700;
+}
+
+/* Tables (§8 chart/table label, rule 7) */
+.md-typeset table:not([class]) {
+  font-size: .7rem;               /* 14px */
+  font-variant-numeric: tabular-nums;
+}
+.md-typeset table:not([class]) th {
+  font-size: .65rem;              /* 13px */
+}
+
+/* Nothing below 13px (§8 Accessibility) */
+.md-typeset .admonition,
+.md-typeset details {
+  font-size: .8rem;               /* 16px */
+}
+.md-nav,
+.md-typeset .tabbed-labels > label,
+.md-search__button {
+  font-size: .7rem;               /* 14px */
+}
+.md-copyright,
+.md-typeset small,
+.md-typeset .footnote {
+  font-size: .65rem;              /* 13px */
+}
+
+/* ---------------------------------------------------------------------------
+   d. Surfaces and always-dark bands (§2)
+   ------------------------------------------------------------------------ */
+
+/* Header: the app's (frontend/src/lib/components/layout/Header.svelte), on
+   overrides/partials/header.html. A card-coloured bar the full width of the
+   window, with the gold rule where it meets the page. Its sizes are the
+   app's, in px / 20: one line of the app's body text (--lh) is 27.2px. */
+:root {
+  --gq-lh: 1.36rem;
+  --gq-header-height: calc(3 * var(--gq-lh) + 3px);
+}
+.md-header.gq-header {
+  color: var(--foreground);
+  background-color: var(--card);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-bottom: 3px solid var(--gold);
+  box-shadow: var(--card-shadow);
+}
+.gq-header__inner {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  min-height: calc(3 * var(--gq-lh));
+  padding: 0 .8rem;
+}
+/* The sidebars stick below the taller header where they sit beside the page
+   (narrower, the menu is a panel over it, and the theme places it), and
+   anchors land below the header */
+@media screen and (min-width: 60em) {
+  .md-sidebar--secondary {
+    top: var(--gq-header-height);
+  }
+}
+@media screen and (min-width: 76.25em) {
+  .md-sidebar--primary {
+    top: var(--gq-header-height);
+  }
+}
+/* Selected text in W&M Gold with dark green text, in both themes, as in the
+   app. The literal: --gold is only defined for the light scheme here. */
+::selection {
+  background-color: #b79257;
+  color: #00231b;
+}
+
+html {
+  scroll-padding-top: var(--gq-header-height);
+}
+/* The theme raises the root size on wide windows (137.5% from 100em, 150%
+   from 125em), which would grow this header past the app's. The app's sizes
+   don't scale with the window, so the docs keep the 20px root throughout. */
+@media screen and (min-width: 100em) {
+  html {
+    font-size: 125%;
+  }
+}
+
+/* The menu button at the far right, after Account, where the app has its
+   own; 8px from Account, as there */
+.gq-header .gq-header__drawer {
+  order: 1;
+  margin-left: -.2rem;
+}
+
+.gq-header__brand {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: .6rem;
+  margin-right: auto;
+}
+.gq-header__brand img {
+  display: block;
+  width: auto;
+}
+.gq-header__home img {
+  height: calc(1.7 * var(--gq-lh));
+}
+.gq-header__logo-dark,
+[data-md-color-scheme="slate"] .gq-header__logo-light {
+  display: none !important;
+}
+[data-md-color-scheme="slate"] .gq-header__logo-dark {
+  display: block !important;
+}
+@media screen and (max-width: 47.9375em) {
+  .gq-header__home img {
+    height: calc(1.4 * var(--gq-lh));
+  }
+}
+
+/* The sections: the app's ghost buttons, divided by thin rules. Shown where
+   the sidebar is; below that they are in the drawer. */
+.gq-header__nav {
+  display: none;
+  align-items: center;
+  gap: .2rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+@media screen and (min-width: 76.25em) {
+  .gq-header__nav {
+    display: flex;
+  }
+}
+.gq-header__nav li {
+  display: flex;
+  align-items: center;
+  gap: .2rem;
+  margin: 0;
+}
+.gq-header__nav li + li::before {
+  content: "";
+  width: 1px;
+  height: 1rem;
+  background: var(--border);
+}
+.gq-header__link {
+  display: inline-flex;
+  align-items: center;
+  height: 1.8rem;
+  padding: 0 .8rem;
+  border-radius: var(--radius);
+  font-family: var(--font-ui);
+  font-size: .7rem;               /* 14px */
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--foreground);
+  text-decoration: none;
+  transition: background-color .15s;
+}
+.gq-header__link:hover {
+  color: var(--foreground);
+  background: var(--muted);
+}
+/* The section you're in: the gold underline the footer's links use */
+.gq-header__link[aria-current] {
+  text-decoration: underline;
+  text-decoration-color: var(--gold);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+}
+
+.gq-header__tools {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: .2rem;
+}
+.gq-header .md-header__button {
+  margin: 0;
+  color: var(--foreground);
+}
+.gq-header .md-header__button:hover {
+  opacity: 1;
+  background: var(--muted);
+  border-radius: var(--radius);
+}
+.gq-header .md-search__button {
+  color: var(--muted-foreground);
+  background-color: var(--background);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.gq-header .md-search__button:hover {
+  color: var(--foreground);
+  border-color: var(--input);
+}
+.gq-header .md-search__button::before {  /* the magnifier icon */
+  background-color: currentColor;
+}
+.gq-header .md-search__button::after {   /* the "Ctrl+K" chip */
+  top: .3rem;
+  font-size: .65rem;              /* 13px */
+  color: var(--muted-foreground);
+  background: var(--card);
+}
+
+/* Search: the theme's button is hidden (its dialog and Ctrl+K stay); a box
+   opens it (assets/javascripts/header.js). On wide screens it's at the top
+   of the sidebar (overrides/partials/nav.html); narrower, where the sidebar
+   is the menu, it's at the top of the page. */
+.gq-header .md-search {
+  display: none;
+}
+/* 36px tall, the header links' height. At the top of the page it takes the
+   full width on phones, where a big target helps, and 300px from there up to
+   the sidebar width; in the sidebar it fills the sidebar. */
+.gq-page-search {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  width: 100%;
+  height: 1.8rem;
+  margin: 0 0 1.2rem;
+  padding: 0 .6rem;
+  font-family: var(--font-ui);
+  font-size: .7rem;               /* 14px */
+  color: var(--muted-foreground);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-weight: 400;
+  cursor: text;
+  transition: border-color .15s;
+}
+.gq-page-search:hover {
+  color: var(--foreground);
+  border-color: var(--input);
+}
+.gq-page-search svg {
+  width: .85rem;
+  height: .85rem;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+}
+.gq-page-search__text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gq-page-search .gq-page-search__key {
+  white-space: nowrap;
+}
+/* In the sidebar, the theme's nav styles (bold, centered) would reach it */
+@media screen and (min-width: 30em) {
+  .md-content .gq-page-search {
+    max-width: 15rem;
+  }
+}
+.gq-page-search--nav {
+  display: none;
+  font-weight: 400;
+  line-height: normal;
+}
+@media screen and (min-width: 76.25em) {
+  .gq-page-search--nav {
+    display: flex;
+    width: calc(100% - 1.2rem);           /* a button shrinks to its label otherwise */
+    margin: 0 .6rem .8rem;
+  }
+  .md-content .gq-page-search {
+    display: none;
+  }
+}
+/* Scoped to the box, so the theme's kbd styles (and the blog's, which hide
+   them) don't reach it */
+.gq-page-search .gq-page-search__key {
+  display: inline-block;
+  margin-left: auto;
+  font-weight: 400;
+  line-height: 1.4;
+  padding: .05rem .35rem;
+  font-family: var(--font-ui);
+  font-size: .65rem;              /* 13px */
+  color: var(--muted-foreground);
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) - 2px);
+  box-shadow: none;
+}
+/* No keyboard on touch screens, so no shortcut */
+@media (hover: none) and (pointer: coarse) {
+  .gq-page-search .gq-page-search__key {
+    display: none;
+  }
+}
+/* The theme's own toggle is replaced by the Account menu's Theme items */
+.gq-header .md-header__option {
+  display: none;
+}
+
+/* Account: the app's menu (UserMenu.svelte), as a <details> */
+.gq-account {
+  position: relative;
+}
+.gq-account__button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: var(--radius);
+  font-family: var(--font-ui);
+  font-size: .7rem;               /* 14px */
+  font-weight: 700;
+  color: var(--foreground);
+  cursor: pointer;
+  list-style: none;
+  transition: background-color .15s;
+}
+.gq-account__button::-webkit-details-marker {
+  display: none;
+}
+/* The app's ghost button: --accent on hover, none while its menu is open */
+.gq-account__button:hover {
+  background: var(--menu-hover);
+}
+.gq-account[open] .gq-account__button {
+  background: none;
+}
+.gq-account svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+}
+/* As in the app: the label from tablet width up, the icon alone below */
+@media screen and (max-width: 29.9375em) {
+  .gq-account__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+}
+
+/* The menu and its Theme submenu, measured from the app's dropdown
+   (components/ui/dropdown-menu): Barlow 14px, 4px 6px items, a 10px card
+   with a hairline ring */
+.gq-account__menu,
+.gq-account__panel {
+  padding: 4px;
+  background: var(--popover, var(--card));
+  border-radius: var(--radius-card);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--foreground) 10%, transparent), var(--card-shadow);
+}
+.gq-account__menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 10;
+  width: 224px;                   /* the app's w-56 */
+}
+.gq-account__menu hr {
+  margin: 4px -4px;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+.gq-account__item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.45;
+  text-align: left;
+  color: var(--foreground);
+  text-decoration: none;
+  cursor: default;
+}
+.gq-account__item:hover,
+.gq-account__item:focus-visible,
+.gq-account__sub-trigger[aria-expanded="true"] {
+  color: var(--foreground);
+  background: var(--menu-hover);
+  outline: none;
+}
+.gq-account__email {
+  display: block;
+  padding: 4px 6px;
+  overflow: hidden;
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Theme: the row shows the theme in use and opens the three choices beside
+   the menu, on hover or a click */
+.gq-account__sub {
+  position: relative;
+}
+.gq-account__current {
+  display: none;
+}
+body:has(#__palette_0:checked) .gq-account__current[data-palette="0"],
+body:has(#__palette_1:checked) .gq-account__current[data-palette="1"],
+body:has(#__palette_2:checked) .gq-account__current[data-palette="2"] {
+  display: inline-flex;
+}
+.gq-account__value {
+  margin-left: auto;
+  font-size: 13px;                /* the app's text-xs */
+  color: var(--muted-foreground);
+}
+/* Both pushed right, as in the app, so the value sits between */
+.gq-account__sub-trigger > svg:last-child {
+  margin-left: auto;
+}
+.gq-account__submenu {
+  position: absolute;
+  top: -4px;
+  right: 100%;
+  display: none;
+  padding-right: 4px;             /* the app's gap, kept hoverable */
+}
+.gq-account__sub.is-open .gq-account__submenu {
+  display: block;
+}
+@media (hover: hover) {
+  .gq-account__sub:hover .gq-account__submenu {
+    display: block;
+  }
+}
+.gq-account__panel {
+  width: 160px;                   /* the app's w-40 */
+}
+.gq-account__theme {
+  position: relative;
+  padding-right: 32px;
+}
+.gq-account__check {
+  position: absolute;
+  right: 8px;
+  display: none;
+}
+body:has(#__palette_0:checked) .gq-account__theme[for="__palette_0"] .gq-account__check,
+body:has(#__palette_1:checked) .gq-account__theme[for="__palette_1"] .gq-account__check,
+body:has(#__palette_2:checked) .gq-account__theme[for="__palette_2"] .gq-account__check {
+  display: flex;
+}
+/* No room beside the menu on a phone: the choices open below the row */
+@media screen and (max-width: 29.9375em) {
+  .gq-account__submenu {
+    position: static;
+    padding: 0 0 0 16px;
+  }
+  .gq-account__panel {
+    width: auto;
+    padding: 0;
+    box-shadow: none;
+  }
+  .gq-account__sub:hover .gq-account__submenu {
+    display: none;
+  }
+  .gq-account__sub.is-open .gq-account__submenu {
+    display: block;
+  }
+}
+
+/* Footer: --footer-bg with the gold rule */
+.md-footer {
+  color: var(--cream);
+  background-color: var(--footer-bg);
+  border-top: 4px solid var(--gold);
+}
+.md-footer-meta {
+  background-color: var(--footer-bg);
+}
+.md-copyright,
+.md-copyright__highlight {
+  color: var(--silver);
+}
+html .md-footer-meta.md-typeset a:not(:focus, :hover),
+.md-footer a,
+.md-footer-meta a {
+  color: var(--cream);
+}
+.md-footer a:hover,
+.md-footer a:focus-visible,
+.md-footer-meta a:hover,
+.md-footer-meta a:focus-visible {
+  color: var(--cream);
+  opacity: 1;
+  text-decoration: underline;
+  text-decoration-color: var(--gold);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+
+/* Cards: code blocks, admonitions, tabbed blocks, tables */
+.md-typeset pre > code,
+.md-typeset .admonition,
+.md-typeset details,
+.md-typeset .tabbed-set,
+.md-typeset table:not([class]) {
+  border: none;
+  border-radius: var(--radius-card);
+  box-shadow: var(--card-shadow);
+}
+.md-typeset .admonition,
+.md-typeset details,
+.md-typeset table:not([class]) {
+  background-color: var(--card);
+}
+.md-typeset .tabbed-set {
+  padding: 0 .8rem;
+  background-color: var(--card);
+}
+.md-typeset .tabbed-set pre > code {
+  box-shadow: none;
+}
+
+/* §2: no divider lines between sections; space instead */
+.md-typeset hr {
+  border-bottom: none;
+  margin: 2em 0;
+}
+
+/* ---------------------------------------------------------------------------
+   e. Interactive (§3)
+   ------------------------------------------------------------------------ */
+
+.md-typeset a {
+  color: var(--link);
+}
+.md-typeset a:hover {
+  color: var(--link-hover);
+}
+
+/* Buttons: 6px radius, primary per §3, plain button as outline */
+.md-typeset .md-button {
+  color: var(--foreground);
+  background-color: transparent;
+  border: 1px solid var(--input);
+  border-radius: var(--radius);
+  font-size: .7rem;               /* 14px */
+  line-height: 1.3;
+}
+.md-typeset .md-button:hover,
+.md-typeset .md-button:focus {
+  color: var(--foreground);
+  background-color: var(--muted);
+  opacity: 1;
+}
+.md-typeset .md-button--primary {
+  color: var(--primary-foreground);
+  background-color: var(--primary);
+  border-color: var(--primary);
+}
+.md-typeset .md-button--primary:hover,
+.md-typeset .md-button--primary:focus {
+  color: var(--primary-foreground);
+  background-color: var(--primary-hover);
+  border-color: var(--primary-hover);
+  opacity: 1;
+}
+
+/* Focus ring: 2px, offset 2px, emerald on light and gold on dark (§3).
+   Zensical uses both :focus-visible and a .focus-visible polyfill class. */
+:focus-visible,
+.focus-visible {
+  outline: 2px solid var(--ring) !important;
+  outline-offset: 2px !important;
+}
+.md-footer :focus-visible,
+.md-footer .focus-visible,
+.md-footer-meta :focus-visible,
+.md-footer-meta .focus-visible {
+  outline-color: var(--gold) !important;
+}
+
+/* ---------------------------------------------------------------------------
+   f. Admonitions use the status vocabulary (§11)
+   ------------------------------------------------------------------------ */
+
+.md-typeset :is(.note, .info, .tip, .abstract, .success, .example, .question, .quote):is(.admonition, details) {
+  background-color: var(--alert-bg);
+}
+.md-typeset :is(.note, .info, .tip, .abstract, .success, .example, .question, .quote) > :is(.admonition-title, summary) {
+  color: var(--status-done);
+}
+.md-typeset :is(.note, .info, .tip, .abstract, .success, .example, .question, .quote) > :is(.admonition-title, summary)::before,
+.md-typeset :is(.note, .info, .tip, .abstract, .success, .example, .question, .quote) > summary::after {
+  background-color: var(--status-done);
+}
+
+.md-typeset .warning:is(.admonition, details) {
+  background-color: var(--warning-bg);
+}
+.md-typeset .warning > :is(.admonition-title, summary) {
+  color: var(--status-pending);
+}
+.md-typeset .warning > :is(.admonition-title, summary)::before,
+.md-typeset .warning > summary::after {
+  background-color: var(--status-pending);
+}
+
+.md-typeset :is(.danger, .failure, .bug):is(.admonition, details) {
+  background-color: var(--danger-bg);
+}
+.md-typeset :is(.danger, .failure, .bug) > :is(.admonition-title, summary) {
+  color: var(--danger-text);
+}
+.md-typeset :is(.danger, .failure, .bug) > :is(.admonition-title, summary)::before,
+.md-typeset :is(.danger, .failure, .bug) > summary::after {
+  background-color: var(--danger-text);
+}
+
+/* ---------------------------------------------------------------------------
+   g. Accessibility modes (§5)
+   ------------------------------------------------------------------------ */
+
+@media (prefers-contrast: more) {
+  [data-md-color-scheme="default"] {
+    --muted-foreground: #2e3b44;
+    --link: #00664f;
+    --eyebrow: #5c4100;
+    --input: #00231b;
+  }
+  [data-md-color-scheme="slate"] {
+    --muted-foreground: #eef0ef;
+    --link: #d4ecd0;
+    --eyebrow: #e0cba6;
+    --input: #b8ddb1;
+  }
+  .md-typeset a,
+  .md-nav__link,
+  .md-footer a {
+    text-decoration: underline;
+  }
+  .md-typeset pre > code,
+  .md-typeset .admonition,
+  .md-typeset details,
+  .md-typeset .tabbed-set,
+  .md-typeset table:not([class]) {
+    border: 1px solid var(--input);
+    box-shadow: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .md-typeset pre > code,
+  .md-typeset .admonition,
+  .md-typeset details,
+  .md-typeset .tabbed-set,
+  .md-typeset table:not([class]),
+  .md-typeset .md-button,
+  .md-header .md-search__button {
+    border: 1px solid CanvasText;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0s !important;
+    animation-duration: 0s !important;
+  }
+}
+
+/* "Open GeoQuery": above each page's table of contents
+   (overrides/partials/toc.html), and at the top of the menu on tablets and
+   phones (overrides/partials/nav.html), where the table of contents' one is
+   hidden. A primary-coloured block so it reads as the way out of the docs
+   and into the app. */
+.gq-app-link {
+  display: flex;
+  flex-direction: column;
+  gap: .1rem;
+  margin: 0 .6rem 1rem;
+  padding: .5rem .7rem;
+  color: var(--primary-foreground);
+  background-color: var(--primary);
+  border-radius: var(--radius);
+  text-decoration: none;
+}
+.gq-app-link:hover,
+.gq-app-link:focus-visible {
+  color: var(--primary-foreground);
+  background-color: var(--primary-hover);
+}
+.gq-app-link:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.gq-app-link__label {
+  font-family: "Noto Sans", sans-serif;
+  font-weight: 700;
+  font-size: .7rem;               /* 14px */
+}
+.gq-app-link__label::after {
+  content: " →";
+}
+.gq-app-link__hint {
+  font-size: .6rem;               /* 12px */
+  opacity: .9;
+}
+
+/* Filter box above the generated Datasets and Boundaries index tables
+   (assets/javascripts/table-filter.js). */
+.md-typeset .gq-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem .8rem;
+  margin: 1rem 0;
+}
+
+.md-typeset .gq-filter input {
+  flex: 1 1 16rem;
+  max-width: 28rem;
+  padding: .4rem .6rem;
+  border: 1px solid var(--input);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--foreground);
+  font: inherit;
+  font-size: .8rem;
+}
+
+.md-typeset .gq-filter input:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.md-typeset .gq-filter-count {
+  color: var(--muted-foreground);
+  font-size: .7rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------------------------
+   Menu panel (GEO-185): below the width where the sidebar shows, the drawer
+   is the app's menu panel (frontend/src/lib/components/layout/Header.svelte):
+   288px from the right, on the card colour, headed "Menu" with a close
+   button, with Home, About, Docs and Updates in the app's link style and the
+   page dimmed behind it. overrides/partials/nav.html has the markup.
+   ------------------------------------------------------------------------ */
+.gq-menu__title,
+.gq-menu__home {
+  display: none;
+}
+@media screen and (max-width: 76.234375em) {
+  [dir] .md-sidebar--primary {
+    top: 0;
+    left: auto;
+    right: -14.4rem;
+    width: 14.4rem;
+    max-width: 85vw;
+    height: 100%;
+    background-color: var(--card);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-radius: 0;
+    border-left: 1px solid var(--border);
+  }
+  [dir] [data-md-toggle=drawer]:checked ~ .md-container .md-sidebar--primary {
+    transform: translateX(-14.4rem);
+    box-shadow: var(--card-shadow);
+  }
+  .md-overlay {
+    background-color: rgb(0 35 27 / .6);   /* the app's bg-forest/60 */
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .md-nav--primary .md-nav__title.gq-menu__title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 2.8rem;                        /* 56px */
+    padding: 0 .6rem 0 .8rem;
+    font-family: var(--font-heading);
+    font-size: .75rem;                     /* 15px */
+    font-weight: 700;
+    color: var(--foreground);
+    background: var(--card);
+    border-bottom: 1px solid var(--border);
+    box-shadow: none;
+  }
+  .gq-menu__close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.6rem;
+    height: 1.6rem;
+    border-radius: var(--radius);
+    color: var(--muted-foreground);
+  }
+  .gq-menu__close:hover {
+    color: var(--foreground);
+    background: var(--muted);
+  }
+  .gq-menu__close svg {
+    width: .8rem;
+    height: .8rem;
+    fill: none;
+    stroke: currentColor;
+  }
+  .md-nav--primary > .md-nav__list {
+    padding: .4rem 0;
+  }
+  .gq-menu__home {
+    display: block;
+  }
+  /* The four items: the app's links, 44px rows */
+  .md-nav--primary > .md-nav__list > .md-nav__item > .md-nav__link,
+  .md-nav--primary > .md-nav__list > .md-nav__item > .md-nav__container > a.md-nav__link {
+    display: flex;
+    align-items: center;
+    min-height: 2.2rem;
+    margin: 0;
+    padding: 0 .8rem;
+    font-family: var(--font-ui);
+    font-size: .7rem;                      /* 14px */
+    font-weight: 700;
+    color: var(--foreground);
+  }
+  .md-nav--primary > .md-nav__list > .md-nav__item > .md-nav__container {
+    margin: 0;
+    padding: 0;
+    background: none;
+  }
+  .md-nav--primary > .md-nav__list > .md-nav__item > .md-nav__link:hover,
+  .md-nav--primary > .md-nav__list > .md-nav__item > .md-nav__container:hover {
+    background: var(--muted);
+  }
+  /* Updates is the one item that's a page, not a section. On that page the
+     theme puts a toggle for its "On this page" list, named like the page,
+     before the page's link; the rule above showed both, so Updates appeared
+     twice. Keep the link, as on the other items. */
+  .md-nav--primary > .md-nav__list > .md-nav__item > .md-nav__link[for="__toc"],
+  .md-nav--primary > .md-nav__list > .md-nav__item > .md-nav__link[for="__toc"] ~ .md-nav {
+    display: none;
+  }
+  /* The section you're in: the header's gold underline, not the theme's box */
+  [dir] .md-nav--primary > .md-nav__list > .md-nav__item--active > .md-nav__container,
+  [dir] .md-nav--primary > .md-nav__list > .md-nav__item--active > .md-nav__container > .md-nav__link,
+  [dir] .md-nav--primary > .md-nav__list > .md-nav__item--active > .md-nav__link {
+    background: none;
+  }
+  [dir] .md-nav--primary > .md-nav__list > .md-nav__item--active > .md-nav__container > a.md-nav__link .md-ellipsis,
+  [dir] .md-nav--primary > .md-nav__list > .md-nav__item--active > .md-nav__link .md-ellipsis {
+    text-decoration: underline;
+    text-decoration-color: var(--gold);
+    text-decoration-thickness: 2px;
+    text-underline-offset: 6px;
+    overflow: visible;                     /* or the underline is clipped */
+  }
+  /* Its pages, under it: the body face, regular (the UI face is loaded in
+     bold only) */
+  [dir] .md-nav--primary .md-nav[data-md-level] .md-nav__link,
+  [dir] .md-nav--primary .md-nav[data-md-level] .md-nav__link .md-ellipsis {
+    font-family: var(--md-text-font-family);
+    font-size: .7rem;
+    font-weight: 400;
+    color: var(--foreground);
+  }
+}
+
+/* The repository link, after the pages (overrides/partials/nav.html): last
+   in the menu panel and, on wide screens, at the bottom of the sidebar. The
+   theme hides it there because it puts the link in the header instead, but
+   our header (overrides/partials/header.html) has the app's links instead.
+   Not in the Updates sidebar, which has no pages to follow. */
+.md-nav--primary .md-nav__source {
+  margin: .4rem .6rem .8rem;
+  padding-top: .6rem;
+  border-top: 1px solid var(--border);
+  background: none;
+}
+@media screen and (min-width: 76.25em) {
+  .md-nav--primary .md-nav__source:not(.gq-source--menu-only) {
+    display: block;
+  }
+}

@@ -1,15 +1,22 @@
+from datetime import timedelta
 from unittest import mock
 
 from django.db import IntegrityError
 from django.db.models.expressions import RawSQL
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
-from analytics.models import ExtractTask, ProcessingOption, Request, RequestMap
+from analytics.models import ExtractTask, ProcessingOption, Request, RequestMap, RequestToken
 from analytics.services import materialize_request
 from datasets.models import Dataset, DatasetResource
 from features.models import Feature, FeatMap, FeatureCollection
 
+
+
+def buffer(end):
+    """Options for the fixture dataset's one declared filter."""
+    return {"buffer": {"type": "range", "start": 0, "end": end}}
 
 class RequestViewStandardSubmissionTest(TestCase):
     """RequestView.post's standard (non-custom-boundary) submission path.
@@ -23,7 +30,8 @@ class RequestViewStandardSubmissionTest(TestCase):
 
     def setUp(self):
         self.dataset = Dataset.objects.create(
-            name="ds", path="/data/ds", active=True, public=True
+            name="ds", path="/data/ds", active=True, public=True,
+            other={"filters": {"buffer": {"type": "range", "min": 0, "max": 100}}},
         )
         self.resource = DatasetResource.objects.create(
             dataset=self.dataset, name="ds-r1", path="r1.tif"
@@ -59,6 +67,113 @@ class RequestViewStandardSubmissionTest(TestCase):
             materialize_request(req)
         return resp
 
+    # --- request size limit (GEO-192, accounts.limits) ---------------------
+
+    def two_sets(self):
+        """A second feature, in a second boundary set."""
+        other_fc = FeatureCollection.objects.create(
+            name="fc2", path="/data/fc2", active=True, public=True
+        )
+        other = Feature.objects.create(shape="POINT(1 1)")
+        FeatMap.objects.create(fc=other_fc, geom=other)
+        return other
+
+    @override_settings(REQUEST_MAX_FEATURES=1)
+    def test_over_the_limit_across_sets_is_refused(self):
+        from analytics.models import Request
+
+        other = self.two_sets()
+        resp = self.submit(featureIds=[self.feature.id, other.id])
+
+        self.assertEqual(resp.status_code, 400)
+        body = resp.json()
+        self.assertEqual(body["feature_count"], 2)
+        self.assertEqual(body["max_features"], 1)
+        self.assertIn("one whole boundary set", body["error"])
+        self.assertFalse(Request.objects.exists())
+
+    @override_settings(REQUEST_MAX_FEATURES=1)
+    def test_one_whole_set_is_allowed_however_large(self):
+        second = Feature.objects.create(shape="POINT(2 2)")
+        FeatMap.objects.create(fc=self.fc, geom=second)
+
+        resp = self.submit(featureIds=[self.feature.id, second.id])
+
+        self.assertEqual(resp.status_code, 201)
+
+    @override_settings(REQUEST_MAX_FEATURES=2)
+    def test_up_to_the_limit_across_sets_is_allowed(self):
+        other = self.two_sets()
+
+        resp = self.submit(featureIds=[self.feature.id, other.id])
+
+        self.assertEqual(resp.status_code, 201)
+
+    @override_settings(REQUEST_MAX_FEATURES=1)
+    def test_the_permission_lifts_the_limit(self):
+        from django.contrib.auth import get_user_model
+        from django.contrib.auth.models import Permission
+
+        user = get_user_model().objects.create_user(
+            username="big", email="big@example.com", password="x"
+        )
+        user.user_permissions.add(Permission.objects.get(codename="large_requests"))
+        self.client.force_login(user)
+        other = self.two_sets()
+
+        resp = self.submit(email="big@example.com", featureIds=[self.feature.id, other.id])
+
+        self.assertEqual(resp.status_code, 201)
+
+    # --- whole sets sent as their ids (GEO-225) -------------------------------
+
+    def test_whole_sets_sent_by_id_store_their_feature_list(self):
+        other = self.two_sets()
+        other_fc = FeatMap.objects.get(geom=other).fc
+
+        resp = self.submit(featureIds=[], fcIds=[self.fc.id, other_fc.id])
+
+        self.assertEqual(resp.status_code, 201)
+        req = Request.objects.get(id=resp.json()["id"])
+        self.assertEqual(req.data["feature_ids"], sorted([self.feature.id, other.id]))
+        self.assertEqual(req.data["fc_ids"], [self.fc.id, other_fc.id])
+
+    def test_sets_the_user_cannot_see_add_no_features(self):
+        hidden_fc = FeatureCollection.objects.create(name="hidden", path="/data/h", active=True, public=False)
+        hidden = Feature.objects.create(shape="POINT(3 3)")
+        FeatMap.objects.create(fc=hidden_fc, geom=hidden)
+
+        resp = self.submit(featureIds=[], fcIds=[self.fc.id, hidden_fc.id])
+
+        self.assertEqual(resp.status_code, 201)
+        req = Request.objects.get(id=resp.json()["id"])
+        self.assertEqual(req.data["feature_ids"], [self.feature.id])
+
+    def test_feature_ids_sent_with_a_set_are_kept_as_sent(self):
+        second = Feature.objects.create(shape="POINT(2 2)")
+        FeatMap.objects.create(fc=self.fc, geom=second)
+
+        resp = self.submit(featureIds=[second.id], fcIds=[self.fc.id])
+
+        req = Request.objects.get(id=resp.json()["id"])
+        self.assertEqual(req.data["feature_ids"], [second.id])
+
+    @override_settings(REQUEST_MAX_FEATURES=1)
+    def test_over_the_limit_by_set_ids_is_refused(self):
+        other = self.two_sets()
+        other_fc = FeatMap.objects.get(geom=other).fc
+
+        resp = self.submit(featureIds=[], fcIds=[self.fc.id, other_fc.id])
+
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.json()["feature_count"], 2)
+
+    def test_neither_feature_nor_set_ids_is_refused(self):
+        resp = self.submit(featureIds=[])
+
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.json()["error"], "featureIds or fcIds is required")
+
     def test_creates_task_with_dataset_id_and_resource_ids(self):
         resp = self.submit()
 
@@ -93,18 +208,34 @@ class RequestViewStandardSubmissionTest(TestCase):
         self.submit()
         self.submit(
             datasets=[
-                {"datasetName": self.dataset.name, "kwargs": {"buffer": 10}}
+                {"datasetName": self.dataset.name, "kwargs": buffer(10)}
             ]
         )
 
         self.assertEqual(ExtractTask.objects.count(), 2)
         self.assertCountEqual(
-            [t.kwargs for t in ExtractTask.objects.all()], [None, {"buffer": 10}]
+            [t.kwargs for t in ExtractTask.objects.all()], [None, buffer(10)]
+        )
+
+    def test_feature_versions_are_stored_with_unique_cleaned_names(self):
+        resp = self.submit(
+            datasets=[
+                {"datasetName": self.dataset.name, "kwargs": buffer(10), "name": "My version!"},
+                {"datasetName": self.dataset.name, "kwargs": buffer(20), "name": "my version"},
+                {"datasetName": self.dataset.name, "kwargs": buffer(30)},
+                {"datasetName": self.dataset.name},
+            ]
+        )
+
+        req = Request.objects.get(id=resp.json()["id"])
+        self.assertEqual(
+            [d["name"] for d in req.data["datasets"]],
+            ["My_version", "my_version_2", self.dataset.name, None],
         )
 
     def test_resubmission_with_same_kwargs_reuses_task(self):
         ds_with_kwargs = [
-            {"datasetName": self.dataset.name, "kwargs": {"buffer": 10}}
+            {"datasetName": self.dataset.name, "kwargs": buffer(10)}
         ]
         self.submit(datasets=ds_with_kwargs)
         first_id = ExtractTask.objects.get().id
@@ -200,7 +331,7 @@ class RequestViewStandardSubmissionTest(TestCase):
         # _build_tasks runs in autocommit.
         from types import SimpleNamespace
 
-        from analytics.services import _get_or_create_task
+        from analytics.services import TaskSet, _get_or_create_task
 
         resolved = SimpleNamespace(dataset=self.dataset, task_kwargs=None)
         winner = {}
@@ -226,13 +357,17 @@ class RequestViewStandardSubmissionTest(TestCase):
                 side_effect=insert_winner_then_collide,
             ) as mock_create,
         ):
-            task = _get_or_create_task(resolved, self.fm, self.resource, self.po)
+            task = _get_or_create_task(
+                resolved, self.fm, TaskSet(self.po, (self.resource.id,))
+            )
 
         self.assertEqual(task, winner["task"])
         mock_create.assert_called_once_with(
             dataset_id=self.dataset.id,
             resource_ids=[self.resource.id],
-            fm=self.fm,
+            task_group_period=None,
+            pair_id=None,
+            fm_id=self.fm.id,
             po=self.po,
             kwargs=None,
         )
@@ -243,7 +378,7 @@ class RequestViewStandardSubmissionTest(TestCase):
             "dataset_id": self.dataset.id,
             "resource_ids": [self.resource.id],
             "resource_ids_hash": expected_hash,
-            "fm": self.fm,
+            "fm_id": self.fm.id,
             "po": self.po,
             "kwargs__isnull": True,
         }
@@ -302,7 +437,7 @@ class RequestViewCustomBoundaryPermissionTest(TestCase):
         self.assertEqual(resp.status_code, 403)
         self.assertFalse(Request.objects.exists())
 
-    @mock.patch("analytics.views.ingest_custom_boundary_task.delay")
+    @mock.patch("analytics.tasks.ingest.ingest_custom_boundary_task.delay")
     def test_beta_tester_is_accepted(self, delay):
         from django.contrib.auth.models import Permission
 
@@ -310,18 +445,20 @@ class RequestViewCustomBoundaryPermissionTest(TestCase):
         user.user_permissions.add(Permission.objects.get(codename="beta_tester"))
         self.client.force_login(user)
 
-        resp = self.submit()
+        with self.captureOnCommitCallbacks(execute=True):
+            resp = self.submit()
 
         self.assertEqual(resp.status_code, 201)
-        delay.assert_called_once()
+        delay.assert_called_once_with(resp.json()["id"])
 
     @mock.patch("accounts.features.BETA_FEATURES", frozenset())
-    @mock.patch("analytics.views.ingest_custom_boundary_task.delay")
+    @mock.patch("analytics.tasks.ingest.ingest_custom_boundary_task.delay")
     def test_anonymous_is_accepted_once_released(self, delay):
-        resp = self.submit()
+        with self.captureOnCommitCallbacks(execute=True):
+            resp = self.submit()
 
         self.assertEqual(resp.status_code, 201)
-        delay.assert_called_once()
+        delay.assert_called_once_with(resp.json()["id"])
 
 
 class RequestDetailVisualizationLinkTest(TestCase):
@@ -350,3 +487,54 @@ class RequestDetailVisualizationLinkTest(TestCase):
         resp = self.client.get(self.url)
 
         self.assertIn(f"/viz/{self.req.id}", resp.json()["visualization_url"])
+
+
+class RequestHistoryCaseSensitivityTests(TestCase):
+    """The magic-link history must match contact the way ownership does.
+
+    ``contact`` is whatever the submitter typed, so an exact match hid a
+    user's own requests from their own history link while
+    ``requests_for_user`` -- which matches case-insensitively -- still listed
+    them. The two ownership paths disagreeing is worse than either rule.
+    """
+
+    def test_history_matches_contact_case_insensitively(self):
+        req = Request.objects.create(contact="Alice@Example.com", status=1)
+        _, raw = RequestToken.create_for_email(
+            "alice@example.com", timezone.now() + timedelta(days=1)
+        )
+
+        body = self.client.get(f"/api/analytics/history/{raw}/").json()
+
+        self.assertEqual([r["id"] for r in body], [str(req.id)])
+
+    def test_history_still_excludes_other_addresses(self):
+        Request.objects.create(contact="bob@example.com", status=1)
+        _, raw = RequestToken.create_for_email(
+            "alice@example.com", timezone.now() + timedelta(days=1)
+        )
+
+        self.assertEqual(self.client.get(f"/api/analytics/history/{raw}/").json(), [])
+
+
+class RequestDatasetsFallbackTests(TestCase):
+    def test_materialized_datasets_are_used_when_present(self):
+        from analytics.views import request_datasets
+
+        stored = [{"dataset_name": "esa", "kwargs": None}]
+        self.assertEqual(request_datasets({"datasets": stored, "dataset_specs": [{"datasetName": "x"}]}), stored)
+
+    def test_submitted_specs_stand_in_before_materialization(self):
+        from analytics.views import request_datasets
+
+        specs = [
+            {"datasetName": "acled", "datasetType": "feature", "kwargs": {"outcome": "fatalities"}, "name": "my_acled"},
+            {"datasetName": "esa", "extractTypes": ["categorical"], "resources": ["r1"], "resourceLabels": ["2000"]},
+            {"datasetName": "  "},
+        ]
+        out = request_datasets({"datasets": [], "dataset_specs": specs})
+        self.assertEqual([d["dataset_name"] for d in out], ["acled", "esa"])
+        self.assertEqual(out[0]["name"], "my_acled")
+        self.assertEqual(out[0]["kwargs"], {"outcome": "fatalities"})
+        self.assertEqual(out[1]["resource_labels"], ["2000"])
+        self.assertIsNone(out[1]["kwargs"])

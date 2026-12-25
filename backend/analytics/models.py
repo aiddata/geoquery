@@ -7,7 +7,7 @@ from django.conf import settings
 from django.contrib.postgres.fields import ArrayField
 from django.db import connections, models
 from django.db.models import F, Func, JSONField, Q, Value
-from django.db.models.functions import Lower, Now
+from django.db.models.functions import Lower, Now, Upper
 from django.db.models.signals import pre_delete
 from django.dispatch import receiver
 from django.utils import timezone
@@ -352,8 +352,8 @@ class ExtractInputState(models.Model):
     landing after an edit.
 
     epoch counts invalidations only: a change that makes stored results or
-    in-flight work wrong (a reshaped feature, a new resource path, a whole
-    dataset reset, a deleted feature). Work records the epochs it saw and
+    in-flight work wrong (a whole dataset reset, a deleted resource or
+    feature, a changed extent). Work records the epochs it saw and
     rechecks them; additive changes (a new feature or resource, an activity
     flip) advance generation, which drives sync, but not epoch, so they never
     discard finished work.
@@ -401,11 +401,10 @@ class ExtractInputState(models.Model):
 class ExtractInvalidItem(models.Model):
     """One input a pending targeted reset invalidates.
 
-    Written by the capture triggers (migration 0031) next to the scope's
-    mark, and deleted when sync publishes that scope. A ``feature`` item
-    (collection scope) is a feat_map row whose geometry changed; a
-    ``resource`` or ``option`` item (dataset scope) is one whose path or
-    definition changed. Sync resets only the tasks these name, and readers
+    Written next to the scope's mark, and deleted when sync publishes that
+    scope. The capture triggers log a deleted ``resource``;
+    invalidate_extract_inputs logs each ``feature`` of a collection it resets.
+    Sync resets only the tasks these name, and readers
     and claims skip those tasks until then (the extract_valid_tasks view).
     Whole-dataset changes still use the scope's reset flags instead.
     """
@@ -525,8 +524,15 @@ class Request(models.Model):
         db_table = "requests"
         indexes = [
             # Claims and history lookups match contact case-insensitively.
-            models.Index(Lower("contact"), name="requests_contact_lower_idx"),
+            # Upper rather than Lower: Django renders __iexact as
+            # UPPER(x) = UPPER(y) on PostgreSQL (hardcoded in its postgresql
+            # backend's lookup_cast), and an expression index is only eligible
+            # when its expression matches the predicate's exactly. The former
+            # lower(contact) index could never serve these lookups, so every
+            # claim and history read sequentially scanned.
+            models.Index(Upper("contact"), name="requests_contact_upper_idx"),
         ]
+
 
     def featmap_ids(self, using="default"):
         """FeatMap ids this request's extract tasks actually touched.
@@ -585,6 +591,32 @@ class Request(models.Model):
         return f"Request {self.id}: {self.custom_name or 'unnamed'}"
 
 
+class RequestUpload(models.Model):
+    """A custom boundary request's upload, kept until it's ingested (GEO-188).
+
+    The ingest runs as a background job, and a job can be cut off -- a
+    rollout replacing the workers, say -- after Celery has acknowledged it,
+    so it never runs again. Keeping the upload here, rather than only in the
+    job's message, lets reset_stale_requests run it again. Not in
+    Request.data, which the public request API returns. Deleted once the
+    request leaves "ingesting" (status 3).
+    """
+
+    request = models.OneToOneField(
+        Request, on_delete=models.CASCADE, primary_key=True, related_name="upload"
+    )
+    geojson = models.JSONField()
+    datasets = models.JSONField()
+    # Times the ingest has been sent to a worker, and when an attempt last
+    # showed signs of life: set when sent, and as the ingest works through
+    # its stages, so a long ingest that is still running isn't sent again.
+    attempts = models.PositiveIntegerField(default=0)
+    heartbeat_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "request_uploads"
+
+
 class RequestMap(models.Model):
     """Request map table linking requests to extract tasks."""
 
@@ -597,6 +629,69 @@ class RequestMap(models.Model):
 
     def __str__(self):
         return f"RequestMap: Request {self.request_id} - Task {self.task_id}"
+
+
+class LegacyRequest(models.Model):
+    """A completed request from the previous version of GeoQuery.
+
+    Imported read-only by ``import_legacy_requests``. Deliberately a separate
+    table rather than a flag on ``Request``: legacy rows must never reach the
+    completion sweep, priority bumping, task materialization, ``RequestMap`` or
+    the extract workers, and a separate table makes that true by construction
+    instead of by a filter every one of those paths has to remember.
+
+    Only completed requests are imported, so there is no status column -- the
+    API reports "completed" for every row. ``prepare_time`` and
+    ``process_time`` are not carried over: in 9,716 of the exported completed
+    rows they precede ``submit_time``, so importing them would publish a
+    timeline that contradicts itself.
+    """
+
+    # Mongo ObjectId hex from the old system, preserved so old references and
+    # the copied zip filenames keep resolving.
+    id = models.CharField(max_length=24, primary_key=True)
+    contact = models.CharField(max_length=100)
+    custom_name = models.CharField(max_length=100)
+    submit_time = models.DateTimeField()
+    complete_time = models.DateTimeField()
+
+    boundary_title = models.CharField(max_length=100)
+    boundary_name = models.CharField(max_length=64)
+    boundary_group = models.CharField(max_length=32)
+
+    # Denormalized for display so neither the list nor the detail endpoint has
+    # to parse `data`. Release entries first, then raster.
+    dataset_titles = ArrayField(models.CharField(max_length=200), default=list)
+    dataset_count = models.SmallIntegerField(default=0)
+
+    # release_data + raster_data verbatim, for provenance.
+    data = models.JSONField()
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="legacy_requests",
+        db_column="user_id",
+    )
+    # auto_now, so this is the last run that wrote this row, not the first
+    # import. The import command lists it in its update_fields precisely so a
+    # re-import records that it ran.
+    imported_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "legacy_requests"
+        indexes = [
+            # Ownership lookups match contact case-insensitively, mirroring
+            # requests_contact_upper_idx on Request. See the note there for
+            # why the expression is Upper.
+            models.Index(Upper("contact"), name="legacy_contact_upper_idx"),
+            models.Index(fields=["-submit_time"], name="legacy_submit_time_idx"),
+        ]
+
+    def __str__(self):
+        return f"LegacyRequest {self.id}: {self.custom_name or 'unnamed'}"
 
 
 class RequestToken(models.Model):
@@ -632,3 +727,23 @@ class RequestToken(models.Model):
 
     def __str__(self):
         return f"RequestToken({self.email}, expires={self.expires_at.date()})"
+
+
+class SharedRecipe(models.Model):
+    """A share link's request recipe (GEO-126): ``/app/<id>`` opens it.
+
+    The id is derived from the recipe itself (a hash of its canonical JSON),
+    so sharing the same request twice gives the same link, and a link never
+    changes: whoever opens it gets exactly what was shared. Links don't expire.
+    Custom uploads are never part of a recipe.
+    """
+
+    id = models.CharField(primary_key=True, max_length=16)
+    recipe = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "shared_recipes"
+
+    def __str__(self):
+        return self.id

@@ -48,16 +48,14 @@ class StacItemListViewTests(ReplicaReadsTestMixin, TestCase):
         )
         self.assertEqual(response.status_code, 404)
 
-    def test_boundary_collection_has_exactly_one_item(self):
-        make_feature_collection(name="fc-one", path="fc-one")
+    def test_boundary_source_lists_its_boundary_sets(self):
+        make_feature_collection(name="fc-one", path="fc-one", title="Atlas - One", source_name="Atlas")
+        make_feature_collection(name="fc-two", path="fc-two", title="Atlas - Two", source_name="Atlas")
 
-        response = self.client.get(
-            reverse("stac_api:item-list", kwargs={"name": "fc-one"})
-        )
+        data = self.client.get(reverse("stac_api:item-list", kwargs={"name": "atlas"})).json()
 
-        data = response.json()
-        self.assertEqual(len(data["features"]), 1)
-        self.assertEqual(data["features"][0]["id"], "fc-one-item")
+        self.assertEqual([f["id"] for f in data["features"]], ["fc-one", "fc-two"])
+        self.assertEqual(data["numberMatched"], 2)
 
     def test_pagination_next_link_present_when_more_items_remain(self):
         dataset = make_dataset(name="ds-one", path="ds-one")
@@ -133,7 +131,7 @@ class StacItemDetailViewTests(ReplicaReadsTestMixin, TestCase):
         )
 
         via = next(link for link in response.json()["links"] if link["rel"] == "via")
-        self.assertEqual(via["href"], f"{settings.FRONTEND_BASE_URL}/customize")
+        self.assertEqual(via["href"], f"{settings.FRONTEND_BASE_URL}/app")
 
     def test_unknown_item_returns_404(self):
         make_dataset(name="ds-one", path="ds-one")
@@ -145,17 +143,35 @@ class StacItemDetailViewTests(ReplicaReadsTestMixin, TestCase):
         self.assertEqual(response.status_code, 404)
 
     def test_boundary_item(self):
-        make_feature_collection(name="fc-one", path="fc-one")
+        make_feature_collection(
+            name="gB_57dcd43_IND_ADM5", path="ind5", title="geoBoundaries v6 - India ADM5",
+            source_name="geoBoundaries", group_level=5, feature_count=649710,
+            other={"boundaryISO": "IND", "levelName": "Villages"},
+        )
 
         response = self.client.get(
-            reverse(
-                "stac_api:item-detail", kwargs={"name": "fc-one", "item_id": "fc-one-item"}
-            )
+            reverse("stac_api:item-detail", kwargs={"name": "geoboundaries-v6", "item_id": "gB_57dcd43_IND_ADM5"})
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["id"], "fc-one-item")
-        self.assertEqual(response.json()["collection"], "fc-one")
+        data = response.json()
+        self.assertEqual(data["collection"], "geoboundaries-v6")
+        props = data["properties"]
+        self.assertEqual(props["geoquery:country"], "IND")
+        self.assertEqual(props["geoquery:level"], 5)
+        self.assertEqual(props["geoquery:level_name"], "Villages")
+        self.assertEqual(props["geoquery:feature_count"], 649710)
+        self.assertEqual(props["title"], "geoBoundaries v6 - India ADM5")
+
+    def test_old_boundary_item_url_redirects(self):
+        make_feature_collection(name="fc-one", path="fc-one", title="Atlas - One", source_name="Atlas")
+
+        response = self.client.get(
+            reverse("stac_api:item-detail", kwargs={"name": "fc-one", "item_id": "fc-one-item"})
+        )
+
+        self.assertEqual(response.status_code, 301)
+        self.assertTrue(response["Location"].endswith("/collections/atlas/items/fc-one/"))
 
     def test_resource_without_own_geometry_or_datetime_falls_back_to_dataset(self):
         from django.contrib.gis.geos import Polygon

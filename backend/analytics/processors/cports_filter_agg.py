@@ -1,5 +1,6 @@
 import sqlite3
 import geopandas as gpd
+from analytics.processors import sql_filters
 
 
 TABLE_NAME = "cports_v20_dynamic"
@@ -25,12 +26,23 @@ def _bbox_clause(dataset_path, feat):
         return None
 
 
-def cports_v20_dynamic_filter_and_agg(feat, dataset_path, name, **filters):
+# Outcomes this processor can add up, by the key the dataset's "outcomes"
+# metadata offers. One for now; another column here is another measure.
+OUTCOMES = {"value": "value"}
+
+
+def cports_v20_dynamic_filter_and_agg(feat, dataset_path, name, outcome="value", **filters):
     """Filter CPORTS v2.0 dynamic dataset by spatial and attribute criteria, then aggregate.
+
+    Args:
+        outcome: Key of the measure to add up (see OUTCOMES); "value" is the
+            commitment value.
 
     Round results to integers.
     """
-    agg_field = "value"
+    if outcome not in OUTCOMES:
+        raise ValueError(f"Unknown CPORTS outcome {outcome!r}")
+    agg_field = OUTCOMES[outcome]
 
     clauses = []
 
@@ -40,21 +52,9 @@ def cports_v20_dynamic_filter_and_agg(feat, dataset_path, name, **filters):
         if bbox:
             clauses.append(bbox)
 
-    for key, value in filters.items():
-        if not isinstance(value, dict):
-            continue
-        if value["type"] == "range":
-            start, end = value["start"], value["end"]
-            clauses.append(f'"{key}" >= {start}')
-            clauses.append(f'"{key}" <= {end}')
-        elif value["type"] == "categorical":
-            selected = value["selected"]
-            if not selected:
-                continue
-            placeholders = ", ".join(
-                "'" + str(v).replace("'", "''") + "'" for v in selected
-            )
-            clauses.append(f'"{key}" IN ({placeholders})')
+    clauses += sql_filters.where_clauses(
+        {key: value for key, value in filters.items() if isinstance(value, dict)}
+    )
 
     sql_query = f"SELECT * FROM {TABLE_NAME}"
     if clauses:

@@ -21,6 +21,11 @@ urlpatterns = [
         name="explore-available",
     ),
     path(
+        "selection/",
+        views.SelectionDataView.as_view(),
+        name="selection-data",
+    ),
+    path(
         "explore/",
         views.ExploreDataView.as_view(),
         name="explore-data",

@@ -1,8 +1,9 @@
 <script lang="ts">
+	import Seo from '#lib/components/layout/Seo.svelte';
     import { onMount } from "svelte";
     import { page } from "$app/state";
-    import { Button } from "$lib/components/ui/button";
-    import { verifyEmail } from "$lib/allauth";
+    import { Button } from "#lib/components/ui/button/index.js";
+    import { verifyEmail } from "#lib/allauth.js";
     import { CircleCheck, LoaderCircle, TriangleAlert } from "@lucide/svelte";
 
     let status = $state<"verifying" | "success" | "failure">("verifying");
@@ -15,6 +16,8 @@
         }
     });
 </script>
+
+<Seo title="Verify Email" noindex />
 
 <div class="container mx-auto max-w-2xl px-4 py-8">
     <div class="card-surface p-6 text-center">

@@ -18,7 +18,9 @@ import json
 
 from django.conf import settings
 
+from analytics.models import Request
 from mcp_server.data import geometry
+from mcp_server.data.columns import describe_columns
 from mcp_server.data.palette import (
     CLASSIFICATIONS,
     DEFAULT_PALETTE,
@@ -150,20 +152,25 @@ def build_map_payload(
         selection, features, geom_ids, bbox, include_geometry
     )
 
+    described = describe_columns(mappable)
     return {
         "source": selection.source,
-        "title": _title(selection, payload),
+        "title": _title(selection),
         "viz_url": viz_url(
             selection,
+            payload,
             col=active,
             palette=resolved_palette["name"],
             scheme=classification,
-            formula=formula,
         ),
         "columns": [
             {
                 "name": col,
-                "label": col.split(".", 1)[-1].replace("_", " "),
+                # The measure's label ("Average light intensity" where the
+                # option's description gives one, else its short name).
+                "label": described[col].measure_label,
+                "unit": described[col].unit,
+                "track": described[col].track,
                 "dataset_title": (payload.get("col_dataset_titles") or {}).get(col),
                 "temporal": (payload.get("col_temporal") or {}).get(col),
                 **status[col],
@@ -221,9 +228,34 @@ def _geometry_payload(
     return collection, False
 
 
-def _title(selection: Selection, payload: dict) -> str:
+def _title(selection: Selection) -> str:
+    """"<datasets> — <places>", or a named export's own name.
+
+    Places are the boundary sets' titles, never their internal names
+    ("gB_v6_GHA_ADM2"), which mean nothing to a reader.
+    """
     if selection.request_id:
-        return payload.get("request_name") or f"Export {selection.request_id[:8]}"
+        name = (
+            Request.objects.filter(id=selection.request_id)
+            .values_list("custom_name", flat=True)
+            .first()
+        )
+        if name:
+            return name
     datasets = ", ".join(d.title or d.name for d in selection.datasets)
-    places = ", ".join(selection.fc_names)
-    return f"{datasets} — {places}" if datasets else places
+    places = place_names(selection.feature_collections)
+    return f"{datasets} — {places}" if datasets and places else datasets or places
+
+
+def place_names(feature_collections) -> str:
+    """Boundary set titles, joined, without the prefix they all share.
+
+    geoBoundaries titles read "geoBoundaries v6 - Ghana ADM2 (Districts)"; the
+    source and version are in the attribution footer, so a title of several
+    sets from one source drops them: "Ghana ADM2 (Districts), Togo ADM2".
+    """
+    titles = [fc.title or fc.name for fc in feature_collections]
+    prefixes = {t.split(" - ", 1)[0] for t in titles}
+    if len(prefixes) == 1 and all(" - " in t for t in titles):
+        titles = [t.split(" - ", 1)[1] for t in titles]
+    return ", ".join(titles)

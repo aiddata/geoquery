@@ -3,12 +3,16 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
+from analytics.periods import summarize_periods
 from datasets.models import Dataset
+from datasets.docs.text import absolute_url as _absolute_url
 from django.conf import (
     settings,  # noqa: F401 -- for the commented-out visualization link
 )
 
 from analytics.models import ProcessingOption, Request
+from analytics.services import FEATURES_GPKG
+from datasets.measures import split_measure
 
 GEOQUERY_CITATION = (
     "Goodman, S., BenYishay, A., Lv, Z., &amp; Runfola, D. (2019). "
@@ -16,6 +20,10 @@ GEOQUERY_CITATION = (
     "<em>Computers &amp; Geosciences</em>, 122, 103–112. "
     "https://doi.org/10.1016/j.cageo.2018.10.009"
 )
+
+# Boundary sets named in full on a shared-citation card before the rest
+# collapse into a "show all" list
+BOUNDARY_LIST_LIMIT = 10
 
 
 class DocBuilder:
@@ -63,6 +71,19 @@ class DocBuilder:
     def _kv(self, label: str, value: str) -> str:
         return f"<tr><th>{self._esc(label)}</th><td>{value}</td></tr>"
 
+    def _periods_html(self, labels: list) -> str:
+        """The time periods as ranges, with every period listed underneath;
+        or simply listed, when they aren't years or year-months."""
+        listed = self._esc(", ".join(str(l) for l in labels))
+        summary = summarize_periods(labels)
+        if summary is None:
+            return listed
+        return (
+            f"{self._esc(summary)}"
+            f'<details class="periods"><summary>All {len(labels)} time periods</summary>'
+            f"<p>{listed}</p></details>"
+        )
+
     def _table(self, rows: list[str]) -> str:
         return f'<table class="kv">{"".join(rows)}</table>'
 
@@ -71,14 +92,21 @@ class DocBuilder:
     def _section_info(self) -> str:
         req = self.request
         dl_url = f"{self.download_server}/requests/{req.id}/{req.id}.zip"
+        gpkg_url = f"{self.download_server}/requests/{req.id}/{FEATURES_GPKG}"
+        # No email: the zip is shared and passed around, and the address
+        # stays in the database only.
         rows = [
             self._kv("Request Name", self._esc(req.custom_name or "—")),
             self._kv("Request ID", f"<code>{req.id}</code>"),
-            self._kv("Email", self._esc(req.contact or "—")),
             self._kv("Submitted", self._fmt_dt(req.submit_time)),
             self._kv("Completed", self._fmt_dt(req.complete_time)),
             self._kv(
                 "Download", f'<a href="{self._esc(dl_url)}">{self._esc(dl_url)}</a>'
+            ),
+            # Not in the zip: it can run to gigabytes (see FEATURES_GPKG)
+            self._kv(
+                "GeoPackage",
+                f'<a href="{self._esc(gpkg_url)}">{self._esc(gpkg_url)}</a>',
             ),
         ]
         # Visualization is in beta (accounts.features.VISUALIZE). This page is
@@ -174,12 +202,7 @@ class DocBuilder:
 
             resource_labels = ds.get("resource_labels") or ds.get("resources") or []
             if resource_labels:
-                rows.append(
-                    self._kv(
-                        "Time periods",
-                        self._esc(", ".join(str(l) for l in resource_labels)),
-                    )
-                )
+                rows.append(self._kv("Time periods", self._periods_html(resource_labels)))
 
             # pull additional metadata from the database
             try:
@@ -198,7 +221,7 @@ class DocBuilder:
                     if db_ds.source_name:
                         src = self._esc(db_ds.source_name)
                         if db_ds.source_url:
-                            src = f'<a href="{self._esc(db_ds.source_url)}">{src}</a>'
+                            src = f'<a href="{self._esc(_absolute_url(db_ds.source_url))}">{src}</a>'
                         rows.append(self._kv("Source", src))
                     rows.append(self._kv("License", self._license_html(db_ds)))
                     if (
@@ -232,15 +255,19 @@ class DocBuilder:
                     }
                 except Exception:
                     po_desc = {}
-                et_items = "".join(
-                    f"<li><strong>{self._esc(et)}</strong>"
-                    + (f" — {self._esc(po_desc[et])}" if po_desc.get(et) else "")
-                    + "</li>"
-                    for et in extract_types
-                )
+                def _measure_item(et):
+                    label, detail = split_measure(po_desc.get(et))
+                    head = (
+                        f"<strong>{self._esc(label)}</strong> (<code>{self._esc(et)}</code>)"
+                        if label
+                        else f"<strong>{self._esc(et)}</strong>"
+                    )
+                    return f"<li>{head}" + (f" — {self._esc(detail)}" if detail else "") + "</li>"
+
+                et_items = "".join(_measure_item(et) for et in extract_types)
                 rows.append(
                     self._kv(
-                        f"Extract types ({len(extract_types)})",
+                        f"Measures ({len(extract_types)})",
                         f"<ul style='margin:0;padding-left:1.2em;'>{et_items}</ul>",
                     )
                 )
@@ -283,7 +310,7 @@ class DocBuilder:
             return "Not recorded — check the source before redistributing"
         label = self._esc(obj.license)
         if obj.license_url:
-            return f'<a href="{self._esc(obj.license_url)}">{label}</a>'
+            return f'<a href="{self._esc(_absolute_url(obj.license_url))}">{label}</a>'
         return label
 
     def _boundary_cards(self) -> str:
@@ -292,18 +319,32 @@ class DocBuilder:
         Boundaries carry their own licences (geoBoundaries is CC BY 4.0) and
         were previously absent from this document entirely, leaving anyone
         publishing from a results zip with no record of what to attribute.
+
+        Boundary sets that share a source, licence and citation get one card
+        listing them all: a request across hundreds of geoBoundaries sets
+        would otherwise repeat the same citation hundreds of times.
         """
         fcs = list(self.request.feature_collections().order_by("group_level", "name"))
         if not fcs:
             return ""
 
-        cards = []
+        groups: dict[tuple, list] = {}
         for fc in fcs:
-            rows = [self._kv("Boundary", self._esc(fc.title or fc.name))]
+            key = (fc.source_name, fc.source_url, fc.license, fc.license_url, fc.citation)
+            groups.setdefault(key, []).append(fc)
+
+        cards = []
+        for members in groups.values():
+            fc = members[0]
+            names = sorted((m.title or m.name for m in members), key=str.casefold)
+            if len(names) == 1:
+                rows = [self._kv("Boundary", self._esc(names[0]))]
+            else:
+                rows = [self._kv("Used for", self._boundary_list_html(names))]
             if fc.source_name:
                 src = self._esc(fc.source_name)
                 if fc.source_url:
-                    src = f'<a href="{self._esc(fc.source_url)}">{src}</a>'
+                    src = f'<a href="{self._esc(_absolute_url(fc.source_url))}">{src}</a>'
                 rows.append(self._kv("Source", src))
             rows.append(self._kv("License", self._license_html(fc)))
             rows.append(
@@ -317,6 +358,20 @@ class DocBuilder:
             cards.append(f'<div class="dataset-card">{self._table(rows)}</div>')
 
         return f"<h3>Boundaries ({len(fcs)})</h3>{''.join(cards)}"
+
+    def _boundary_list_html(self, names: list[str]) -> str:
+        """The boundary sets a citation covers; past BOUNDARY_LIST_LIMIT, the
+        first few with every set listed underneath."""
+        listed = self._esc(", ".join(names))
+        if len(names) <= BOUNDARY_LIST_LIMIT:
+            return listed
+        shown = self._esc(", ".join(names[:BOUNDARY_LIST_LIMIT]))
+        more = len(names) - BOUNDARY_LIST_LIMIT
+        return (
+            f"{shown} and {more} more"
+            f'<details class="periods"><summary>All {len(names)} boundary sets</summary>'
+            f"<p>{listed}</p></details>"
+        )
 
     def _section_citation(self) -> str:
         return (
@@ -382,6 +437,9 @@ class DocBuilder:
     vertical-align: top;
   }}
   table.kv td {{ padding: .4rem .7rem; border: 1px solid #d1d5db; vertical-align: top; }}
+  details.periods {{ margin-top: .3rem; color: #4b5563; }}
+  details.periods summary {{ cursor: pointer; font-size: .85rem; }}
+  details.periods p {{ margin: .3rem 0 0; font-size: .85rem; }}
   .dataset-card {{
     border: 1px solid #d1d5db;
     border-radius: 6px;

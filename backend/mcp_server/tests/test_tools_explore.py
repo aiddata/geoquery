@@ -23,6 +23,7 @@ from mcp_server.tools.catalog import (
     _search_boundaries,
     _search_boundaries_lines,
     _search_datasets,
+    _search_datasets_lines,
 )
 from mcp_server.tools.explore import (
     _data_block,
@@ -212,12 +213,19 @@ class SearchBoundariesPlacesTests(TestCase):
         self.assertNotIn("Kumasi Upload", names)
 
     def test_a_place_hit_attributes_its_boundary_set(self):
+        self.gha2.source_name = "Ghana Statistical Service"
+        self.gha2.save()
+
         payload = _search_boundaries(None, query="Kumasi")
 
-        self.assertEqual(
-            [b["name"] for b in payload["attribution"]["boundaries"]],
-            ["gB_v6_GHA_ADM2"],
-        )
+        self.assertIn("Ghana Statistical Service", payload["attribution"]["text"])
+
+    def test_search_results_carry_no_full_citations(self):
+        """Full references arrive with the data; a listing points at them."""
+        payload = _search_boundaries(None, query="Kumasi")
+
+        self.assertEqual(set(payload["attribution"]), {"text", "citations"})
+        self.assertIn("get_citations", payload["attribution"]["citations"])
 
     def test_short_queries_skip_place_search(self):
         self.assertEqual(_search_boundaries(None, query="Ku")["places"], [])
@@ -289,6 +297,118 @@ class DatasetToolTests(TestCase):
         payload = _search_datasets(None, tag="climate")
 
         self.assertEqual([d["name"] for d in payload["datasets"]], ["rain"])
+
+    def _precipitation(self):
+        make_dataset(
+            name="cru_ts_407_pre_yearly_mean",
+            title="Yearly Mean Precipitation - CRU TS (v4.07)",
+            description="Yearly mean precipitation from Climate Research Unit.",
+            tags=["cru", "precipitation", "environment"],
+        )
+        make_dataset(
+            name="gpm_precipitation_v07b_monthly",
+            title="Monthly IMERG (GPM) precipitation (v07B)",
+            description="Monthly IMERG GPM precipitation - research version",
+            tags=["nasa", "precipitation", "gpm"],
+        )
+
+    def test_any_query_word_can_match(self):
+        self._precipitation()
+
+        payload = _search_datasets(None, query="rainfall precipitation")
+
+        self.assertEqual(
+            {d["name"] for d in payload["datasets"]},
+            {"cru_ts_407_pre_yearly_mean", "gpm_precipitation_v07b_monthly"},
+        )
+        self.assertEqual(payload["query_terms"], ["rainfall", "precipitation"])
+        for ds in payload["datasets"]:
+            self.assertEqual(ds["matched_terms"], ["precipitation"])
+
+    def test_more_matched_words_rank_first(self):
+        self._precipitation()
+
+        payload = _search_datasets(None, query="precipitation imerg")
+
+        self.assertEqual(
+            [d["name"] for d in payload["datasets"]],
+            ["gpm_precipitation_v07b_monthly", "cru_ts_407_pre_yearly_mean"],
+        )
+
+    def test_title_and_tag_hits_outrank_description_hits(self):
+        make_dataset(
+            name="aaa_mentions", title="Aaa Other", description="Covers drought."
+        )
+        make_dataset(name="zzz_titled", title="Zzz Drought Index")
+        make_dataset(name="zzz_tagged", title="Zzz Other", tags=["drought"])
+
+        payload = _search_datasets(None, query="drought")
+
+        names = [d["name"] for d in payload["datasets"]]
+        self.assertEqual(names[-1], "aaa_mentions")
+        self.assertEqual(set(names[:2]), {"zzz_titled", "zzz_tagged"})
+
+    def test_whole_words_then_word_starts_then_substrings(self):
+        # Titles sort against the expected order, so only match quality can
+        # produce it -- and the exact match is only in the (lighter)
+        # description, so quality must outrank field weight.
+        make_dataset(name="substring", title="Aaa Constrained Population")
+        make_dataset(name="word_start", title="Bbb Rainfed Cropland")
+        make_dataset(
+            name="exact", title="Ccc Climate", description="Monthly rain totals."
+        )
+
+        payload = _search_datasets(None, query="rain")
+
+        self.assertEqual(
+            [d["name"] for d in payload["datasets"]],
+            ["exact", "word_start", "substring"],
+        )
+
+    def test_underscores_separate_words_in_names(self):
+        make_dataset(name="aaa_pressure", title="Aaa One")
+        make_dataset(name="cru_ts_407_pre_yearly_mean", title="Zzz Two")
+
+        payload = _search_datasets(None, query="pre")
+
+        self.assertEqual(
+            [d["name"] for d in payload["datasets"]][:2],
+            ["cru_ts_407_pre_yearly_mean", "aaa_pressure"],
+        )
+
+    def test_case_and_punctuation_split_words(self):
+        self._precipitation()
+
+        payload = _search_datasets(None, query="CRU-TS")
+
+        self.assertEqual(payload["query_terms"], ["cru", "ts"])
+        self.assertEqual(
+            payload["datasets"][0]["name"], "cru_ts_407_pre_yearly_mean"
+        )
+
+    def test_stopword_only_query_does_not_match_everything(self):
+        payload = _search_datasets(None, query="the")
+
+        self.assertEqual(payload["query_terms"], ["the"])
+        self.assertEqual(payload["datasets"], [])
+
+    def test_no_match_offers_the_catalog_tags(self):
+        self._precipitation()
+
+        payload = _search_datasets(None, query="rain")
+
+        self.assertEqual(payload["datasets"], [])
+        self.assertIn("precipitation", payload["available_tags"])
+        text = "\n".join(_search_datasets_lines("rain", payload))
+        self.assertIn("Nothing matched 'rain'", text)
+        self.assertIn("precipitation", text)
+
+    def test_empty_query_lists_without_matched_terms(self):
+        payload = _search_datasets(None)
+
+        (ds,) = payload["datasets"]
+        self.assertNotIn("matched_terms", ds)
+        self.assertNotIn("available_tags", payload)
 
     def test_detail_lists_extract_types_as_get_data_accepts_them(self):
         payload = _get_dataset(None, "esa_landcover")
@@ -696,8 +816,9 @@ class GetDataTableTests(ReplicaReadsTestMixin, TestCase):
     def test_viz_url_carries_the_selection(self):
         payload = self.get(make_beta_tester())
 
-        self.assertIn(f"fc={self.world.fc.id}", payload["viz_url"])
-        self.assertIn("col=esa_lc_2015.mean", payload["viz_url"])
+        recipe = _recipe_of(payload["viz_url"])
+        self.assertEqual(recipe["boundaries"]["fcIds"], [self.world.fc.id])
+        self.assertEqual(recipe["view"]["choices"][0]["period"], "esa_lc_2015")
 
     def test_every_payload_carries_attribution(self):
         payload = self.get()
@@ -821,43 +942,109 @@ class GetDataGeoJsonTests(ReplicaReadsTestMixin, TestCase):
         )
 
 
-class VizUrlTests(TestCase):
+def _recipe_of(url):
+    """The recipe stored behind a share link."""
+    from analytics.models import SharedRecipe
+
+    return SharedRecipe.objects.get(id=url.rsplit("/", 1)[1]).recipe
+
+
+class VizUrlTests(ReplicaReadsTestMixin, TestCase):
+    """viz_url is a share link (/app/<id>), the web app's own (GEO-126)."""
+
     def setUp(self):
         self.world = World().fill()
+        self.beta = make_beta_tester()
 
-    def test_explore_url_lists_fc_and_po_ids(self):
-        selection = resolve_selection(
-            make_beta_tester(),
+    def explore(self, beta=True):
+        return resolve_selection(
+            self.beta if beta else None,
             boundaries=[self.world.fc.name],
             dataset="esa_landcover",
             extract_type="mean",
         )
 
-        url = viz_url(selection, col="esa_lc_2015.mean", palette="Blues")
+    def test_explore_link_opens_the_selection_on_the_map(self):
+        url = viz_url(self.explore(), col="esa_lc_2015.mean", palette="Blues", scheme="equal")
 
-        self.assertIn(f"/viz/explore?fc={self.world.fc.id}", url)
-        self.assertIn(f"po={self.world.pos['mean'].id}", url)
-        self.assertIn("palette=Blues", url)
-
-    def test_request_url_is_the_request_route(self):
-        request = self.world.make_request()
-        selection = resolve_selection(make_beta_tester(), request_id=str(request.id))
-
-        url = viz_url(selection, col="x")
-
-        self.assertIn(f"/viz/{request.id}?col=x", url)
-
-    def test_empty_parameters_are_dropped(self):
-        selection = resolve_selection(
-            make_beta_tester(), request_id=str(self.world.make_request().id)
+        self.assertRegex(url, r"^http://[^/]+/app/[0-9A-Za-z]{10}$")
+        recipe = _recipe_of(url)
+        self.assertEqual(recipe["boundaries"], {"fcIds": [self.world.fc.id], "featureIds": []})
+        (item,) = recipe["datasets"]
+        self.assertEqual(item["datasetName"], "esa_landcover")
+        self.assertEqual(item["extractTypes"], ["mean"])
+        layer = {"dataset": "esa_landcover", "version": None, "n": 0}
+        view = recipe["view"]
+        self.assertEqual(view["tab"], "map")
+        self.assertEqual(view["mapped"], layer)
+        self.assertEqual(
+            view["choices"], [{"layer": layer, "measure": "mean", "period": "esa_lc_2015"}]
         )
+        self.assertEqual((view["palette"], view["method"]), ("Blues", "equal"))
 
-        self.assertNotIn("formula", viz_url(selection, col="x", formula=None))
+    def test_the_same_selection_reuses_its_link(self):
+        from analytics.models import SharedRecipe
 
-    def test_no_url_without_the_visualize_feature(self):
-        selection = resolve_selection(None, request_id=str(self.world.make_request().id))
+        first = viz_url(self.explore(), col="esa_lc_2015.mean")
+        second = viz_url(self.explore(), col="esa_lc_2015.mean")
+
+        self.assertEqual(first, second)
+        self.assertEqual(SharedRecipe.objects.count(), 1)
+
+    def test_periods_are_the_ones_the_payload_has(self):
+        """Opening Map & Visualize queues processing for every pending
+        column, so the link names only the periods the chat showed."""
+        url = viz_url(self.explore(), {"columns": ["esa_lc_2015.mean"]})
+
+        self.assertEqual(_recipe_of(url)["datasets"][0]["resources"], ["esa_lc_2015"])
+
+    def test_measures_are_the_ones_the_payload_has(self):
+        """With no extract type every option is allowed, but only the ones
+        with columns were shown; the link shouldn't queue the rest."""
+        selection = resolve_selection(
+            self.beta, boundaries=[self.world.fc.name], dataset="esa_landcover"
+        )
+        self.assertEqual(len(selection.po_ids), 2)  # mean and count
+
+        url = viz_url(selection, {"columns": ["esa_lc_2015.mean"]})
+
+        self.assertEqual(_recipe_of(url)["datasets"][0]["extractTypes"], ["mean"])
+
+    def test_a_formula_column_keeps_the_styling_but_maps_no_layer(self):
+        url = viz_url(self.explore(), col="~[esa_lc_2015.mean] * 2", palette="Blues")
+
+        view = _recipe_of(url)["view"]
+        self.assertIsNone(view["mapped"])
+        self.assertEqual(view["palette"], "Blues")
+
+    def test_without_the_visualize_feature_the_link_has_no_map_view(self):
+        """It opens the selection's Explore step instead, which needs no beta."""
+        url = viz_url(self.explore(beta=False), col="esa_lc_2015.mean")
+
+        self.assertNotIn("view", _recipe_of(url))
+
+    def test_request_link_is_the_requests_recipe(self):
+        request = self.world.make_request()
+        selection = resolve_selection(self.beta, request_id=str(request.id))
+
+        recipe = _recipe_of(viz_url(selection, col="esa_lc_2015.mean"))
+
+        # The datasets are request_recipe's to check (analytics tests); here,
+        # that the link is built from the request and opens on the column.
+        self.assertEqual(recipe["boundaries"]["fcIds"], [self.world.fc.id])
+        self.assertEqual(recipe["view"]["choices"][0]["period"], "esa_lc_2015")
+
+    def test_a_custom_upload_request_has_no_link(self):
+        request = self.world.make_request()
+        request.data["is_custom_boundary"] = True
+        request.save()
+        selection = resolve_selection(self.beta, request_id=str(request.id))
 
         self.assertIsNone(viz_url(selection, col="x"))
+
+    @override_settings(FRONTEND_BASE_URL="")
+    def test_no_link_without_a_frontend(self):
+        self.assertIsNone(viz_url(self.explore(), col="esa_lc_2015.mean"))
 
     def test_result_text_only_offers_the_link_when_there_is_one(self):
         self.assertEqual(_or_open({"viz_url": None}), "")
