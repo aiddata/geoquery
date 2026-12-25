@@ -19,7 +19,7 @@ from django.db.models import Count
 from rest_framework.exceptions import NotFound, ValidationError
 
 from analytics.availability import selection_availability
-from analytics.models import Request
+from analytics.models import ExtractTask, Request, RequestMap
 from analytics.services import (
     STATUS_LABELS,
     NoExtractTasksError,
@@ -55,7 +55,7 @@ from mcp_server.data.selection import (
     load_payload,
     resolve_selection,
 )
-from visualize.data import build_explore_available
+from visualize.data import build_explore_available, results_per_task
 
 from .limits import check
 
@@ -85,10 +85,27 @@ def _readable(error: Exception) -> ValidationError:
 _NARROW = "Narrow the boundaries, years or extract type, or submit a request."
 
 
+def _request_tasks_by_option(request_id) -> dict[int, int]:
+    """How many of a request's tasks use each processing option."""
+    counts: dict[int, int] = {}
+    linked = RequestMap.objects.using("replica").filter(request=request_id)
+    # One dataset at a time: extract_tasks is partitioned by dataset, and its
+    # primary key starts with it.
+    for dataset_id in linked.order_by().values_list("dataset_id", flat=True).distinct():
+        for po_id, count in (
+            ExtractTask.objects.using("replica")
+            .filter(dataset_id=dataset_id, id__in=linked.filter(dataset_id=dataset_id).values("task_id"))
+            .values_list("po_id")
+            .annotate(Count("id"))
+        ):
+            counts[po_id] = counts.get(po_id, 0) + count
+    return counts
+
+
 def _check_size(user, selection) -> None:
     """Refuse a selection too large to read in one call, before reading it."""
     if selection.request_id:
-        _, cells = request_progress(Request.objects.get(id=selection.request_id))
+        tasks = _request_tasks_by_option(selection.request_id)
         remedy = "Download the request's files instead: see download_url in requests/{id}/."
     else:
         check(user, "boundaries", len(selection.fc_ids), _NARROW)
@@ -97,8 +114,11 @@ def _check_size(user, selection) -> None:
             resources = len(selection.resource_ids)
         else:
             resources = DatasetResource.objects.filter(dataset__in=selection.datasets).count()
-        cells = features * resources * len(selection.po_ids)
+        tasks = dict.fromkeys(selection.po_ids, features * resources)
         remedy = _NARROW
+    # A categorical option returns a value for each of its classes.
+    values = results_per_task(tasks)
+    cells = sum(count * values.get(po_id, 1) for po_id, count in tasks.items())
     check(user, "values", cells, remedy)
 
 

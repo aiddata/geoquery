@@ -12,7 +12,8 @@ from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
 from accounts.api_keys import create_api_key
-from analytics.models import Request
+from analytics.models import ProcessingOption, Request
+from datasets.models import Mapping
 from geoquery.testing import ReplicaReadsTestMixin
 from mcp_server.tests.factories import World, make_dataset, make_fc
 
@@ -83,6 +84,32 @@ class ReadingTests(ApiCase):
         with patch("public_api.data.load_payload") as load:
             self.data(400)
         load.assert_not_called()
+
+    def test_every_class_of_a_categorical_extract_counts_as_a_value(self):
+        for value, name in enumerate(("forest", "urban", "water")):
+            Mapping.objects.create(dataset=self.world.dataset, map_val=value, map_name=name)
+        option = ProcessingOption.objects.create(
+            dataset=self.world.dataset, short_name="categorical", function="rasterstats_default_categorical",
+            active=True, public=True,
+        )
+        self.world.tasks.clear()
+        for fm in self.world.fms:
+            self.world.extract(fm, option, self.world.resources[2015], 5.0, name="categorical_forest")
+        request = self.world.make_request()
+
+        # 2 features x 1 year x 3 classes
+        explore = {"boundaries": FC, "dataset": "esa_landcover", "extract_type": "categorical", "years": "2015"}
+        for params in (explore, {"request_id": str(request.id)}):
+            with self.subTest(params):
+                with override_settings(PUBLIC_API_ANON_DATA_MAX_CELLS=5):
+                    body = self.get("data/", 400, params=params).json()
+                    self.assertIn("this needs 6", body["error"]["message"])
+                with override_settings(PUBLIC_API_ANON_DATA_MAX_CELLS=6):
+                    self.get("data/", params=params)
+
+        # The other extract types still count once each.
+        with override_settings(PUBLIC_API_ANON_DATA_MAX_CELLS=2):
+            self.get("data/", params={**explore, "extract_type": "mean"})
 
     def test_private_data_is_neither_readable_nor_listed(self):
         self.world.dataset.public = False

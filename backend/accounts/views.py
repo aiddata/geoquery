@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib.auth import logout
 from django.http import HttpResponse
 from django.views.decorators.csrf import ensure_csrf_cookie
@@ -116,7 +117,11 @@ class ApiKeysView(APIView):
         try:
             record, key = create_api_key(request.user, **fields.validated_data)
         except TooManyKeys:
-            return Response({"error": "Too many API keys."}, status=status.HTTP_400_BAD_REQUEST)
+            message = (
+                f"You can have up to {settings.API_KEYS_MAX_PER_USER} API keys. "
+                "Revoke one you no longer use first."
+            )
+            return Response({"error": message}, status=status.HTTP_400_BAD_REQUEST)
         response = Response(
             {**ApiKeySerializer(record).data, "key": key}, status=status.HTTP_201_CREATED
         )

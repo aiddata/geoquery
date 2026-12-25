@@ -25,7 +25,7 @@ LAST_USED_PRECISION = timedelta(minutes=10)
 
 
 class TooManyKeys(Exception):
-    pass
+    """The account already has as many keys as it may."""
 
 
 def _hash(key: str) -> str:
@@ -39,10 +39,7 @@ def create_api_key(user, *, name, can_submit=False, expires_in_days=None) -> tup
         # Locked, so that simultaneous calls can't pass the cap together
         User.objects.select_for_update().get(pk=user.pk)
         if user.api_keys.count() >= settings.API_KEYS_MAX_PER_USER:
-            raise TooManyKeys(
-                f"You can have up to {settings.API_KEYS_MAX_PER_USER} API keys. "
-                "Revoke one you no longer use first."
-            )
+            raise TooManyKeys
         record = ApiKey.objects.create(
             user=user,
             name=name,
