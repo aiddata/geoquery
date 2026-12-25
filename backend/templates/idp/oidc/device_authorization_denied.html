@@ -1,0 +1,7 @@
+{% extends "idp/oidc/base.html" %}
+{% load i18n %}
+{% block head_title %}{% trans "Not signed in" %}{% endblock head_title %}
+{% block content %}
+    <h1>{% trans "Sign-in denied" %}</h1>
+    <p>{% blocktranslate with client_name=client.name %}{{ client_name }} was not signed in, and has no access to your account.{% endblocktranslate %}</p>
+{% endblock %}

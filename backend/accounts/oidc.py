@@ -19,5 +19,12 @@ from django.conf import settings
 
 
 class GeoQueryOIDCAdapter(DefaultOIDCAdapter):
+    scope_display = {
+        **DefaultOIDCAdapter.scope_display,
+        # public_api.authentication's scopes
+        "geoquery.read": "See the data and requests your GeoQuery account can see",
+        "geoquery.submit": "Submit GeoQuery requests for you",
+    }
+
     def get_issuer(self) -> str:
         return f"{settings.FRONTEND_BASE_URL.rstrip('/')}/api/idp"

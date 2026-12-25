@@ -1,8 +1,8 @@
 """Deleting an account (GEO-92).
 
 Deleting a ``User`` removes the account: allauth's ``EmailAddress`` and
-``SocialAccount`` rows, the OIDC provider's tokens and the admin log all
-cascade from it. Requests are kept for usage tracking, but anonymized:
+``SocialAccount`` rows, API keys, the OIDC provider's tokens and the admin log
+all cascade from it. Requests are kept for usage tracking, but anonymized:
 
 - ``Request.user`` is ``SET_NULL``, so the rows survive the delete.
 - Their ``contact`` email is replaced by a numbered placeholder that keeps the

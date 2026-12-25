@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Seo from '#lib/components/layout/Seo.svelte';
 	import BackButton from '#lib/components/layout/BackButton.svelte';
+	import ApiKeys from '#lib/components/account/ApiKeys.svelte';
     import { Badge } from "#lib/components/ui/badge/index.js";
     import * as Alert from "#lib/components/ui/alert/index.js";
     import { Button } from "#lib/components/ui/button/index.js";
@@ -290,10 +291,12 @@
             <ArrowLeft class="h-4 w-4 rotate-180 text-muted-foreground" />
         </a>
 
+        <ApiKeys />
+
         <div class="card-surface mt-4 p-6">
             <h2 class="mb-1 text-h4">Delete account</h2>
             <p class="mb-4 text-sm text-muted-foreground">
-                Deletes your account, its email addresses and its GitHub sign-in. GeoQuery keeps
+                Deletes your account, its email addresses, API keys and GitHub sign-in. GeoQuery keeps
                 your requests for its usage statistics, with your email address replaced so they
                 no longer identify you, and you won't be able to see them under My Requests.
                 This can't be undone.
@@ -309,7 +312,7 @@
                 <Dialog.Header>
                     <Dialog.Title>Delete your account?</Dialog.Title>
                     <Dialog.Description>
-                        Your account, its email addresses and its GitHub sign-in are deleted, and
+                        Your account, its email addresses, API keys and GitHub sign-in are deleted, and
                         your requests stop being linked to you. This can't be undone.
                     </Dialog.Description>
                 </Dialog.Header>

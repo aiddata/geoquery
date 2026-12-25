@@ -1,19 +1,28 @@
 ---
-description: "GeoQuery's public APIs: the Public API for datasets and boundaries, the STAC API for catalog clients, and the stats API for GeoQuery's usage figures. Base URLs, rate limits and examples."
+description: "GeoQuery's public APIs: the Public API for datasets, boundaries, values and requests, the STAC API for catalog clients, and the stats API for GeoQuery's usage figures. Base URLs, rate limits and examples."
 ---
 
 # API access
 
-GeoQuery has three read-only APIs, for finding its datasets and boundaries from your own code and for showing its usage figures on your own site. They're free and need no key while they're in beta.
-
-To extract data, use the [GeoQuery application](https://geoquery.aiddata.wm.edu): the APIs describe what's available, but don't submit requests.
+GeoQuery has APIs for finding its datasets and boundaries, reading values, requesting data, and showing its usage figures on your own site. They're free, and reading public data needs no account while they're in beta.
 
 | API | Base URL | Reference |
 |-----|----------|-----------|
 | Public API | `https://geoquery.aiddata.wm.edu/api/public/v1/` | [Interactive docs](https://geoquery.aiddata.wm.edu/api/public/v1/docs/) |
 | STAC API | `https://geoquery.aiddata.wm.edu/api/stac/v1/` | [Interactive docs](https://geoquery.aiddata.wm.edu/api/stac/v1/docs/) |
 
-Each API allows 100 requests an hour from one address. If you go over, you'll get a `429` response; wait and try again.
+The STAC API allows 100 calls an hour from one address. The Public API's limits depend on whether you use a GeoQuery account, with an [API key](#api-keys) or by signing in:
+
+| | No account | API key or signed in |
+|---|---|---|
+| Calls | 100 an hour | 2,000 an hour |
+| Calls that read values | 20 an hour, 100 a day | Within the 2,000 |
+| Values per call | 5,000 | 250,000 |
+| Boundary sets per call | 1 | 500 |
+| Features with geometry per call | 500 | 5,000 |
+| Preview and submit requests | No | Yes, 60 submissions an hour |
+
+Limits without an account are per address. With one they're per account, so all your keys share them. If you make too many calls, you'll get a `429` response; wait and try again.
 
 ## Public API
 
@@ -22,11 +31,18 @@ Datasets and boundary sets, in the same terms the application uses.
 | Endpoint | What it gives |
 |----------|---------------|
 | `GET datasets/` | Every public dataset: title, description, type, source, license, citation, time span and extent |
-| `GET datasets/{name}/` | One dataset |
+| `GET datasets/{name}/` | One dataset, with its extract types and filters |
+| `GET datasets/{name}/resources/` | Its files, usually one per year |
 | `GET datasets/categories/` | The categories datasets are tagged with |
 | `POST datasets/coverage/` | The datasets with data for the features you send, as `{"featureIds": [...]}` |
 | `GET boundaries/autocomplete/?q=` | Boundary sets matching a search, such as `Ghana ADM2` |
 | `GET boundaries/{name}/` | One boundary set, with the IDs of its features |
+| `GET available/?boundaries=` | The datasets already extracted for these boundaries, so you can read them now |
+| `GET data/?boundaries=&dataset=` | Those values, as JSON, CSV (`output=csv`) or GeoJSON (`output=geojson`) |
+| `GET citations/?datasets=&boundaries=` | The references to publish with them |
+| `POST requests/preview/` | How large a request would be, without creating it (needs an account) |
+| `GET requests/`, `POST requests/` | Your requests, and a new one (needs an account) |
+| `GET requests/{id}/` | A request's progress, and its files once it completes |
 | `GET boundaries/presets/` | The [boundary presets](../../about/data/boundary-presets.md), such as "Africa ADM1" |
 | `GET stats/`, `stats/timeseries/`, `stats/status/` | GeoQuery's usage figures (see [Stats](#stats)) |
 
@@ -36,7 +52,31 @@ For example, to find Ghana's boundary sets:
 curl "https://geoquery.aiddata.wm.edu/api/public/v1/boundaries/autocomplete/?q=Ghana"
 ```
 
+Or to open values straight from a spreadsheet, R or pandas:
+
+```python
+import pandas as pd
+
+df = pd.read_csv(
+    "https://geoquery.aiddata.wm.edu/api/public/v1/data/"
+    "?boundaries=gB_57dcd43_KEN_ADM1&dataset=esa_landcover&output=csv"
+)
+```
+
+`data/` only returns values that are already extracted. For anything else, submit a request, on the [site](https://geoquery.aiddata.wm.edu) or from code. The [Python package](https://github.com/aiddata/geoquery/tree/main/clients/python) does the rest.
+
 Errors come back as `{"error": {"code": 404, "message": "..."}}`.
+
+### API keys
+
+Create a key on your [account page](https://geoquery.aiddata.wm.edu/account), and send it with each call:
+
+```bash
+curl -H "Authorization: Api-Key $GEOQUERY_API_KEY" \
+  "https://geoquery.aiddata.wm.edu/api/public/v1/me/"
+```
+
+A key acts as your account, so treat it like a password: keep it out of shared code and web pages, and revoke it on your account page if it gets out. It's shown only when you create it. It can only submit requests if you allow that when creating it, and it expires after a year unless you choose otherwise. A wrong, expired or revoked key gives a `401` response.
 
 ## STAC API
 

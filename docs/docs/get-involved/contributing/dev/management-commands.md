@@ -72,5 +72,6 @@ In the cluster, use the long-running `geoquery-import` pod, which has the backen
 
 | Command | Does |
 |---|---|
+| `ensure_api_oidc_client` | Creates or updates the client the Python package signs in as. Idempotent; run it in the migration Job too |
 | `ensure_mcp_oidc_client` | Creates or updates the MCP server's OIDC client registration. Idempotent; the deploy's migration Job runs it |
 | `report_missing_attribution` | Lists active datasets and boundary sets with no license or citation recorded |

@@ -61,6 +61,50 @@ export async function deleteAccount(confirm: string): Promise<number> {
 	return body.requests_anonymized ?? 0;
 }
 
+// ── API keys ────────────────────────────────────────────────────
+
+/** A key to the public API, without the key itself: that's only shown when it's made. */
+export interface ApiKey {
+	id: number;
+	name: string;
+	/** The key's first characters, to recognize it by. */
+	start: string;
+	can_submit: boolean;
+	created_at: string;
+	last_used_at: string | null;
+	expires_at: string | null;
+	expired: boolean;
+}
+
+export async function listApiKeys(): Promise<ApiKey[]> {
+	const response = await apiFetch('/api/auth/api-keys/');
+	if (!response.ok) throw new Error(`Couldn't load your API keys (${response.status}).`);
+	return response.json();
+}
+
+export async function createApiKey(options: {
+	name: string;
+	can_submit: boolean;
+	expires_in_days: number | null;
+}): Promise<ApiKey & { key: string }> {
+	const response = await apiFetch('/api/auth/api-keys/', {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify(options)
+	});
+	const body = await response.json().catch(() => ({}));
+	if (!response.ok) throw new Error(body.error || `Couldn't create the key (${response.status}).`);
+	return body;
+}
+
+export async function revokeApiKey(id: number): Promise<void> {
+	const response = await apiFetch(`/api/auth/api-keys/${id}/`, { method: 'DELETE' });
+	// 404: already revoked, in another tab or by an administrator
+	if (!response.ok && response.status !== 404) {
+		throw new Error(`Couldn't revoke the key (${response.status}). Please try again.`);
+	}
+}
+
 // ── Config ──────────────────────────────────────────────────────
 
 export interface AppConfig {

@@ -1,0 +1,7 @@
+{% extends "idp/oidc/base.html" %}
+{% load i18n %}
+{% block head_title %}{% trans "Signed in" %}{% endblock head_title %}
+{% block content %}
+    <h1>{% trans "You're signed in" %}</h1>
+    <p>{% blocktranslate with client_name=client.name %}{{ client_name }} is now signed in with your account. You can close this page and go back to it.{% endblocktranslate %}</p>
+{% endblock %}

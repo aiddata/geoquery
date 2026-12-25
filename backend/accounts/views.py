@@ -1,14 +1,15 @@
 from django.contrib.auth import logout
 from django.http import HttpResponse
 from django.views.decorators.csrf import ensure_csrf_cookie
-from rest_framework import status
+from rest_framework import serializers, status
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from .api_keys import TooManyKeys, create_api_key
 from .deletion import delete_account
-from .models import User
+from .models import ApiKey, User
 
 
 @ensure_csrf_cookie
@@ -75,3 +76,60 @@ class AccountView(APIView):
         record = delete_account(user)
         logout(request)
         return Response({"requests_anonymized": record.requests_anonymized})
+
+
+class ApiKeySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ApiKey
+        fields = [
+            "id", "name", "start", "can_submit", "created_at", "last_used_at", "expires_at", "expired",
+        ]
+
+
+class NewApiKeySerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=100)
+    can_submit = serializers.BooleanField(default=False)
+    expires_in_days = serializers.IntegerField(
+        min_value=1, max_value=3650, allow_null=True, default=None
+    )
+
+
+class ApiKeysView(APIView):
+    """GET, POST /api/auth/api-keys/ -- the signed-in user's keys to the public API.
+
+    POST {"name", "can_submit", "expires_in_days"} makes one and is the only
+    time the key itself is returned. Both need the website's session: a key or
+    token can't be used to make another key, so revoking one ends its access.
+    """
+
+    authentication_classes = [SessionAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        return Response(ApiKeySerializer(request.user.api_keys.all(), many=True).data)
+
+    def post(self, request):
+        fields = NewApiKeySerializer(data=request.data)
+        if not fields.is_valid():
+            name, messages = next(iter(fields.errors.items()))
+            return Response({"error": f"{name}: {messages[0]}"}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            record, key = create_api_key(request.user, **fields.validated_data)
+        except TooManyKeys:
+            return Response({"error": "Too many API keys."}, status=status.HTTP_400_BAD_REQUEST)
+        response = Response(
+            {**ApiKeySerializer(record).data, "key": key}, status=status.HTTP_201_CREATED
+        )
+        response["Cache-Control"] = "no-store"
+        return response
+
+
+class ApiKeyView(APIView):
+    """DELETE /api/auth/api-keys/{id}/ -- revoke a key, at once."""
+
+    authentication_classes = [SessionAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def delete(self, request, pk):
+        deleted, _ = request.user.api_keys.filter(pk=pk).delete()
+        return Response(status=status.HTTP_204_NO_CONTENT if deleted else status.HTTP_404_NOT_FOUND)
