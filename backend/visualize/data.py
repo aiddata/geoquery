@@ -593,6 +593,20 @@ def _result_names(po: ProcessingOption, class_names: list[str]) -> list[str]:
     return [po.short_name]
 
 
+def results_per_task(po_ids) -> dict[int, int]:
+    """How many values one task of each processing option stores."""
+    options = list(ProcessingOption.objects.using(_DB).filter(id__in=po_ids))
+    class_names: dict[int, list[str]] = {}
+    for dataset_id, name in (
+        Mapping.objects.using(_DB)
+        .filter(dataset_id__in={po.dataset_id for po in options})
+        .values_list("dataset_id", "map_name")
+    ):
+        class_names.setdefault(dataset_id, []).append(name)
+    # A categorical dataset with no mappings still stores something.
+    return {po.id: len(_result_names(po, class_names.get(po.dataset_id, []))) or 1 for po in options}
+
+
 @dataclass(frozen=True)
 class _PlannedColumn:
     resolved: ResolvedDataset
